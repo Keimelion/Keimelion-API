@@ -63,8 +63,7 @@ describe('hard-delete-inactive-users cron job', () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
     vi.mocked(db.transaction).mockImplementation(async (callback) => {
-      const fakeTx = {} as Parameters<Parameters<typeof db.transaction>[0]>[0]
-      return callback(fakeTx)
+      return (callback as (tx: unknown) => Promise<unknown>)({})
     })
   })
 
@@ -182,8 +181,7 @@ describe('hard-delete-inactive-users cron job', () => {
     vi.mocked(db.transaction)
       .mockRejectedValueOnce(transactionError)
       .mockImplementationOnce(async (callback) => {
-        const fakeTx = {} as Parameters<Parameters<typeof db.transaction>[0]>[0]
-        return callback(fakeTx)
+        return (callback as (tx: unknown) => Promise<unknown>)({})
       })
     hardDeleteInactiveUsers.start()
     await vi.advanceTimersByTimeAsync(INTERVAL_MS)
