@@ -40,12 +40,12 @@ interface PublicUrlSettings extends MailDeliverySettings, Record<PublicUrlKey, s
 function publicUrlRule(
   key: PublicUrlKey,
   label: string,
-): [(settings: PublicUrlSettings) => boolean, { path: [PublicUrlKey]; message: string }] {
+): [(settings: PublicUrlSettings) => boolean, { path: [PublicUrlKey]; error: string }] {
   return [
     (settings) => !sendsRealEmails(settings) || !isLocalUrl(settings[key]),
     {
       path: [key],
-      message: `${key} must be the ${label} in production unless EMAIL_PROVIDER is log`,
+      error: `${key} must be the ${label} in production unless EMAIL_PROVIDER is log`,
     },
   ]
 }
@@ -105,11 +105,11 @@ const baseEnvSchema = z.object({
 const envSchema = baseEnvSchema
   .refine((settings) => !sendsRealEmails(settings) || Boolean(settings.EMAIL_API_KEY), {
     path: ['EMAIL_API_KEY'],
-    message: 'EMAIL_API_KEY is required in production unless EMAIL_PROVIDER is log',
+    error: 'EMAIL_API_KEY is required in production unless EMAIL_PROVIDER is log',
   })
   .refine((settings) => !sendsRealEmails(settings) || Boolean(settings.EMAIL_FROM), {
     path: ['EMAIL_FROM'],
-    message: 'EMAIL_FROM is required in production unless EMAIL_PROVIDER is log',
+    error: 'EMAIL_FROM is required in production unless EMAIL_PROVIDER is log',
   })
   .refine(...publicUrlRule('LANDING_URL', 'public landing URL'))
   .refine(...publicUrlRule('WEB_APP_URL', 'public web app URL'))

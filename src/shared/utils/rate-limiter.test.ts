@@ -12,7 +12,9 @@ describe('multipartOnly', () => {
   const rejectingLimiter = vi.fn<MiddlewareHandler>()
 
   function buildApp(): Hono {
-    return new Hono().post('/', multipartOnly(rejectingLimiter), (context) => context.text('ok'))
+    const app = new Hono()
+    app.post('/', multipartOnly(rejectingLimiter), (context) => context.text('ok'))
+    return app
   }
 
   beforeEach(() => {
@@ -60,7 +62,8 @@ describe('authAwareRateLimiter', () => {
   const anonymousLimiter = vi.fn<MiddlewareHandler>()
 
   function buildApp(isAuthenticated: boolean): Hono<{ Variables: AppVariables }> {
-    return new Hono<{ Variables: AppVariables }>().post(
+    const app = new Hono<{ Variables: AppVariables }>()
+    app.post(
       '/',
       async (context, next) => {
         if (isAuthenticated) context.set(HonoContextKey.USER, makeAdminUser())
@@ -69,6 +72,7 @@ describe('authAwareRateLimiter', () => {
       authAwareRateLimiter(authenticatedLimiter, anonymousLimiter),
       (context) => context.text('ok'),
     )
+    return app
   }
 
   beforeEach(() => {
