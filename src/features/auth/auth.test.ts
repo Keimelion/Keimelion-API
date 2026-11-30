@@ -24,6 +24,7 @@ import { apiMultipartRequest, apiRequest } from '../../shared/test/api-request.j
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
 import { hashSha256Hex } from '../../shared/utils/hash.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_DAY_MS, ONE_HOUR_MS, ONE_MINUTE_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { accessTokens } from '../../db/entities/access-tokens/access-tokens.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 
@@ -72,9 +73,6 @@ const VALID_REFRESH_TOKEN_ROW = {
 
 const WEB_APP_URL = 'https://app.keimelion.test'
 const BACKOFFICE_URL = 'https://backoffice.keimelion.test'
-const ONE_HOUR_MS = 60 * 60 * 1000
-const ONE_MINUTE_MS = 60 * 1000
-const ONE_DAY_MS = 24 * ONE_HOUR_MS
 const LOGIN_PASSWORD = 'securepassword123'
 const MAIL_SENT = { isSuccess: true, messageId: 'message-1' } as const
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -560,12 +558,12 @@ describe('POST /v1/auth/verify-email', () => {
     await expectRejectedLink(await postVerifyEmail())
   })
 
-  it('returns 400 for a deleted account, never exposing its id', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
-      ...VERIFIED_USER,
-      deletedAt: new Date('2024-02-01'),
-      userStatus: 'pending_deletion' as const,
-    })
+  it.each([
+    ['a deleted', { ...VERIFIED_USER, deletedAt: new Date('2024-02-01'), userStatus: 'pending_deletion' as const }],
+    ['a banned verified', { ...VERIFIED_USER, bannedAt: new Date('2024-02-01'), userStatus: 'banned' as const }],
+    ['a banned unverified', { ...UNVERIFIED_USER, bannedAt: new Date('2024-02-01'), userStatus: 'banned' as const }],
+  ])('returns 400 for %s account, never exposing its id', async (_case, user) => {
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(user)
 
     const response = await postVerifyEmail()
 
@@ -584,7 +582,7 @@ describe('POST /v1/auth/resend-verification', () => {
   const GENERIC_BODY = {
     message: 'If this email belongs to an account awaiting verification, a new verification link has been sent',
   }
-  const RESEND_COOLDOWN_MS = RESEND_VERIFICATION_COOLDOWN_SECONDS * 1000
+  const RESEND_COOLDOWN_MS = RESEND_VERIFICATION_COOLDOWN_SECONDS * ONE_SECOND_MS
 
   beforeEach(() => {
     vi.clearAllMocks()

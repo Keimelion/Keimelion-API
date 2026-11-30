@@ -4,6 +4,7 @@ import { affiliateUrlGeneration } from './jobs/generate-affiliate-urls.js'
 import { cleanupExpiredAccessTokens } from './jobs/cleanup-expired-access-tokens.js'
 import { cleanupExpiredRefreshTokens } from './jobs/cleanup-expired-refresh-tokens.js'
 import { cleanupExpiredListInvites } from './jobs/cleanup-expired-list-invites.js'
+import { cleanupExpiredEmailVerifyTokens } from './jobs/cleanup-expired-email-verify-tokens.js'
 import { cleanupOrphanImages } from './jobs/cleanup-orphan-images.js'
 import { fxRatesRefresh } from './jobs/fx-rates-refresh.js'
 import { hardDeleteInactiveUsers } from './jobs/hard-delete-inactive-users.js'
@@ -14,6 +15,7 @@ const jobs: CronJob[] = [
   cleanupExpiredAccessTokens,
   cleanupExpiredRefreshTokens,
   cleanupExpiredListInvites,
+  cleanupExpiredEmailVerifyTokens,
   hardDeleteInactiveUsers,
   markInactiveUsersJob,
   cleanupOrphanImages,

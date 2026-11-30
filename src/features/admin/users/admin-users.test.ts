@@ -956,12 +956,19 @@ describe('DELETE /v1/admin/users/:id', () => {
     const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, { method: 'DELETE', token })
 
     const body = await response.json() as { message: string }
-    const stored = setSpy.mock.calls[0]?.[0] as { deletedAt: Date; userStatus: string }
+    const stored = setSpy.mock.calls[0]?.[0] as {
+      deletedAt: Date
+      userStatus: string
+      emailVerifyToken: null
+      emailVerifyTokenExpiresAt: null
+    }
     messageResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.message).toBe('User deleted successfully')
     expect(stored.deletedAt).toBeInstanceOf(Date)
     expect(stored.userStatus).toBe('pending_deletion')
+    expect(stored.emailVerifyToken).toBeNull()
+    expect(stored.emailVerifyTokenExpiresAt).toBeNull()
   })
 
   it('returns 422 when id is not a UUID', async () => {
