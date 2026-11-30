@@ -15,3 +15,12 @@ export function isEmailVerificationOverdue(user: EmailVerificationFields, now: D
   const deadline = computeEmailVerificationDeadline(user)
   return deadline !== null && now >= deadline
 }
+
+// The verify-email token is kept after verification so a used link keeps answering until it
+// expires (idempotent verify-email). Spread this into every write that ends the token's purpose:
+// expiry cleanup, account deletion / anonymisation, and any future write clearing emailVerifiedAt,
+// otherwise the kept link silently re-verifies the account.
+export const CLEARED_EMAIL_VERIFY_TOKEN = {
+  emailVerifyToken: null,
+  emailVerifyTokenExpiresAt: null,
+} as const satisfies Pick<User, 'emailVerifyToken' | 'emailVerifyTokenExpiresAt'>

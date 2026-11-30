@@ -1,3 +1,4 @@
+import { CLEARED_EMAIL_VERIFY_TOKEN } from '../../../db/entities/users/users.email-verification.js'
 import type { DbTransaction } from '../../../db/client.js'
 import { db } from '../../../db/client.js'
 import { users } from '../../../db/entities/users/users.schema.js'
@@ -120,8 +121,7 @@ export async function adminInsertUser(fields: AdminInsertUserFields): Promise<Us
       cgvAcceptedAt: null,
       isMarketingOptedIn: false,
       emailVerifiedAt: new Date(),
-      emailVerifyToken: null,
-      emailVerifyTokenExpiresAt: null,
+      ...CLEARED_EMAIL_VERIFY_TOKEN,
       passwordResetToken: fields.passwordResetToken,
       passwordResetTokenExpiresAt: fields.passwordResetTokenExpiresAt,
       activatedAt: null,

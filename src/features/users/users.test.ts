@@ -3,7 +3,7 @@ import { db } from '../../db/client.js'
 import { env } from '../../config/env.js'
 import { apiMultipartRequest, apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
-import { ONE_DAY_MS } from '../../shared/utils/time.js'
+import { ONE_DAY_MS, ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { EXPORT_ENTITY_REGISTRY } from './export/export-entities.js'
 import type { ExportEntityDescriptor } from './export/export-entities.js'
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
@@ -519,6 +519,8 @@ describe('DELETE /v1/users/me', () => {
     expect(setArgs.username).toBeNull()
     expect(setArgs.avatarImageId).toBeNull()
     expect(setArgs.passwordHash).toBeNull()
+    expect(setArgs.emailVerifyToken).toBeNull()
+    expect(setArgs.emailVerifyTokenExpiresAt).toBeNull()
     expect(setArgs.deletedAt).toBeInstanceOf(Date)
     expect(setArgs.userStatus).toBe('pending_deletion')
 
@@ -706,7 +708,7 @@ describe('GET /v1/users/me/export', () => {
     const verifiedUserWithKeptToken = {
       ...SAFE_USER,
       emailVerifyToken: keptTokenHash,
-      emailVerifyTokenExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      emailVerifyTokenExpiresAt: new Date(Date.now() + ONE_HOUR_MS),
     }
     const token = await generateTestToken(SAFE_USER.id)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(verifiedUserWithKeptToken)

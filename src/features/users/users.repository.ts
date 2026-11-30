@@ -100,7 +100,7 @@ export async function renewEmailVerifyToken(
 }
 
 // The token is kept until it expires so a used link keeps answering (idempotent verify-email): any
-// write that clears emailVerifiedAt must clear emailVerifyToken too, or the kept link re-verifies.
+// write that clears emailVerifiedAt must spread CLEARED_EMAIL_VERIFY_TOKEN, or the kept link re-verifies.
 // Guarded on an unverified account: a concurrent use of the same link changes nothing.
 // Resolves whether this call verified the email.
 export async function markEmailAsVerified(userId: string): Promise<boolean> {

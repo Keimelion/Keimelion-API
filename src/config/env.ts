@@ -73,6 +73,7 @@ const baseEnvSchema = z.object({
   JWT_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
   REFRESH_TOKEN_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
   LIST_INVITE_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
+  EMAIL_VERIFY_TOKEN_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
   USER_HARD_DELETE_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
   USER_INACTIVITY_STATUS_INTERVAL_MS: z.coerce.number().int().min(60_000).default(86_400_000),
   USER_HARD_DELETE_GRACE_DAYS: z.coerce.number().int().min(1).default(30),

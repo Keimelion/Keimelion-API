@@ -283,9 +283,9 @@ async function isEmailAlreadyTaken(email: string): Promise<boolean> {
   return (await findUserByEmail(email)) !== undefined
 }
 
-// The token survives the verification until it expires; a deleted account never answers.
+// The token survives the verification until it expires; a deleted or banned account never answers.
 function isEmailVerifyLinkUsable(user: User, now: Date): boolean {
-  if (user.deletedAt || !user.emailVerifyTokenExpiresAt) return false
+  if (user.deletedAt || user.bannedAt || !user.emailVerifyTokenExpiresAt) return false
   return user.emailVerifyTokenExpiresAt >= now
 }
 
