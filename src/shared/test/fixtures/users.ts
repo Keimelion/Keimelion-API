@@ -21,6 +21,8 @@ export const ADMIN_USER_FIXTURE: User = {
   isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
+  isGiftReservedEmailOptedIn: false,
+  locale: 'fr',
   defaultCurrencyCode: SupportedCurrencies.EUR,
   emailVerifyToken: null,
   emailVerifyTokenExpiresAt: null,

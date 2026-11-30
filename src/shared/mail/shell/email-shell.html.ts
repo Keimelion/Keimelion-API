@@ -144,7 +144,7 @@ function renderContentModules(content: EmailShellContent, copy: EmailShellCopy):
     renderModule(renderRibbonDivider(), SECONDARY_GAP_PX),
     ...(content.closingNote === null
       ? []
-      : [renderModule(renderMutedParagraph(escapeHtml(content.closingNote)), SECONDARY_GAP_PX)]),
+      : [renderModule(renderMutedParagraph(renderTextRuns(content.closingNote)), SECONDARY_GAP_PX)]),
     renderModule(renderSignature(copy), 0),
   ].join('\n')
 }
@@ -162,13 +162,21 @@ function renderTitle(title: string): string {
 }
 
 function renderParagraph(paragraph: EmailParagraph): string {
-  const runs = [paragraph].flat().map(renderTextRun).join('')
-  return `<p class="k-text" style="margin: 0; font-size: 16px; line-height: 25px; color: ${EmailColors.INK}">${runs}</p>`
+  return `<p class="k-text" style="margin: 0; font-size: 16px; line-height: 25px; color: ${EmailColors.INK}">${renderTextRuns(paragraph)}</p>`
+}
+
+function renderTextRuns(paragraph: EmailParagraph): string {
+  return [paragraph].flat().map(renderTextRun).join('')
 }
 
 function renderTextRun(run: EmailTextRun): string {
   if (typeof run === 'string') return escapeHtml(run)
+  if ('link' in run) return renderInlineLink(run.link)
   return `<strong>${escapeHtml(run.strong)}</strong>`
+}
+
+function renderInlineLink(link: EmailLink): string {
+  return `<a class="k-link" href="${escapeHtml(link.url)}" target="_blank" style="color: ${EmailColors.LINK}; text-decoration: underline">${escapeHtml(link.label)}</a>`
 }
 
 // Bulletproof button. The relief is a deep pill showing 4px below the brand pill: Gmail strips

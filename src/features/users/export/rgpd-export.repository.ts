@@ -11,6 +11,7 @@ import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { listTags } from '../../../db/entities/list-tags/list-tags.schema.js'
 import { lists } from '../../../db/entities/lists/lists.schema.js'
 import { reservations } from '../../../db/entities/reservations/reservations.schema.js'
+import { reservationDigests } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 import { reports } from '../../../db/entities/reports/reports.schema.js'
 import { tags } from '../../../db/entities/tags/tags.schema.js'
 import { users } from '../../../db/entities/users/users.schema.js'
@@ -28,6 +29,7 @@ import type { ListTag } from '../../../db/entities/list-tags/list-tags.schema.js
 import type { List } from '../../../db/entities/lists/lists.schema.js'
 import type { Tag } from '../../../db/entities/tags/tags.schema.js'
 import type { Report } from '../../../db/entities/reports/reports.schema.js'
+import type { ReservationDigest } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 
 export async function findItemsByCreator(userId: string): Promise<ItemRowWithImage[]> {
   return db.query.items.findMany({
@@ -160,6 +162,13 @@ export async function findReservationsForExport(userId: string): Promise<Reserva
     quantityBooked: row.quantityBooked,
     createdAt: row.createdAt,
   }))
+}
+
+export function findReservationDigestsForExport(userId: string): Promise<ReservationDigest[]> {
+  return db.query.reservationDigests.findMany({
+    where: eq(reservationDigests.userId, userId),
+    orderBy: desc(reservationDigests.lastSentAt),
+  })
 }
 
 export type ReportExportSourceRow = Pick<

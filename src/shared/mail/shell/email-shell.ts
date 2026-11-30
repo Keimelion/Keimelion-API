@@ -17,9 +17,13 @@ export interface EmailStrongText {
   strong: string
 }
 
-export type EmailTextRun = string | EmailStrongText
+export interface EmailLinkText {
+  link: EmailLink
+}
 
-// Plain text, or runs of text where some words are set in bold
+export type EmailTextRun = string | EmailStrongText | EmailLinkText
+
+// Plain text, or runs of text where some words are set in bold or link to a page
 export type EmailParagraph = string | EmailTextRun[]
 
 // One email = the KEI-164 v2 modules in a fixed order: logo, banner, kicker, title, greeting, body, button,
@@ -35,7 +39,7 @@ export interface EmailShellContent {
   paragraphs: EmailParagraph[]
   action: EmailLink
   infoBox: EmailInfoBox | null
-  closingNote: string | null
+  closingNote: EmailParagraph | null
   footerReason: string | null
   footerLinks: EmailLink[]
 }

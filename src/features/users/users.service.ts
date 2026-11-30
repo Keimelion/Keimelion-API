@@ -26,6 +26,7 @@ import {
   findListTagsForOwner,
   findListUsersForExport,
   findReportsByUser,
+  findReservationDigestsForExport,
   findReservationsForExport,
   findTagsCreatedByUser,
 } from './export/rgpd-export.repository.js'
@@ -49,6 +50,7 @@ import {
   toExportListTagRow,
   toExportListUserRow,
   toExportReportRow,
+  toExportReservationDigestRow,
 } from './export/export-entities.js'
 import { toReservationProfileEntry } from '../reservations/reservations.types.js'
 import type { ReservationProfileEntry } from '../reservations/reservations.types.js'
@@ -239,6 +241,7 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
     rawListInvites,
     rawFeedback,
     rawReservations,
+    rawReservationDigests,
     rawReports,
     rawImages,
   ] = await Promise.all([
@@ -253,6 +256,7 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
     findListInvitesForExport(userId),
     findFeedbackByUser(userId),
     findReservationsForExport(userId),
+    findReservationDigestsForExport(userId),
     findReportsByUser(userId),
     findImagesByUploaderForExport(userId),
   ])
@@ -272,6 +276,7 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
       listInvites: rawListInvites.map(toExportListInviteRow),
       feedback: rawFeedback.map(toFeedbackDetail),
       reservations: rawReservations,
+      reservationDigests: rawReservationDigests.map(toExportReservationDigestRow),
       reports: rawReports.map(toExportReportRow),
       images: rawImages.map(toImageDetail),
     },

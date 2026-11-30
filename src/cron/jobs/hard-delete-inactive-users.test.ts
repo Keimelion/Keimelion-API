@@ -40,6 +40,8 @@ function makeUser(overrides: Partial<User> = {}): User {
     isCgvAccepted: false,
     cgvAcceptedAt: null,
     isMarketingOptedIn: false,
+    isGiftReservedEmailOptedIn: false,
+    locale: 'fr' as const,
     defaultCurrencyCode: 'USD',
     emailVerifyToken: null,
     emailVerifyTokenExpiresAt: null,

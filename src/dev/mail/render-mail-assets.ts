@@ -27,6 +27,10 @@ const STAFF_STRIPE = '#2A2745'
 const ENVELOPE_FOLD = '#E6CDB0'
 const ENVELOPE_CREASE = '#EFDFC8'
 const BANNER_PATTERN_ID = 'pattern'
+const BANNER_CENTER_X = 300
+const RESERVATION_PARCEL_CENTER_X = 244
+const GIFT_BOX_HALF_WIDTH = 40
+const GIFT_BOX_RIBBON_HALF_WIDTH = 5.2
 
 // Background tile of the banner and the illustration drawn over it, centred at x = 300
 interface BannerArtwork {
@@ -66,12 +70,40 @@ function giftBoxArtwork(background: string, boxColor: string): BannerArtwork {
       `<rect width="24" height="24" fill="${background}"/>
 <circle cx="6" cy="6" r="3" fill="${dots}"/><circle cx="18" cy="18" r="3" fill="${dots}"/>`,
     ),
-    illustration: `<g transform="rotate(-3 300 90)">
-<rect x="260" y="58" width="80" height="64" rx="9.6" fill="${boxColor}"/>
-<rect x="294.8" y="58" width="10.4" height="64" fill="${EmailColors.CARD}" opacity="0.92"/>
-<rect x="260" y="84.8" width="80" height="10.4" fill="${EmailColors.CARD}" opacity="0.92"/>
-<g transform="translate(300 86.8) scale(0.4444) translate(-50 -46)">${MARK_PATHS}</g>
-</g>`,
+    illustration: giftBox(BANNER_CENTER_X, boxColor),
+  }
+}
+
+// One box tied with a ribbon and the bow mark, centred at x = centerX
+function giftBox(centerX: number, boxColor: string): string {
+  const left = String(centerX - GIFT_BOX_HALF_WIDTH)
+  const ribbonLeft = String(centerX - GIFT_BOX_RIBBON_HALF_WIDTH)
+  return `<g transform="rotate(-3 ${String(centerX)} 90)">
+<rect x="${left}" y="58" width="80" height="64" rx="9.6" fill="${boxColor}"/>
+<rect x="${ribbonLeft}" y="58" width="10.4" height="64" fill="${EmailColors.CARD}" opacity="0.92"/>
+<rect x="${left}" y="84.8" width="80" height="10.4" fill="${EmailColors.CARD}" opacity="0.92"/>
+<g transform="translate(${String(centerX)} 86.8) scale(0.4444) translate(-50 -46)">${MARK_PATHS}</g>
+</g>`
+}
+
+// Mint stripes, one parcel and a handwritten "+1 !" drawn as strokes, so the PNG never depends on
+// the fonts installed where it is rendered
+function reservationArtwork(): BannerArtwork {
+  const background = EMAIL_BANNER_COLORS.reservation
+  const stripe = mixWithWhite(background, DOTS_WHITE_RATIO)
+  return {
+    pattern: patternTile(
+      20,
+      `<rect width="20" height="20" fill="${background}"/>
+<path d="M-5 5l10-10M0 20L20 0M15 25l10-10" stroke="${stripe}" stroke-width="5"/>`,
+    ),
+    illustration: `${giftBox(RESERVATION_PARCEL_CENTER_X, GIFT_BOX_MUSTARD)}
+<g transform="rotate(-8 366 82)" fill="none" stroke="${EmailColors.BRAND}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M330 82q11-1 22 1M341 71q1 10-1 21"/>
+<path d="M362 75q5-3 9-8q-1 15 1 30"/>
+<path d="M396 65q-1 11-3 22"/>
+</g>
+<circle cx="394" cy="98" r="3.2" fill="${EmailColors.BRAND}"/>`,
   }
 }
 
@@ -132,9 +164,10 @@ function bannerArtwork(theme: EmailBannerTheme): BannerArtwork {
       return invitationArtwork()
     case EmailBannerThemes.LAUNCH:
       return giftBoxArtwork(EMAIL_BANNER_COLORS.launch, GIFT_BOX_ROSE)
-    case EmailBannerThemes.WAITLIST:
     case EmailBannerThemes.RESERVATION:
-      return giftBoxArtwork(EMAIL_BANNER_COLORS[theme], GIFT_BOX_MUSTARD)
+      return reservationArtwork()
+    case EmailBannerThemes.WAITLIST:
+      return giftBoxArtwork(EMAIL_BANNER_COLORS.waitlist, GIFT_BOX_MUSTARD)
   }
 }
 

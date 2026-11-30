@@ -155,6 +155,25 @@ Supprimer mon inscription : https://keimelion.test/delete#token=def
     expect(text).toContain('\n\nUn compte <modérateur> pour a&b@x.fr.\n\n')
   })
 
+  it('renders a link run as an escaped inline anchor, and as its label and URL in the text', () => {
+    const link = { label: 'Voir <la> boutique', url: 'https://keimelion.test/go?a=1&b=2' }
+    const { html, text } = renderEmail({ ...content, paragraphs: [['Envie ? ', { link }, '.']] })
+
+    expect(html).toContain(
+      'Envie ? <a class="k-link" href="https://keimelion.test/go?a=1&amp;b=2" target="_blank"',
+    )
+    expect(html).toContain('>Voir &lt;la&gt; boutique</a>.</p>')
+    expect(text).toContain('\n\nEnvie ? Voir <la> boutique (https://keimelion.test/go?a=1&b=2).\n\n')
+  })
+
+  it('renders the runs of a closing note, links included', () => {
+    const link = { label: 'Créer un compte', url: 'https://keimelion.test/signup' }
+    const { html, text } = renderEmail({ ...content, closingNote: ['Pas de compte ? ', { link }] })
+
+    expect(html).toContain('Pas de compte ? <a class="k-link" href="https://keimelion.test/signup"')
+    expect(text).toContain('\n\nPas de compte ? Créer un compte (https://keimelion.test/signup)\n\n')
+  })
+
   it('opens the footer with the reason the recipient gets the email', () => {
     const reason = 'Vous recevez cet e-mail car <Léa> vous a invité.'
     const { html, text } = renderEmail({ ...content, footerReason: reason })

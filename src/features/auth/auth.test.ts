@@ -43,6 +43,8 @@ const VALID_USER = {
   isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
+  isGiftReservedEmailOptedIn: false,
+  locale: 'fr' as const,
   defaultCurrencyCode: 'EUR',
   emailVerifyToken: null,
   emailVerifyTokenExpiresAt: null,
@@ -271,6 +273,16 @@ describe('POST /v1/auth/register', () => {
     await postRegister({ 'Accept-Language': 'de-DE' })
 
     expect((await waitForSentMail()).subject).toBe('Confirmez votre adresse e-mail')
+  })
+
+  it('stores the language of the request as the account locale, French by default', async () => {
+    const englishValuesSpy = mockRegistrationInserts()
+    await postRegister({ 'Accept-Language': 'en-GB,en;q=0.9,fr;q=0.8' })
+    const defaultValuesSpy = mockRegistrationInserts()
+    await postRegister({ 'Accept-Language': 'de-DE' })
+
+    expect(englishValuesSpy.mock.calls[0]?.[0]).toMatchObject({ locale: 'en' })
+    expect(defaultValuesSpy.mock.calls[0]?.[0]).toMatchObject({ locale: 'fr' })
   })
 
   it('still returns 201 when the provider fails, logging neither recipient nor link', async () => {

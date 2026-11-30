@@ -84,7 +84,7 @@ export async function registerUser(
   // Account and session commit together: a failed session never leaves an account the client
   // cannot sign in to, nor a 409 on its retry.
   const registration = await db.transaction(async (tx) => {
-    const createdUser = await insertUser(input, emailVerifyToken, null, tx)
+    const createdUser = await insertUser({ ...input, locale: emailLocale }, emailVerifyToken, tx)
     if (!createdUser) return null
     return openSession(createdUser, tx)
   })

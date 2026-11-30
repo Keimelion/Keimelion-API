@@ -50,7 +50,12 @@ export const RESERVATION_LIST_ITEM_HYDRATION = {
 
 type InsertNamedReservationFields = Pick<
   typeof reservations.$inferInsert,
-  'listItemId' | 'quantityBooked' | 'reserverName' | 'reserverEmail' | 'anonymousTokenHash'
+  | 'listItemId'
+  | 'quantityBooked'
+  | 'reserverName'
+  | 'reserverEmail'
+  | 'anonymousTokenHash'
+  | 'reserverLocale'
 >
 
 export async function insertNamedReservation(
