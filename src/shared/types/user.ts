@@ -4,6 +4,7 @@ import { computeEmailVerificationDeadline } from '../../db/entities/users/users.
 import type { Locale, SupportedCurrency } from '@keimelion/sdk/enums'
 import type { UserDetailParsed } from '@keimelion/sdk/schemas'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
+import { EMAIL_DEFAULT_LOCALE } from '../mail/mail.locale.js'
 
 export type UserDetail = UserDetailParsed
 
@@ -36,7 +37,7 @@ export function toUserDetail(user: UserRowWithAvatar): UserDetailParsed {
       news: user.isMarketingOptedIn,
       giftReserved: user.isGiftReservedEmailOptedIn,
     },
-    locale: user.locale,
+    locale: user.locale ?? EMAIL_DEFAULT_LOCALE,
     defaultCurrency: user.defaultCurrencyCode as SupportedCurrency,
     emailVerifiedAt: user.emailVerifiedAt ?? null,
     emailVerificationDeadlineAt: computeEmailVerificationDeadline(user),

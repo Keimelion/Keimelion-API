@@ -1,5 +1,5 @@
 {
-  "id": "cb0b6b72-bac4-4a49-be1e-90669f3d3fdf",
+  "id": "03a684f1-6432-467b-b468-033772002ec1",
   "prevId": "439574f5-51f2-48b0-87e9-9c1fa43793fb",
   "version": "7",
   "dialect": "postgresql",
@@ -3027,8 +3027,7 @@
           "type": "locale",
           "typeSchema": "public",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'fr'"
+          "notNull": false
         },
         "default_currency_code": {
           "name": "default_currency_code",

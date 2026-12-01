@@ -3,6 +3,7 @@ import { sendMailInBackground } from '../../shared/mail/mail.background.js'
 import { EMAIL_DEFAULT_LOCALE } from '../../shared/mail/mail.locale.js'
 import { resolveListItemName } from '../../shared/types/item.js'
 import { findListItemForReservationEmail } from './reservations.repository.js'
+import type { ReservationEmailListItemRow } from './reservations.repository.js'
 import { buildReservationCancellationEmail } from './emails/reservation-cancellation.email.js'
 import { buildReservationConfirmationEmail } from './emails/reservation-confirmation.email.js'
 import type { Reservation } from '../../db/entities/reservations/reservations.schema.js'
@@ -38,7 +39,7 @@ export function sendReservationConfirmationEmail(delivery: ReservationConfirmati
         listTitle: listItem.list.title,
         reservationId: delivery.reservationId,
         reservationToken: delivery.reservationToken,
-        itemSourceId: listItem.item.sources[0]?.id ?? null,
+        shopUrl: resolveShopUrl(listItem),
       }),
     }
   })
@@ -64,4 +65,12 @@ export function sendReservationCancellationEmail(reservation: Reservation): void
       }),
     }
   })
+}
+
+// The owner's own link wins over the catalog source; a source's affiliate link replaces its raw URL
+function resolveShopUrl(listItem: ReservationEmailListItemRow): string | null {
+  if (listItem.customUrl !== null) return listItem.customUrl
+  const source = listItem.item.sources[0]
+  if (!source) return null
+  return source.affiliateUrl ?? source.sourceUrl
 }

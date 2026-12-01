@@ -24,6 +24,7 @@ import {
   renewEmailVerifyToken,
   setPasswordResetToken,
   resetUserPassword,
+  setUserLocaleIfUnset,
   updateUserProfile,
 } from '../users/users.repository.js'
 import { processOptionalImage, runWithImageRollback } from '../uploads/images.service.js'
@@ -168,7 +169,12 @@ export async function resendVerificationEmail(
   }
 }
 
-export async function loginUser(input: LoginRequestParsed): Promise<ServiceResult<LoginResponseParsed>> {
+// browserLocale (null when the Accept-Language matches no supported locale) becomes the account
+// locale of a user who never chose one, so their emails stop defaulting to French.
+export async function loginUser(
+  input: LoginRequestParsed,
+  browserLocale: Locale | null,
+): Promise<ServiceResult<LoginResponseParsed>> {
   const user = await findUserByEmail(input.email)
 
   if (!user || await isPasswordInvalid(input.password, user.passwordHash)) {
@@ -180,8 +186,15 @@ export async function loginUser(input: LoginRequestParsed): Promise<ServiceResul
     return serviceError(sessionDenial)
   }
 
-  const session = await openSession(user)
+  const sessionUser = await adoptBrowserLocale(user, browserLocale)
+  const session = await openSession(sessionUser)
   return { data: { ...session.tokens, user: toUserDetail(session.user) }, httpStatus: HttpStatus.OK }
+}
+
+async function adoptBrowserLocale<UserRow extends User>(user: UserRow, browserLocale: Locale | null): Promise<UserRow> {
+  if (user.locale !== null || browserLocale === null) return user
+  await setUserLocaleIfUnset(user.id, browserLocale)
+  return { ...user, locale: browserLocale }
 }
 
 export async function refreshAccessToken(rawToken: string): Promise<ServiceResult<RefreshResponseParsed>> {

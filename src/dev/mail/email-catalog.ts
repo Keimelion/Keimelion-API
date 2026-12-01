@@ -27,7 +27,7 @@ const SAMPLE_LIST_ID = '00000000-0000-4000-8000-000000000200'
 const SAMPLE_LIST_SLUG = 'mariage-lea-axel'
 const SAMPLE_RESERVATION_ID = '00000000-0000-4000-8000-000000000201'
 const SAMPLE_RESERVATION_TOKEN = 'rsv_Xq3vS4mpLeReservationTokenForPreview00001'
-const SAMPLE_ITEM_SOURCE_ID = '00000000-0000-4000-8000-000000000202'
+const SAMPLE_SHOP_URL = 'https://www.example.com/service-a-the'
 const SAMPLE_RESERVATION_COUNT = 3
 
 export interface CatalogEmail {
@@ -116,7 +116,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
         listTitle: SAMPLE_LIST_NAME,
         reservationId: SAMPLE_RESERVATION_ID,
         reservationToken: SAMPLE_RESERVATION_TOKEN,
-        itemSourceId: SAMPLE_ITEM_SOURCE_ID,
+        shopUrl: SAMPLE_SHOP_URL,
       }),
   },
   {

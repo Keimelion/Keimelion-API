@@ -13,6 +13,7 @@ import { hashPassword, verifyPassword } from '../../shared/utils/hash.js'
 import { findUserById, findUserByIdWithAvatar, anonymizeUser, updatePasswordHash, insertDeletionAudit } from '../../db/entities/users/users.repository.js'
 import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
+import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
 import { cleanupReplacedImage, processOptionalImage, runWithImageRollback } from '../uploads/images.service.js'
 import {
   findFeedbackByUser,
@@ -129,6 +130,9 @@ export async function updateProfile(
     updatedUser.avatarImageId ?? null,
     'user.update_profile',
   )
+  if (previous?.isGiftReservedEmailOptedIn === false && updatedUser.isGiftReservedEmailOptedIn) {
+    await deleteReservationDigestsByUserId(userId)
+  }
 
   return {
     data: { user: toUserDetail({ ...updatedUser, avatarImage: resolveAvatarImage(updatedUser, imageOutcome.image, previous) }) },

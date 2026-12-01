@@ -21,12 +21,9 @@ const DIGEST_PERIOD_MS = ONE_DAY_MS
 // instead of risking a duplicate; the next one counts the reservations made after it.
 async function runReservationDigests(): Promise<number> {
   const sentAt = new Date()
-  const periodStart = new Date(sentAt.getTime() - DIGEST_PERIOD_MS)
-  const dueDigests = await findDueReservationDigests(periodStart)
-  const claimedKeys = await claimReservationDigests(dueDigests.map(toDigestKey), {
-    sentAt,
-    periodStart,
-  })
+  const window = { sentAt, periodStart: new Date(sentAt.getTime() - DIGEST_PERIOD_MS) }
+  const dueDigests = await findDueReservationDigests(window)
+  const claimedKeys = await claimReservationDigests(dueDigests.map(toDigestKey), window)
   const claimedIds = new Set(claimedKeys.map(toDigestId))
   return sendReservationDigests(dueDigests.filter((digest) => claimedIds.has(toDigestId(digest))))
 }

@@ -3,7 +3,11 @@ import type { SQL } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { db } from '../../client.js'
 import { reservationDigests } from './reservation-digests.schema.js'
-import { claimReservationDigests, findDueReservationDigests } from './reservation-digests.repository.js'
+import {
+  claimReservationDigests,
+  deleteReservationDigestsByUserId,
+  findDueReservationDigests,
+} from './reservation-digests.repository.js'
 
 const PERIOD_START = new Date('2026-06-01T00:00:00.000Z')
 const SENT_AT = new Date('2026-06-02T00:00:00.000Z')
@@ -28,7 +32,7 @@ describe('findDueReservationDigests', () => {
   it('selects opted-in, verified, active owners and editors with reservations since their last digest', async () => {
     const chain = mockSelectChain()
 
-    await findDueReservationDigests(PERIOD_START)
+    await findDueReservationDigests({ sentAt: SENT_AT, periodStart: PERIOD_START })
 
     const where = new PgDialect().sqlToQuery(chain.where.mock.calls[0]?.[0] as SQL)
     expect(where.sql).toContain('"list_users"."role" in ($1, $2)')
@@ -41,8 +45,20 @@ describe('findDueReservationDigests', () => {
     expect(where.sql).toContain(
       '"reservations"."created_at" > COALESCE("reservation_digests"."last_sent_at", $5::timestamptz)',
     )
+    expect(where.sql).toContain('"reservations"."created_at" <= $6')
     expect(where.sql).toContain('"reservations"."user_id" <> "users"."id"')
-    expect(where.params).toEqual(['owner', 'editor', true, PERIOD_START.toISOString(), PERIOD_START.toISOString()])
+    expect(where.sql).toContain(
+      '("reservations"."user_id" is not null or "reservations"."anonymous_token_hash" is not null or "list_users"."role" <> $7)',
+    )
+    expect(where.params).toEqual([
+      'owner',
+      'editor',
+      true,
+      PERIOD_START.toISOString(),
+      PERIOD_START.toISOString(),
+      SENT_AT.toISOString(),
+      'owner',
+    ])
     expect(chain.groupBy).toHaveBeenCalledOnce()
   })
 })
@@ -75,5 +91,23 @@ describe('claimReservationDigests', () => {
     expect(conflict.set).toEqual({ lastSentAt: SENT_AT, updatedAt: SENT_AT })
     expect(setWhere.sql).toBe('"reservation_digests"."last_sent_at" <= $1')
     expect(setWhere.params).toEqual([PERIOD_START.toISOString()])
+  })
+})
+
+describe('deleteReservationDigestsByUserId', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('deletes every digest row of the user', async () => {
+    const where = vi.fn().mockResolvedValueOnce(undefined)
+    vi.mocked(db.delete).mockReturnValueOnce({ where } as never)
+
+    await deleteReservationDigestsByUserId(KEY.userId)
+
+    const condition = new PgDialect().sqlToQuery(where.mock.calls[0]?.[0] as SQL)
+    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(reservationDigests)
+    expect(condition.sql).toBe('"reservation_digests"."user_id" = $1')
+    expect(condition.params).toEqual([KEY.userId])
   })
 })

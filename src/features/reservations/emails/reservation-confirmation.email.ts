@@ -1,7 +1,6 @@
 import type { Locale } from '@keimelion/sdk/enums'
 import {
   WebAppPages,
-  buildItemSourceClickUrl,
   buildManageReservationUrl,
   buildWebAppPageUrl,
   privacyPolicyLink,
@@ -22,7 +21,7 @@ export interface ReservationConfirmationEmailInput {
   listTitle: string
   reservationId: string
   reservationToken: string
-  itemSourceId: string | null
+  shopUrl: string | null
 }
 
 interface ReservationConfirmationCopy {
@@ -124,14 +123,13 @@ export function buildReservationConfirmationEmail(
   })
 }
 
-// The shop paragraph only exists when the gift has a shop link to go through the click route
+// The shop paragraph only exists when the gift has a shop link
 function buildParagraphs(
   input: ReservationConfirmationEmailInput,
   copy: ReservationConfirmationCopy,
 ): EmailParagraph[] {
   const body = copy.body(input.giftName, input.listTitle)
-  if (input.itemSourceId === null) return [body]
+  if (input.shopUrl === null) return [body]
 
-  const shopUrl = buildItemSourceClickUrl(input.itemSourceId)
-  return [body, copy.shop({ link: { label: copy.shopLink, url: shopUrl } })]
+  return [body, copy.shop({ link: { label: copy.shopLink, url: input.shopUrl } })]
 }

@@ -68,7 +68,9 @@ const ITEM_ID = '00000000-0000-0000-0000-000000000020'
 const LIST_ITEM_ID = '00000000-0000-0000-0000-000000000030'
 const RESERVATION_ID = '00000000-0000-0000-0000-000000000040'
 const OTHER_USER_ID = '00000000-0000-0000-0000-00000000aaaa'
-const ITEM_SOURCE_ID = '00000000-0000-0000-0000-000000000060'
+const SOURCE_URL = 'https://shop-b.example.com/catalog-item'
+const AFFILIATE_URL = 'https://shop-b.example.com/catalog-item?tag=keimelion-21'
+const CUSTOM_URL = 'https://shop-a.example.com/my-pick'
 const WEB_APP_URL = 'https://app.keimelion.test'
 const MAIL_SENT = { isSuccess: true as const, messageId: 'message-1' }
 const RESERVATION_TOKEN_REGEX = /^rsv_[A-Za-z0-9_-]{43}$/
@@ -290,10 +292,16 @@ interface ApiErrorBody {
   metadata: { issues?: { path: string }[] }
 }
 
-function mockEmailListItemLookup(sourceIds: string[] = [ITEM_SOURCE_ID]): void {
+interface EmailShopLinks {
+  customUrl?: string | null
+  sources?: { sourceUrl: string | null; affiliateUrl: string | null }[]
+}
+
+function mockEmailListItemLookup(links: EmailShopLinks = {}): void {
   vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce({
     customName: null,
-    item: { name: 'Catalog Item', sources: sourceIds.map((id) => ({ id })) },
+    customUrl: links.customUrl ?? null,
+    item: { name: 'Catalog Item', sources: links.sources ?? [{ sourceUrl: SOURCE_URL, affiliateUrl: null }] },
     list: { title: MOCK_LIST.title, slug: MOCK_LIST.slug },
   } as never)
 }
@@ -564,7 +572,7 @@ describe('POST /v1/reservations', () => {
       expect(mail.html).toContain(`href="${manageUrl}"`)
       expect(mail.html).toContain('banner-reservation.png')
       expect(mail.text).toContain('“My Wishlist”')
-      expect(mail.text).toContain(`http://localhost:3000/v1/public/item-sources/${ITEM_SOURCE_ID}/click`)
+      expect(mail.text).toContain(SOURCE_URL)
       expect(mail.text).toContain(`${WEB_APP_URL}/auth/signup`)
       expect(mail.text).not.toContain('?token=')
       expect(valuesMock.mock.calls[0]?.[0]).toMatchObject({ reserverLocale: 'en' })
@@ -591,7 +599,7 @@ describe('POST /v1/reservations', () => {
     it('emails the guest in French without an Accept-Language header', async () => {
       vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
       const valuesMock = mockAnonymousCreate()
-      mockEmailListItemLookup([])
+      mockEmailListItemLookup({ sources: [] })
 
       await postReservation({
         listItemId: LIST_ITEM_ID,
@@ -602,8 +610,41 @@ describe('POST /v1/reservations', () => {
 
       const mail = await waitForSentMail()
       expect(mail.subject).toBe("C'est réservé : Catalog Item")
-      expect(mail.text).not.toContain('/click')
+      expect(mail.text).not.toContain('boutique')
       expect(valuesMock.mock.calls[0]?.[0]).toMatchObject({ reserverLocale: 'fr' })
+    })
+
+    it('links the list item customUrl over the catalog source', async () => {
+      vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+      mockAnonymousCreate()
+      mockEmailListItemLookup({ customUrl: CUSTOM_URL })
+
+      await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+        reserverEmail: 'aunt.marie@example.com',
+      })
+
+      const mail = await waitForSentMail()
+      expect(mail.text).toContain(CUSTOM_URL)
+      expect(mail.text).not.toContain(SOURCE_URL)
+    })
+
+    it('links the source affiliate URL over its raw URL', async () => {
+      vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+      mockAnonymousCreate()
+      mockEmailListItemLookup({ sources: [{ sourceUrl: SOURCE_URL, affiliateUrl: AFFILIATE_URL }] })
+
+      await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+        reserverEmail: 'aunt.marie@example.com',
+      })
+
+      const mail = await waitForSentMail()
+      expect(mail.text).toContain(AFFILIATE_URL)
     })
 
     it('sends no email when the guest leaves no email address', async () => {

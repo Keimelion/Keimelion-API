@@ -3,7 +3,6 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { AUTH_PROVIDER_VALUES, SupportedCurrencies, USER_ROLE_VALUES, USER_STATUS_VALUES } from '@keimelion/sdk/enums'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { localeEnum } from '../../../shared/db/translations.js'
-import { EMAIL_DEFAULT_LOCALE } from '../../../shared/mail/mail.locale.js'
 import { currencies } from '../currencies/currencies.schema.js'
 import { images } from '../images/images.schema.js'
 
@@ -24,7 +23,8 @@ export const users = pgTable('users', {
   cgvAcceptedAt: timestamp('cgv_accepted_at', { withTimezone: true }),
   isMarketingOptedIn: boolean('is_marketing_opted_in').notNull().default(false),
   isGiftReservedEmailOptedIn: boolean('is_gift_reserved_email_opted_in').notNull().default(false),
-  locale: localeEnum('locale').notNull().default(EMAIL_DEFAULT_LOCALE),
+  // null: never chosen (accounts created before KEI-200), set from the browser on the next login
+  locale: localeEnum('locale'),
   defaultCurrencyCode: char('default_currency_code', { length: 3 })
     .notNull()
     .default(SupportedCurrencies.EUR)

@@ -775,6 +775,40 @@ describe('POST /v1/auth/login', () => {
     expect(body.user.email).toBe('user@example.com')
   })
 
+  describe('account locale', () => {
+    async function loginWithLanguage(locale: User['locale']): Promise<{ response: Response; setSpy: ReturnType<typeof vi.fn> }> {
+      const bcrypt = await import('bcryptjs')
+      const hash = await bcrypt.default.hash('securepassword123', 4)
+      const loggedUser = { ...VALID_USER, passwordHash: hash, locale }
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(loggedUser)
+      mockInsertNoReturning()
+      const returning = vi.fn().mockResolvedValue([loggedUser])
+      const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) })
+      vi.mocked(db.update).mockReturnValue({ set: setSpy } as never)
+
+      const response = await apiRequest('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Accept-Language': 'en-GB,en;q=0.9' },
+        body: { email: 'user@example.com', password: 'securepassword123' },
+      })
+      return { response, setSpy }
+    }
+
+    it('adopts the browser language for an account that never chose a locale', async () => {
+      const { response, setSpy } = await loginWithLanguage(null)
+
+      expect(response.status).toBe(200)
+      expect(setSpy).toHaveBeenCalledWith({ locale: 'en' })
+    })
+
+    it('keeps a locale the user already has', async () => {
+      const { response, setSpy } = await loginWithLanguage('fr')
+
+      expect(response.status).toBe(200)
+      expect(setSpy).not.toHaveBeenCalledWith({ locale: 'en' })
+    })
+  })
+
   it('bumps lastActiveAt on login and reactivates an inactive account in the same update', async () => {
     const bcrypt = await import('bcryptjs')
     const hash = await bcrypt.default.hash('securepassword123', 4)

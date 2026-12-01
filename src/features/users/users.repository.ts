@@ -129,6 +129,14 @@ export async function markEmailAsVerified(userId: string): Promise<boolean> {
   return verifiedRows.length > 0
 }
 
+// Only fills a locale the user never chose: a concurrent explicit choice always wins
+export async function setUserLocaleIfUnset(userId: string, locale: Locale): Promise<void> {
+  await db
+    .update(users)
+    .set({ locale })
+    .where(and(eq(users.id, userId), isNull(users.locale)))
+}
+
 export async function updateUserProfile(
   userId: string,
   input: UpdateUserProfileFields,

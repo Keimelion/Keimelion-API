@@ -8,6 +8,7 @@ import { EXPORT_ENTITY_REGISTRY } from './export/export-entities.js'
 import type { ExportEntityDescriptor } from './export/export-entities.js'
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
+import { reservationDigests } from '../../db/entities/reservation-digests/reservation-digests.schema.js'
 import type { SQL } from 'drizzle-orm'
 import {
   messageResponseSchema,
@@ -2367,6 +2368,43 @@ describe('email preferences and account locale (KEI-200)', () => {
     const setMock = mockProfileUpdate({ ...SAFE_USER, isGiftReservedEmailOptedIn: true })
 
     const response = await patchProfile({ emailPreferences: { giftReserved: true } })
+
+    const body = usersUpdateProfileResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ isGiftReservedEmailOptedIn: true })
+    expect(body.user.emailPreferences).toEqual({ news: false, giftReserved: true })
+  })
+
+  it('PATCH resets the digest history when the gift-reserved preference is turned back on', async () => {
+    mockProfileUpdate({ ...SAFE_USER, isGiftReservedEmailOptedIn: true })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await patchProfile({ emailPreferences: { giftReserved: true } })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.delete)).toHaveBeenCalledExactlyOnceWith(reservationDigests)
+  })
+
+  it('PATCH keeps the digest history when the gift-reserved preference was already on', async () => {
+    const optedInUser = { ...SAFE_USER, isGiftReservedEmailOptedIn: true }
+    mockProfileUpdate(optedInUser)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(optedInUser)
+
+    const response = await patchProfile({ emailPreferences: { giftReserved: true } })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
+  })
+
+  it('PATCH multipart accepts emailPreferences as a JSON-encoded field', async () => {
+    const setMock = mockProfileUpdate({ ...SAFE_USER, isGiftReservedEmailOptedIn: true })
+    const token = await generateTestToken(SAFE_USER.id)
+
+    const response = await apiMultipartRequest('/v1/users/me', {
+      method: 'PATCH',
+      token,
+      fields: { emailPreferences: JSON.stringify({ giftReserved: true }) },
+    })
 
     const body = usersUpdateProfileResponseSchema.parse(await response.json())
     expect(response.status).toBe(200)

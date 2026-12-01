@@ -3,9 +3,10 @@ import { multipartOnly, RATE_LIMITS } from '../../../shared/utils/rate-limiter.j
 import { jsonResult } from '../../../shared/utils/response.js'
 import type { FeatureRouter } from '../../../shared/types/app.js'
 import { updateProfile } from '../users.service.js'
-import { usernameSchema, usersUpdateProfileRequestSchema } from '@keimelion/sdk/schemas'
+import { emailPreferencesPatchSchema, usernameSchema, usersUpdateProfileRequestSchema } from '@keimelion/sdk/schemas'
 import {
   multipartBoolSchema,
+  multipartJsonSchema,
   parseJsonOrMultipart,
   sendParseFailure,
 } from '../../uploads/multipart.js'
@@ -15,6 +16,7 @@ const multipartUpdateProfileSchema = usersUpdateProfileRequestSchema.extend({
   username: usernameSchema.optional(),
   isMarketingOptedIn: multipartBoolSchema.optional(),
   clearAvatar: multipartBoolSchema.optional(),
+  emailPreferences: multipartJsonSchema(emailPreferencesPatchSchema).optional(),
 })
 
 export function mountUpdateProfile(router: FeatureRouter): void {

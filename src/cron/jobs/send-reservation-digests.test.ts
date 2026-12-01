@@ -84,7 +84,10 @@ describe('send-reservation-digests cron job', () => {
     sendReservationDigestsJob.start()
     await vi.advanceTimersByTimeAsync(INTERVAL_MS)
 
-    expect(vi.mocked(findDueReservationDigests)).toHaveBeenCalledExactlyOnceWith(PERIOD_START)
+    expect(vi.mocked(findDueReservationDigests)).toHaveBeenCalledExactlyOnceWith({
+      sentAt: RUN_AT,
+      periodStart: PERIOD_START,
+    })
     expect(vi.mocked(claimReservationDigests)).toHaveBeenCalledExactlyOnceWith(
       [toKey(OWNER_DIGEST), toKey(EDITOR_DIGEST)],
       { sentAt: RUN_AT, periodStart: PERIOD_START },

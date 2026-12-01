@@ -6,7 +6,7 @@ import { buildReservationDigestEmail } from './reservation-digest.email.js'
 const WEB_APP_URL = 'https://app.keimelion.test'
 const RESERVATION_ID = '00000000-0000-4000-8000-000000000201'
 const RESERVATION_TOKEN = 'rsv_testReservationTokenForTheEmailBuilder000000'
-const ITEM_SOURCE_ID = '00000000-0000-4000-8000-000000000202'
+const SHOP_URL = 'https://shop.example.com/service-a-the'
 const LIST_ID = '00000000-0000-4000-8000-000000000200'
 
 const confirmationInput = {
@@ -16,7 +16,7 @@ const confirmationInput = {
   listTitle: 'Le mariage de Léa & Axel',
   reservationId: RESERVATION_ID,
   reservationToken: RESERVATION_TOKEN,
-  itemSourceId: ITEM_SOURCE_ID,
+  shopUrl: SHOP_URL,
 }
 
 describe('buildReservationConfirmationEmail', () => {
@@ -29,15 +29,13 @@ describe('buildReservationConfirmationEmail', () => {
     expect(text).not.toContain('?token=')
   })
 
-  it('names the guest, the gift and the list, and sends the shop link through the click route', () => {
+  it('names the guest, the gift and the list, and links the shop directly', () => {
     const { subject, html, text } = buildReservationConfirmationEmail(confirmationInput)
 
     expect(subject).toBe("C'est réservé : Service à thé")
     expect(text).toContain("Merci Marie, c'est réservé.")
     expect(text).toContain('Vous avez réservé Service à thé sur la liste « Le mariage de Léa & Axel »')
-    expect(html).toContain(
-      `href="http://localhost:3000/v1/public/item-sources/${ITEM_SOURCE_ID}/click"`,
-    )
+    expect(html).toContain(`href="${SHOP_URL}"`)
     expect(html).toContain('<strong>Le mariage de Léa &amp; Axel</strong>')
   })
 
@@ -49,9 +47,9 @@ describe('buildReservationConfirmationEmail', () => {
   })
 
   it('leaves the shop paragraph out when the gift has no shop link', () => {
-    const { text } = buildReservationConfirmationEmail({ ...confirmationInput, itemSourceId: null })
+    const { text } = buildReservationConfirmationEmail({ ...confirmationInput, shopUrl: null })
 
-    expect(text).not.toContain('/click')
+    expect(text).not.toContain(SHOP_URL)
     expect(text).not.toContain('boutique')
   })
 
