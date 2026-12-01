@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderEmail } from './email-shell.js'
-import type { EmailShellContent } from './email-shell.js'
+import type { EmailLinkText, EmailShellContent } from './email-shell.js'
 import { EMAIL_BANNER_COLORS, EmailBannerThemes } from './email-shell.theme.js'
 
 const ACTION_URL = 'https://keimelion.test/confirm#token=abc'
@@ -146,7 +146,9 @@ Supprimer mon inscription : https://keimelion.test/delete#token=def
   it('sets the bold runs of a paragraph in strong, escaped, and keeps them inline in the text', () => {
     const { html, text } = renderEmail({
       ...content,
-      paragraphs: [['Un compte ', { strong: '<modérateur>' }, ' pour ', { strong: 'a&b@x.fr' }, '.']],
+      paragraphs: [
+        ['Un compte ', { strong: '<modérateur>' }, ' pour ', { strong: 'a&b@x.fr' }, '.'],
+      ],
     })
 
     expect(html).toContain(
@@ -156,22 +158,30 @@ Supprimer mon inscription : https://keimelion.test/delete#token=def
   })
 
   it('renders a link run as an escaped inline anchor, and as its label and URL in the text', () => {
-    const link = { label: 'Voir <la> boutique', url: 'https://keimelion.test/go?a=1&b=2' }
-    const { html, text } = renderEmail({ ...content, paragraphs: [['Envie ? ', { link }, '.']] })
+    const shopRun: EmailLinkText = {
+      link: { label: 'Voir <la> boutique', url: 'https://keimelion.test/go?a=1&b=2' },
+    }
+    const { html, text } = renderEmail({ ...content, paragraphs: [['Envie ? ', shopRun, '.']] })
 
     expect(html).toContain(
       'Envie ? <a class="k-link" href="https://keimelion.test/go?a=1&amp;b=2" target="_blank"',
     )
     expect(html).toContain('>Voir &lt;la&gt; boutique</a>.</p>')
-    expect(text).toContain('\n\nEnvie ? Voir <la> boutique (https://keimelion.test/go?a=1&b=2).\n\n')
+    expect(text).toContain(
+      '\n\nEnvie ? Voir <la> boutique (https://keimelion.test/go?a=1&b=2).\n\n',
+    )
   })
 
   it('renders the runs of a closing note, links included', () => {
-    const link = { label: 'Créer un compte', url: 'https://keimelion.test/signup' }
-    const { html, text } = renderEmail({ ...content, closingNote: ['Pas de compte ? ', { link }] })
+    const signupRun: EmailLinkText = {
+      link: { label: 'Créer un compte', url: 'https://keimelion.test/signup' },
+    }
+    const { html, text } = renderEmail({ ...content, closingNote: ['Pas de compte ? ', signupRun] })
 
     expect(html).toContain('Pas de compte ? <a class="k-link" href="https://keimelion.test/signup"')
-    expect(text).toContain('\n\nPas de compte ? Créer un compte (https://keimelion.test/signup)\n\n')
+    expect(text).toContain(
+      '\n\nPas de compte ? Créer un compte (https://keimelion.test/signup)\n\n',
+    )
   })
 
   it('opens the footer with the reason the recipient gets the email', () => {
@@ -188,12 +198,15 @@ Supprimer mon inscription : https://keimelion.test/delete#token=def
     expect(text).toContain(`—\n${reason}\nKeimêlion est édité par`)
   })
 
-  it.each(Object.values(EmailBannerThemes))('loads the %s banner from the API email assets', (theme) => {
-    const { html } = renderEmail({ ...content, bannerTheme: theme })
+  it.each(Object.values(EmailBannerThemes))(
+    'loads the %s banner from the API email assets',
+    (theme) => {
+      const { html } = renderEmail({ ...content, bannerTheme: theme })
 
-    expect(html).toContain(`bgcolor="${EMAIL_BANNER_COLORS[theme]}"`)
-    expect(html).toContain(`src="http://localhost:3000/assets/mail/banner-${theme}.png"`)
-  })
+      expect(html).toContain(`bgcolor="${EMAIL_BANNER_COLORS[theme]}"`)
+      expect(html).toContain(`src="http://localhost:3000/assets/mail/banner-${theme}.png"`)
+    },
+  )
 
   it('uses the English shell copy for an English email', () => {
     const { html, text } = renderEmail({ ...content, locale: 'en' })
