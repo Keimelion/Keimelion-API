@@ -44,8 +44,9 @@ describe('purge-guest-reservation-data cron job', () => {
     await vi.advanceTimersByTimeAsync(INTERVAL_MS)
 
     expect(env.GUEST_RESERVATION_RETENTION_MONTHS).toBe(6)
+    // first tick fires on 2027-08-31: 6 calendar months earlier clamps to Feb 28
     expect(anonymizeGuestReservationsBefore).toHaveBeenCalledExactlyOnceWith(
-      new Date('2027-03-03T10:00:00.000Z'),
+      new Date('2027-02-28T10:00:00.000Z'),
     )
     expect(logger.info).toHaveBeenCalledWith(
       { processedCount: 3 },

@@ -88,7 +88,11 @@ export function findNamedReservationDuplicate(
   identity: NamedReservationIdentity,
   tx: DbOrTx,
 ): Promise<Reservation | undefined> {
-  const sameName = sql`lower(${reservations.reserverName}) = lower(${identity.reserverName})`
+  // an anonymized row no longer identifies anyone: its placeholder name must not block a new booking
+  const sameName = and(
+    ne(reservations.reserverName, ANONYMIZED_RESERVER_NAME),
+    sql`lower(${reservations.reserverName}) = lower(${identity.reserverName})`,
+  )
   const sameEmail = identity.reserverEmail === null
     ? undefined
     : eq(reservations.reserverEmail, identity.reserverEmail)

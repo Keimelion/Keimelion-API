@@ -5,6 +5,7 @@ import { db } from '../../client.js'
 import {
   ANONYMIZED_RESERVER_NAME,
   anonymizeGuestReservationsBefore,
+  findNamedReservationDuplicate,
 } from './reservations.repository.js'
 
 const CUTOFF = new Date('2026-06-02T10:00:00.000Z')
@@ -85,5 +86,22 @@ describe('anonymizeGuestReservationsBefore', () => {
 
     expect(anonymizedCount).toBe(0)
     expect(renderedWhere(whereSpy).sql).toContain(IDENTITY_LEFT)
+  })
+})
+
+describe('findNamedReservationDuplicate', () => {
+  it('ignores anonymized rows when matching on the name', async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce(undefined)
+    const tx = { query: { reservations: { findFirst } } } as never
+
+    await findNamedReservationDuplicate(
+      { listItemId: 'item-1', reserverName: ANONYMIZED_RESERVER_NAME, reserverEmail: null },
+      tx,
+    )
+
+    const { where } = findFirst.mock.calls[0]?.[0] as { where: SQL }
+    const rendered = new PgDialect().sqlToQuery(where)
+    expect(rendered.sql).toContain('"reservations"."reserver_name" <> $')
+    expect(rendered.params).toContain(ANONYMIZED_RESERVER_NAME)
   })
 })
