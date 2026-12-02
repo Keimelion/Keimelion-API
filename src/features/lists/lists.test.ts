@@ -24,6 +24,7 @@ import {
 } from '@keimelion/sdk/schemas'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { ListUserRole } from '@keimelion/sdk/enums'
+import type { ContributorListItemRow } from '../../shared/types/list.js'
 
 const { mockProcessImage } = vi.hoisted(() => ({ mockProcessImage: vi.fn() }))
 
@@ -121,7 +122,7 @@ const MOCK_LIST_ITEM = {
   itemId: ITEM_ID,
   quantityDesired: 1,
   quantityReservedTotal: 0,
-  itemStatus: 'available',
+  itemStatus: 'available' as const,
   sortOrder: null,
   creatorNote: null,
   customName: null,
@@ -2058,7 +2059,9 @@ const HYDRATED_ITEM = {
   itemTags: [],
 }
 
-function buildContributorListItemRow(overrides: { id: string; addedByUser: unknown }): object {
+function buildContributorListItemRow(
+  overrides: Pick<ContributorListItemRow, 'id' | 'addedByUser'>,
+): ContributorListItemRow {
   return { ...MOCK_LIST_ITEM, addedByUserId: null, item: HYDRATED_ITEM, ...overrides }
 }
 

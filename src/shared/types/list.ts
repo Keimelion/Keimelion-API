@@ -101,7 +101,9 @@ export interface PublicListItemRow extends ListItem {
 
 export type ContributorListItemDetail = ContributorListItemDetailParsed
 
-export type PublicUserRow = Pick<User, 'id' | 'username'> & { avatarImage: Image | null }
+export interface PublicUserRow extends Pick<User, 'id' | 'username'> {
+  avatarImage: Image | null
+}
 
 export interface ContributorListItemRow extends PublicListItemRow {
   addedByUser: PublicUserRow | null
