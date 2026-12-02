@@ -3,7 +3,8 @@ import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { itemSources } from '../item-sources/item-sources.schema.js'
 import { shops } from '../shops/shops.schema.js'
 
-// Compliance: a click row carries no IP, IP hash or user id, so it is not personal data.
+// RGPD: a click row carries no IP, IP hash or user id, so it is not personal data and stays out of
+// GET /users/me/export (anonymous analytics exception, see CLAUDE.md).
 export const affiliateClicks = pgTable(
   'affiliate_clicks',
   {
