@@ -1,19 +1,31 @@
 import type { DbTransaction } from '../../client.js'
-import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm'
-import type { AnyColumn } from 'drizzle-orm'
+import { and, count, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import type { AnyColumn, SQL } from 'drizzle-orm'
 import type { RESERVATION_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { defineEntity } from '../../../shared/db/entity-descriptor.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
+import { toUtcIsoDate } from '../../../shared/utils/time.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { listItems } from '../list-items/list-items.schema.js'
 import { listUsers } from '../list-users/list-users.schema.js'
+import { lists } from '../lists/lists.schema.js'
 import { reservations } from './reservations.schema.js'
 import type { Reservation } from './reservations.schema.js'
 import type { ReservationRowHydrated } from '../../../shared/types/reservation.js'
 
 type DbOrTx = typeof db | DbTransaction
+
+// reservations_reserver_identity_check forbids a NULL name on a reservation without an account
+export const ANONYMIZED_RESERVER_NAME = 'Anonymized guest'
+
+const ANONYMIZED_GUEST_IDENTITY = {
+  reserverName: ANONYMIZED_RESERVER_NAME,
+  reserverEmail: null,
+  anonymousTokenHash: null,
+  reserverLocale: null,
+} satisfies Partial<typeof reservations.$inferInsert>
 
 export const RESERVATION_SORTABLE_FIELDS = {
   createdAt: reservations.createdAt,
@@ -76,7 +88,11 @@ export function findNamedReservationDuplicate(
   identity: NamedReservationIdentity,
   tx: DbOrTx,
 ): Promise<Reservation | undefined> {
-  const sameName = sql`lower(${reservations.reserverName}) = lower(${identity.reserverName})`
+  // an anonymized row no longer identifies anyone: its placeholder name must not block a new booking
+  const sameName = and(
+    ne(reservations.reserverName, ANONYMIZED_RESERVER_NAME),
+    sql`lower(${reservations.reserverName}) = lower(${identity.reserverName})`,
+  )
   const sameEmail = identity.reserverEmail === null
     ? undefined
     : eq(reservations.reserverEmail, identity.reserverEmail)
@@ -202,4 +218,47 @@ export async function countReservationsByUserIds(userIds: string[]): Promise<Map
     if (row.userId !== null) map.set(row.userId, row.total)
   }
   return map
+}
+
+// GDPR storage limitation: a guest's identity is anonymized once the retention period has elapsed
+// since the list's event date (if any) and since the reservation itself, so a reservation made late
+// still gets its full period. quantity_booked is kept: list totals do not move.
+export async function anonymizeGuestReservationsBefore(cutoff: Date): Promise<number> {
+  const anonymizedRows = await db
+    .update(reservations)
+    .set(ANONYMIZED_GUEST_IDENTITY)
+    .where(
+      and(
+        isNull(reservations.userId),
+        lt(reservations.createdAt, cutoff),
+        isListEventBefore(toUtcIsoDate(cutoff)),
+        hasGuestIdentity(),
+      ),
+    )
+    .returning({ id: reservations.id })
+  return anonymizedRows.length
+}
+
+function isListEventBefore(cutoffDate: string): SQL {
+  return exists(
+    db
+      .select({ id: listItems.id })
+      .from(listItems)
+      .innerJoin(lists, eq(lists.id, listItems.listId))
+      .where(
+        and(
+          eq(listItems.id, reservations.listItemId),
+          or(isNull(lists.eventDate), lt(lists.eventDate, cutoffDate)),
+        ),
+      ),
+  )
+}
+
+function hasGuestIdentity(): SQL | undefined {
+  return or(
+    ne(reservations.reserverName, ANONYMIZED_RESERVER_NAME),
+    isNotNull(reservations.reserverEmail),
+    isNotNull(reservations.anonymousTokenHash),
+    isNotNull(reservations.reserverLocale),
+  )
 }

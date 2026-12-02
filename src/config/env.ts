@@ -96,6 +96,8 @@ const baseEnvSchema = z.object({
   WAITLIST_CONFIRMATION_VALIDITY_DAYS: z.coerce.number().int().min(1).default(7),
   WAITLIST_PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
   RESERVATION_DIGEST_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
+  GUEST_RESERVATION_PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).default(86_400_000),
+  GUEST_RESERVATION_RETENTION_MONTHS: z.coerce.number().int().min(1).default(6),
   AFFILIATE_URL_GENERATION_INTERVAL_MS: z.coerce.number().int().min(60_000).default(900_000),
   AMAZON_ASSOCIATE_TAG: z
     .string()

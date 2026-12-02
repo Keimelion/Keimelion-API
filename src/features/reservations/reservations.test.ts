@@ -15,6 +15,7 @@ import {
   isReservationTokenMatch,
 } from './reservations.token.js'
 import { RESERVER_NAME_MAX_LENGTH } from '../../db/entities/reservations/reservations.schema.js'
+import { ANONYMIZED_RESERVER_NAME } from '../../db/entities/reservations/reservations.repository.js'
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { Reservation } from '../../db/entities/reservations/reservations.schema.js'
 import {
@@ -98,6 +99,14 @@ const ANONYMOUS_RESERVATION: Reservation = {
   reserverName: 'Aunt Marie',
   reserverEmail: 'aunt.marie@example.com',
   anonymousTokenHash: ANONYMOUS_TOKEN_HASH,
+}
+
+const PURGED_ANONYMOUS_RESERVATION: Reservation = {
+  ...ANONYMOUS_RESERVATION,
+  reserverName: ANONYMIZED_RESERVER_NAME,
+  reserverEmail: null,
+  anonymousTokenHash: null,
+  reserverLocale: null,
 }
 
 const PROXY_RESERVATION: Reservation = {
@@ -887,6 +896,31 @@ describe('GET /v1/reservations/:id', () => {
     expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
   })
 
+  it('returns 403 RESERVATION_TOKEN_INVALID for the former token of a purged guest reservation', async () => {
+    mockHydratedReservation(PURGED_ANONYMOUS_RESERVATION)
+
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+
+    const body = await response.json() as ApiErrorBody
+    expect(response.status).toBe(403)
+    expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
+  })
+
+  it('shows the placeholder name and no email to the list owner on a purged guest reservation', async () => {
+    const token = await generateTestToken(OWNER_USER_ID)
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(OWNER_USER_ID))
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(OWNER_USER)
+    mockHydratedReservation(PURGED_ANONYMOUS_RESERVATION)
+
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token })
+
+    const body = reservationsGetResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.reservation.reserverName).toBe(ANONYMIZED_RESERVER_NAME)
+    expect(body.reservation.reserverEmail).toBeNull()
+    expect(body.reservation.quantityBooked).toBe(PURGED_ANONYMOUS_RESERVATION.quantityBooked)
+  })
+
   it('returns 403 FORBIDDEN to an authenticated stranger', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuth()
@@ -1043,6 +1077,22 @@ describe('DELETE /v1/reservations/:id', () => {
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
     expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
+  })
+
+  it('returns 403 RESERVATION_TOKEN_INVALID for the former token of a purged guest reservation', async () => {
+    mockSelectForUpdateReservation(PURGED_ANONYMOUS_RESERVATION)
+    mockOwnerLookup()
+
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token: ANONYMOUS_TOKEN,
+    })
+
+    const body = await response.json() as ApiErrorBody
+    expect(response.status).toBe(403)
+    expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
+    expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
+    expect(sendMail).not.toHaveBeenCalled()
   })
 
   it('returns 403 when the reservation belongs to another user', async () => {
