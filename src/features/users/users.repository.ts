@@ -12,6 +12,7 @@ import {
 } from '../../db/entities/reservations/reservations.repository.js'
 import { getOffset } from '../../shared/utils/pagination.js'
 import { ListUserRoles, UserStatuses } from '@keimelion/sdk/enums'
+import type { Locale } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
 import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
@@ -26,7 +27,15 @@ type SetPasswordResetTokenFields = Partial<Pick<typeof users.$inferInsert, 'pass
 type ResetPasswordFields = Pick<typeof users.$inferInsert, 'passwordHash' | 'passwordResetToken' | 'passwordResetTokenExpiresAt'>
 
 type UpdateUserProfileFields = Partial<
-  Pick<typeof users.$inferInsert, 'username' | 'avatarImageId' | 'isMarketingOptedIn' | 'defaultCurrencyCode'>
+  Pick<
+    typeof users.$inferInsert,
+    | 'username'
+    | 'avatarImageId'
+    | 'isMarketingOptedIn'
+    | 'isGiftReservedEmailOptedIn'
+    | 'locale'
+    | 'defaultCurrencyCode'
+  >
 >
 
 export function findUserByEmail(email: string): Promise<UserRowWithAvatar | undefined> {
@@ -37,10 +46,13 @@ export function findUserByEmailVerifyToken(token: string): Promise<User | undefi
   return db.query.users.findFirst({ where: eq(users.emailVerifyToken, hashSha256Hex(token)) })
 }
 
+export interface NewUserInput extends RegisterRequestParsed {
+  locale: Locale
+}
+
 export async function insertUser(
-  input: RegisterRequestParsed,
+  input: NewUserInput,
   emailVerifyToken: string,
-  avatarImageId: string | null = null,
   tx?: DbTransaction,
 ): Promise<User | undefined> {
   const passwordHash = await hashPassword(input.password)
@@ -56,8 +68,8 @@ export async function insertUser(
       isCgvAccepted: true,
       cgvAcceptedAt: new Date(),
       isMarketingOptedIn: input.isMarketingOptedIn,
+      locale: input.locale,
       ...(input.defaultCurrency !== undefined && { defaultCurrencyCode: input.defaultCurrency }),
-      ...(avatarImageId !== null && { avatarImageId }),
       emailVerifyToken: hashSha256Hex(emailVerifyToken),
       emailVerifyTokenExpiresAt: computeEmailVerifyTokenExpiresAt(now),
       activatedAt: now,
@@ -115,6 +127,14 @@ export async function markEmailAsVerified(userId: string): Promise<boolean> {
     .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
     .returning({ id: users.id })
   return verifiedRows.length > 0
+}
+
+// Only fills a locale the user never chose: a concurrent explicit choice always wins
+export async function setUserLocaleIfUnset(userId: string, locale: Locale): Promise<void> {
+  await db
+    .update(users)
+    .set({ locale })
+    .where(and(eq(users.id, userId), isNull(users.locale)))
 }
 
 export async function updateUserProfile(

@@ -11,6 +11,7 @@ import {
   findListTagsForOwner,
   findListUsersForExport,
   findReportsByUser,
+  findReservationDigestsForExport,
   findReservationsForExport,
   findTagsCreatedByUser,
 } from './rgpd-export.repository.js'
@@ -25,6 +26,7 @@ import type { List } from '../../../db/entities/lists/lists.schema.js'
 import type { ListInvite } from '../../../db/entities/list-invites/list-invites.schema.js'
 import type { ListUser } from '../../../db/entities/list-users/list-users.schema.js'
 import type { ListTag } from '../../../db/entities/list-tags/list-tags.schema.js'
+import type { ReservationDigest } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 import type { ListDetailWithoutCollaborators } from '../../../shared/types/list.js'
 import type { ItemSource } from '../../../db/entities/item-sources/item-sources.schema.js'
 import type { ItemSourceDetail } from '../../../shared/types/item.js'
@@ -107,6 +109,16 @@ export function toExportReportRow(row: ReportExportSourceRow): ExportReportRow {
   }
 }
 
+export interface ExportReservationDigestRow {
+  listId: string
+  lastSentAt: Date
+  createdAt: Date
+}
+
+export function toExportReservationDigestRow(row: ReservationDigest): ExportReservationDigestRow {
+  return { listId: row.listId, lastSentAt: row.lastSentAt, createdAt: row.createdAt }
+}
+
 export interface ExportItemContributionRow {
   id: string
   itemId: string
@@ -183,6 +195,9 @@ const profileEntityDescriptor: ExportEntityDescriptor = {
     'isCgvAccepted',
     'cgvAcceptedAt',
     'isMarketingOptedIn',
+    'emailPreferences.news',
+    'emailPreferences.giftReserved',
+    'locale',
     'defaultCurrency',
     'emailVerifiedAt',
     'emailVerificationDeadlineAt',
@@ -362,6 +377,15 @@ const reservationsEntityDescriptor: ExportEntityDescriptor = {
   fetchRows: async (userId: string) => findReservationsForExport(userId),
 }
 
+const reservationDigestsEntityDescriptor: ExportEntityDescriptor = {
+  filename: 'reservation-digests.csv',
+  columns: ['listId', 'lastSentAt', 'createdAt'],
+  fetchRows: async (userId: string) => {
+    const rows = await findReservationDigestsForExport(userId)
+    return rows.map(toExportReservationDigestRow)
+  },
+}
+
 const reportsEntityDescriptor: ExportEntityDescriptor = {
   filename: 'reports.csv',
   columns: ['id', 'targetType', 'targetId', 'reason', 'description', 'status', 'createdAt'],
@@ -407,6 +431,7 @@ export const EXPORT_ENTITY_REGISTRY: ExportEntityDescriptor[] = [
   listInvitesEntityDescriptor,
   feedbackEntityDescriptor,
   reservationsEntityDescriptor,
+  reservationDigestsEntityDescriptor,
   reportsEntityDescriptor,
   imagesEntityDescriptor,
 ]

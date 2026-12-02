@@ -8,6 +8,7 @@ import { EXPORT_ENTITY_REGISTRY } from './export/export-entities.js'
 import type { ExportEntityDescriptor } from './export/export-entities.js'
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
+import { reservationDigests } from '../../db/entities/reservation-digests/reservation-digests.schema.js'
 import type { SQL } from 'drizzle-orm'
 import {
   messageResponseSchema,
@@ -27,6 +28,8 @@ const SAFE_USER = {
   isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
+  isGiftReservedEmailOptedIn: false,
+  locale: 'fr' as const,
   defaultCurrencyCode: 'USD',
   emailVerifyToken: null,
   emailVerifyTokenExpiresAt: null,
@@ -1673,6 +1676,7 @@ describe('GET /v1/users/me/export', () => {
         reserverName: 'Leaky Name',
         reserverEmail: 'leaky@example.com',
         anonymousTokenHash: 'a'.repeat(64),
+        reserverLocale: null,
         quantityBooked: 1,
         createdAt: new Date('2024-05-12'),
         listItem: { list: { title: 'List C' }, item: { name: 'Item C' } },
@@ -2304,5 +2308,234 @@ describe('item_contributions table lifecycle guarantees', () => {
 
   it('deletes the contributions with their item', () => {
     expect(foreignKeyByColumn.get('item_id')).toBe('cascade')
+  })
+})
+
+describe('email preferences and account locale (KEI-200)', () => {
+  const DIGEST_ROW = {
+    id: '00000000-0000-0000-0000-00000000d001',
+    listId: '00000000-0000-0000-0000-00000000d101',
+    userId: SAFE_USER.id,
+    lastSentAt: new Date('2024-08-02T08:00:00.000Z'),
+    createdAt: new Date('2024-08-01T08:00:00.000Z'),
+    updatedAt: new Date('2024-08-02T08:00:00.000Z'),
+  }
+  const DIGEST_EXPORT_KEYS = ['listId', 'lastSentAt', 'createdAt']
+
+  interface ProfileBody {
+    user: {
+      isMarketingOptedIn: boolean
+      emailPreferences: { news: boolean; giftReserved: boolean }
+      locale: string
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  function mockProfileUpdate(updatedUser: object): ReturnType<typeof vi.fn> {
+    const setMock = vi.fn().mockReturnValueOnce({
+      where: vi.fn().mockReturnValueOnce({
+        returning: vi.fn().mockResolvedValueOnce([updatedUser]),
+      }),
+    })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as never)
+    return setMock
+  }
+
+  async function patchProfile(body: Record<string, unknown>): Promise<Response> {
+    const token = await generateTestToken(SAFE_USER.id)
+    return apiRequest('/v1/users/me', { method: 'PATCH', token, body })
+  }
+
+  it('GET /v1/users/me returns both email preferences off by default and the account locale', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await apiRequest('/v1/users/me', { token })
+
+    const body = usersGetProfileResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.user.emailPreferences).toEqual({ news: false, giftReserved: false })
+    expect(body.user.locale).toBe('fr')
+  })
+
+  it('PATCH persists the gift-reserved preference alone and returns it', async () => {
+    const setMock = mockProfileUpdate({ ...SAFE_USER, isGiftReservedEmailOptedIn: true })
+
+    const response = await patchProfile({ emailPreferences: { giftReserved: true } })
+
+    const body = usersUpdateProfileResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ isGiftReservedEmailOptedIn: true })
+    expect(body.user.emailPreferences).toEqual({ news: false, giftReserved: true })
+  })
+
+  it('PATCH resets the digest history when the gift-reserved preference is turned back on', async () => {
+    mockProfileUpdate({ ...SAFE_USER, isGiftReservedEmailOptedIn: true })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await patchProfile({ emailPreferences: { giftReserved: true } })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.delete)).toHaveBeenCalledExactlyOnceWith(reservationDigests)
+  })
+
+  it('PATCH keeps the digest history when the gift-reserved preference was already on', async () => {
+    const optedInUser = { ...SAFE_USER, isGiftReservedEmailOptedIn: true }
+    mockProfileUpdate(optedInUser)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(optedInUser)
+
+    const response = await patchProfile({ emailPreferences: { giftReserved: true } })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
+  })
+
+  it('PATCH multipart accepts emailPreferences as a JSON-encoded field', async () => {
+    const setMock = mockProfileUpdate({ ...SAFE_USER, isGiftReservedEmailOptedIn: true })
+    const token = await generateTestToken(SAFE_USER.id)
+
+    const response = await apiMultipartRequest('/v1/users/me', {
+      method: 'PATCH',
+      token,
+      fields: { emailPreferences: JSON.stringify({ giftReserved: true }) },
+    })
+
+    const body = usersUpdateProfileResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ isGiftReservedEmailOptedIn: true })
+    expect(body.user.emailPreferences).toEqual({ news: false, giftReserved: true })
+  })
+
+  it('PATCH writes emailPreferences.news to the marketing consent, winning over isMarketingOptedIn', async () => {
+    const setMock = mockProfileUpdate({ ...SAFE_USER, isMarketingOptedIn: true })
+
+    const response = await patchProfile({ isMarketingOptedIn: false, emailPreferences: { news: true } })
+
+    const body = await response.json() as ProfileBody
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ isMarketingOptedIn: true })
+    expect(body.user.isMarketingOptedIn).toBe(true)
+    expect(body.user.emailPreferences.news).toBe(true)
+  })
+
+  it('PATCH keeps accepting the legacy isMarketingOptedIn field', async () => {
+    const setMock = mockProfileUpdate({ ...SAFE_USER, isMarketingOptedIn: true })
+
+    const response = await patchProfile({ isMarketingOptedIn: true })
+
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ isMarketingOptedIn: true })
+  })
+
+  it('PATCH persists the account locale', async () => {
+    const setMock = mockProfileUpdate({ ...SAFE_USER, locale: 'en' })
+
+    const response = await patchProfile({ locale: 'en' })
+
+    const body = await response.json() as ProfileBody
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ locale: 'en' })
+    expect(body.user.locale).toBe('en')
+  })
+
+  it('PATCH returns 422 when an email preference is not a boolean', async () => {
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await patchProfile({ emailPreferences: { giftReserved: 'yes' } })
+
+    const body = await response.json() as { metadata: { issues: { path: string }[] } }
+    expect(response.status).toBe(422)
+    expect(body.metadata.issues[0]?.path).toBe('emailPreferences.giftReserved')
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('PATCH returns 422 when the locale is not supported', async () => {
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await patchProfile({ locale: 'de' })
+
+    expect(response.status).toBe(422)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('PATCH answers NO_FIELDS_TO_UPDATE for an empty emailPreferences object', async () => {
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await patchProfile({ emailPreferences: {} })
+
+    const body = await response.json() as { code: string }
+    expect(body.code).toBe('NO_FIELDS_TO_UPDATE')
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('exports the email preferences and the locale in the JSON profile', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    const optedInUser = { ...SAFE_USER, isGiftReservedEmailOptedIn: true }
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(optedInUser)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(optedInUser)
+
+    const response = await apiRequest('/v1/users/me/export?format=json', { token })
+
+    const body = await response.json() as { profile: ProfileBody['user'] }
+    expect(body.profile.emailPreferences).toEqual({ news: false, giftReserved: true })
+    expect(body.profile.locale).toBe('fr')
+  })
+
+  it('writes the email preferences and the locale into flattened profile.csv columns', async () => {
+    const { Stringifier } = await import('csv-stringify')
+    const descriptor = EXPORT_ENTITY_REGISTRY.find((entry) => entry.filename === 'profile.csv')
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...SAFE_USER, isGiftReservedEmailOptedIn: true })
+
+    const rows = await (descriptor as { fetchRows: (userId: string) => Promise<object[]> }).fetchRows(SAFE_USER.id)
+    const columns = ['emailPreferences.news', 'emailPreferences.giftReserved', 'locale']
+    const stringifier = new Stringifier({ header: true, columns, cast: { boolean: String } })
+    const chunks: string[] = []
+    stringifier.on('data', (chunk: Buffer | string) => chunks.push(chunk.toString()))
+    rows.forEach((row) => stringifier.write(row))
+    stringifier.end()
+    await new Promise<void>((resolve) => stringifier.on('end', resolve))
+
+    expect(descriptor?.columns).toEqual(expect.arrayContaining(columns))
+    expect(chunks.join('')).toBe('emailPreferences.news,emailPreferences.giftReserved,locale\nfalse,true,fr\n')
+  })
+
+  it('exports the reservation digests of the caller with listId and dates only', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.reservationDigests.findMany).mockResolvedValueOnce([DIGEST_ROW])
+
+    const response = await apiRequest('/v1/users/me/export?format=json', { token })
+
+    const body = await response.json() as { reservationDigests: Record<string, unknown>[] }
+    const exportQuery = vi.mocked(db.query.reservationDigests.findMany).mock.calls[0]?.[0]
+    const whereClause = new PgDialect().sqlToQuery(exportQuery?.where as SQL)
+    expect(whereClause.sql).toBe('"reservation_digests"."user_id" = $1')
+    expect(whereClause.params).toEqual([SAFE_USER.id])
+    expect(body.reservationDigests).toEqual([
+      {
+        listId: DIGEST_ROW.listId,
+        lastSentAt: DIGEST_ROW.lastSentAt.toISOString(),
+        createdAt: DIGEST_ROW.createdAt.toISOString(),
+      },
+    ])
+  })
+
+  it('registers reservation-digests.csv with the exact allow-list required by RGPD', async () => {
+    const descriptor = EXPORT_ENTITY_REGISTRY.find((entry) => entry.filename === 'reservation-digests.csv')
+    vi.mocked(db.query.reservationDigests.findMany).mockResolvedValueOnce([DIGEST_ROW])
+
+    const rows = await (descriptor as { fetchRows: (userId: string) => Promise<object[]> }).fetchRows(SAFE_USER.id)
+
+    expect(descriptor?.columns).toEqual(DIGEST_EXPORT_KEYS)
+    expect(rows).toEqual([
+      { listId: DIGEST_ROW.listId, lastSentAt: DIGEST_ROW.lastSentAt, createdAt: DIGEST_ROW.createdAt },
+    ])
   })
 })

@@ -50,6 +50,7 @@ const RESERVATION_ROW = {
   reserverName: null,
   reserverEmail: null,
   anonymousTokenHash: null,
+  reserverLocale: null,
   quantityBooked: 2,
   createdAt: new Date('2024-02-01'),
   user: RESERVER_USER,
@@ -528,6 +529,7 @@ describe('DELETE /v1/admin/reservations/:id', () => {
       reserverName: PROXY_RESERVATION_ROW.reserverName,
       reserverEmail: null,
       anonymousTokenHash: null,
+      reserverLocale: null,
       quantityBooked: 2,
       createdAt: new Date('2024-02-01'),
     }

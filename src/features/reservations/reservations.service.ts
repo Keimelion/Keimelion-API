@@ -1,7 +1,7 @@
 import type { DbTransaction } from '../../db/client.js'
 import { db } from '../../db/client.js'
 import { ErrorCode, HttpStatus, ItemStatuses } from '@keimelion/sdk/enums'
-import type { ItemStatus } from '@keimelion/sdk/enums'
+import type { ItemStatus, Locale } from '@keimelion/sdk/enums'
 import { findOwnerUser, isListOwner } from '../../shared/types/list.js'
 import { toReservationDetail } from '../../shared/types/reservation.js'
 import { serviceError } from '../../shared/utils/response.js'
@@ -25,6 +25,10 @@ import {
 } from '../../db/entities/reservations/reservations.repository.js'
 import { toReservationSummary } from './reservations.types.js'
 import { generateReservationToken, isReservationTokenMatch } from './reservations.token.js'
+import {
+  sendReservationCancellationEmail,
+  sendReservationConfirmationEmail,
+} from './reservation-emails.service.js'
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { Reservation } from '../../db/entities/reservations/reservations.schema.js'
 import type { ListUserWithUser } from '../../shared/types/list.js'
@@ -64,6 +68,7 @@ export interface CreateReservationInput {
   authUserId: string | null
   reserverName: string | null
   reserverEmail: string | null
+  reserverLocale: Locale
   quantityBooked: number
 }
 
@@ -78,6 +83,14 @@ interface NamedReservationValues {
   reserverName: string
   reserverEmail: string | null
   anonymousTokenHash: string | null
+  reserverLocale: Locale | null
+}
+
+type AnonymousReservationFields = Pick<NamedReservationValues, 'anonymousTokenHash' | 'reserverLocale'>
+
+const PROXY_RESERVATION_FIELDS: AnonymousReservationFields = {
+  anonymousTokenHash: null,
+  reserverLocale: null,
 }
 
 interface ReservationTotals {
@@ -91,9 +104,14 @@ interface ReservationPermissionTarget {
   ownerUserId: string | null
 }
 
+interface CancelledReservation {
+  reservation: Reservation
+  accessLevel: ReservationAccessLevel
+}
+
 interface CancelOutcome {
   result: ServiceResult<null>
-  ownerCancelledReservation: Reservation | null
+  cancelled: CancelledReservation | null
 }
 
 export async function createOrUpdateReservation(
@@ -140,23 +158,22 @@ export async function cancelReservation(
   reservationId: string,
   caller: ReservationCaller,
 ): Promise<ServiceResult<null>> {
-  const { result, ownerCancelledReservation } = await db.transaction<CancelOutcome>(async (tx) => {
+  const { result, cancelled } = await db.transaction<CancelOutcome>(async (tx) => {
     const reservation = await findReservationByIdForUpdate(reservationId, tx)
-    if (!reservation) return { result: serviceError(ErrorCode.NOT_FOUND), ownerCancelledReservation: null }
+    if (!reservation) return { result: serviceError(ErrorCode.NOT_FOUND), cancelled: null }
 
     const ownerUserId = await findListItemOwnerUserId(reservation.listItemId, tx)
     const permission = resolveReservationPermission({ reservation, ownerUserId }, caller)
     if ('errorCode' in permission) {
-      return { result: serviceError(permission.errorCode), ownerCancelledReservation: null }
+      return { result: serviceError(permission.errorCode), cancelled: null }
     }
 
     const outcome = await cancelReservationAtomic(tx, reservation)
-    const isOwnerCancel = permission.accessLevel === ReservationAccessLevels.LIST_OWNER
-    return { result: outcome, ownerCancelledReservation: isOwnerCancel ? reservation : null }
+    return { result: outcome, cancelled: { reservation, accessLevel: permission.accessLevel } }
   })
 
-  if (ownerCancelledReservation && result.httpStatus === HttpStatus.NO_CONTENT) {
-    logOwnerCancel(caller.authUserId, ownerCancelledReservation)
+  if (cancelled && result.httpStatus === HttpStatus.NO_CONTENT) {
+    notifyCancellation(caller, cancelled)
   }
   return result
 }
@@ -266,7 +283,9 @@ async function reserveAsProxy(
   ownerUserId: string,
   reserverName: string,
 ): Promise<ServiceResult<ReservationActionResponse>> {
-  const outcome = await reserveNamed(toNamedReservationValues(input, reserverName, null))
+  const outcome = await reserveNamed(
+    toNamedReservationValues(input, reserverName, PROXY_RESERVATION_FIELDS),
+  )
   if (typeof outcome === 'string') return serviceError(outcome)
 
   logger.info({
@@ -284,23 +303,32 @@ async function reserveAnonymously(
   reserverName: string,
 ): Promise<ServiceResult<AnonymousReservationActionResponse>> {
   const { rawToken, tokenHash } = generateReservationToken()
-  const outcome = await reserveNamed(toNamedReservationValues(input, reserverName, tokenHash))
+  const anonymousFields = { anonymousTokenHash: tokenHash, reserverLocale: input.reserverLocale }
+  const outcome = await reserveNamed(toNamedReservationValues(input, reserverName, anonymousFields))
   if (typeof outcome === 'string') return serviceError(outcome)
 
+  sendReservationConfirmationEmail({
+    reservationId: outcome.reservation.id,
+    listItemId: input.listItemId,
+    reserverName,
+    reserverEmail: input.reserverEmail,
+    reservationToken: rawToken,
+    locale: input.reserverLocale,
+  })
   return { data: { ...outcome, token: rawToken }, httpStatus: HttpStatus.CREATED }
 }
 
 function toNamedReservationValues(
   input: CreateReservationInput,
   reserverName: string,
-  anonymousTokenHash: string | null,
+  anonymousFields: AnonymousReservationFields,
 ): NamedReservationValues {
   return {
     listItemId: input.listItemId,
     quantityBooked: input.quantityBooked,
     reserverName,
     reserverEmail: input.reserverEmail,
-    anonymousTokenHash,
+    ...anonymousFields,
   }
 }
 
@@ -358,6 +386,16 @@ function resolveReservationPermission(
 function isAnonymousHolder(reservation: Reservation, rawReservationToken: string): boolean {
   if (reservation.anonymousTokenHash === null) return false
   return isReservationTokenMatch(rawReservationToken, reservation.anonymousTokenHash)
+}
+
+// Only a guest who left an email hears back: an owner cancel is logged, and a holder without an
+// email (logged-in reservations never store one) gets nothing.
+function notifyCancellation(caller: ReservationCaller, cancelled: CancelledReservation): void {
+  if (cancelled.accessLevel === ReservationAccessLevels.LIST_OWNER) {
+    logOwnerCancel(caller.authUserId, cancelled.reservation)
+    return
+  }
+  sendReservationCancellationEmail(cancelled.reservation)
 }
 
 function logOwnerCancel(ownerUserId: string | null, reservation: Reservation): void {

@@ -2,6 +2,7 @@ import { check, index, pgTable, unique, uniqueIndex, uuid, varchar } from 'drizz
 import { sql } from 'drizzle-orm'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { positiveCheck, positiveSmallInt } from '../../../shared/db/checks.js'
+import { localeEnum } from '../../../shared/db/translations.js'
 import { SHA256_HEX_LENGTH } from '../../../shared/utils/hash.js'
 import { listItems } from '../list-items/list-items.schema.js'
 import { users } from '../users/users.schema.js'
@@ -21,6 +22,7 @@ export const reservations = pgTable(
     reserverName: varchar('reserver_name', { length: RESERVER_NAME_MAX_LENGTH }),
     reserverEmail: varchar('reserver_email', { length: RESERVER_EMAIL_MAX_LENGTH }),
     anonymousTokenHash: varchar('anonymous_token_hash', { length: SHA256_HEX_LENGTH }),
+    reserverLocale: localeEnum('reserver_locale'),
     quantityBooked: positiveSmallInt('quantity_booked').notNull(),
     ...timestamps(),
   },

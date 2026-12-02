@@ -43,6 +43,7 @@ vi.mock('../../config/env.js', () => ({
     IMAGE_ORPHAN_GRACE_HOURS: 24,
     WAITLIST_CONFIRMATION_VALIDITY_DAYS: 7,
     WAITLIST_PURGE_INTERVAL_MS: 3_600_000,
+    RESERVATION_DIGEST_INTERVAL_MS: 3_600_000,
     AFFILIATE_URL_GENERATION_INTERVAL_MS: 900_000,
     AMAZON_ASSOCIATE_TAG: 'keimelion-21',
   },
@@ -88,7 +89,7 @@ const applyDbMockDefaults = (db: Record<string, unknown>): void => {
   }))
   const passThrough = (async (callback: (tx: unknown) => Promise<unknown>) => callback(db)) as never
   vi.mocked(db.transaction as ReturnType<typeof vi.fn>).mockImplementation(passThrough)
-  const emptyFindMany = ['lists', 'listUsers', 'listInvites', 'items', 'itemSources', 'listItems', 'shops', 'categories', 'itemCategories', 'tags', 'itemTags', 'listTags', 'feedback', 'images', 'reservations', 'reports', 'itemContributions']
+  const emptyFindMany = ['lists', 'listUsers', 'listInvites', 'items', 'itemSources', 'listItems', 'shops', 'categories', 'itemCategories', 'tags', 'itemTags', 'listTags', 'feedback', 'images', 'reservations', 'reservationDigests', 'reports', 'itemContributions']
   for (const table of emptyFindMany) {
     const q = (db.query as Record<string, { findMany: ReturnType<typeof vi.fn> }>)[table]
     if (q !== undefined) q.findMany.mockResolvedValue([])
@@ -179,6 +180,9 @@ vi.mock('../../db/client.js', () => {
       },
       reports: {
         findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      reservationDigests: {
         findMany: vi.fn().mockResolvedValue([]),
       },
       itemContributions: {

@@ -95,6 +95,7 @@ const baseEnvSchema = z.object({
   IMAGE_ORPHAN_GRACE_HOURS: z.coerce.number().int().min(1).default(24),
   WAITLIST_CONFIRMATION_VALIDITY_DAYS: z.coerce.number().int().min(1).default(7),
   WAITLIST_PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
+  RESERVATION_DIGEST_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
   AFFILIATE_URL_GENERATION_INTERVAL_MS: z.coerce.number().int().min(60_000).default(900_000),
   AMAZON_ASSOCIATE_TAG: z
     .string()

@@ -43,6 +43,8 @@ const VALID_USER = {
   isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
+  isGiftReservedEmailOptedIn: false,
+  locale: 'fr' as const,
   defaultCurrencyCode: 'EUR',
   emailVerifyToken: null,
   emailVerifyTokenExpiresAt: null,
@@ -271,6 +273,16 @@ describe('POST /v1/auth/register', () => {
     await postRegister({ 'Accept-Language': 'de-DE' })
 
     expect((await waitForSentMail()).subject).toBe('Confirmez votre adresse e-mail')
+  })
+
+  it('stores the language of the request as the account locale, French by default', async () => {
+    const englishValuesSpy = mockRegistrationInserts()
+    await postRegister({ 'Accept-Language': 'en-GB,en;q=0.9,fr;q=0.8' })
+    const defaultValuesSpy = mockRegistrationInserts()
+    await postRegister({ 'Accept-Language': 'de-DE' })
+
+    expect(englishValuesSpy.mock.calls[0]?.[0]).toMatchObject({ locale: 'en' })
+    expect(defaultValuesSpy.mock.calls[0]?.[0]).toMatchObject({ locale: 'fr' })
   })
 
   it('still returns 201 when the provider fails, logging neither recipient nor link', async () => {
@@ -761,6 +773,40 @@ describe('POST /v1/auth/login', () => {
     expect(typeof body.refreshToken).toBe('string')
     expect(body.refreshToken.length).toBeGreaterThan(0)
     expect(body.user.email).toBe('user@example.com')
+  })
+
+  describe('account locale', () => {
+    async function loginWithLanguage(locale: User['locale']): Promise<{ response: Response; setSpy: ReturnType<typeof vi.fn> }> {
+      const bcrypt = await import('bcryptjs')
+      const hash = await bcrypt.default.hash('securepassword123', 4)
+      const loggedUser = { ...VALID_USER, passwordHash: hash, locale }
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(loggedUser)
+      mockInsertNoReturning()
+      const returning = vi.fn().mockResolvedValue([loggedUser])
+      const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) })
+      vi.mocked(db.update).mockReturnValue({ set: setSpy } as never)
+
+      const response = await apiRequest('/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Accept-Language': 'en-GB,en;q=0.9' },
+        body: { email: 'user@example.com', password: 'securepassword123' },
+      })
+      return { response, setSpy }
+    }
+
+    it('adopts the browser language for an account that never chose a locale', async () => {
+      const { response, setSpy } = await loginWithLanguage(null)
+
+      expect(response.status).toBe(200)
+      expect(setSpy).toHaveBeenCalledWith({ locale: 'en' })
+    })
+
+    it('keeps a locale the user already has', async () => {
+      const { response, setSpy } = await loginWithLanguage('fr')
+
+      expect(response.status).toBe(200)
+      expect(setSpy).not.toHaveBeenCalledWith({ locale: 'en' })
+    })
   })
 
   it('bumps lastActiveAt on login and reactivates an inactive account in the same update', async () => {

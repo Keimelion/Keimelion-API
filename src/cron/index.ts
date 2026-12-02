@@ -10,6 +10,7 @@ import { fxRatesRefresh } from './jobs/fx-rates-refresh.js'
 import { hardDeleteInactiveUsers } from './jobs/hard-delete-inactive-users.js'
 import { markInactiveUsersJob } from './jobs/mark-inactive-users.js'
 import { purgeWaitlistEntries } from './jobs/purge-waitlist-entries.js'
+import { sendReservationDigestsJob } from './jobs/send-reservation-digests.js'
 
 const jobs: CronJob[] = [
   cleanupExpiredAccessTokens,
@@ -20,6 +21,7 @@ const jobs: CronJob[] = [
   markInactiveUsersJob,
   cleanupOrphanImages,
   purgeWaitlistEntries,
+  sendReservationDigestsJob,
   affiliateUrlGeneration,
   ...(env.FX_REFRESH_ENABLED ? [fxRatesRefresh] : []),
 ]

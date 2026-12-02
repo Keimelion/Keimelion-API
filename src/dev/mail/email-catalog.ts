@@ -4,6 +4,9 @@ import { buildStaffInvitationEmail } from '../../features/admin/users/emails/sta
 import { buildEmailVerificationEmail } from '../../features/auth/emails/email-verification.email.js'
 import { buildPasswordResetEmail } from '../../features/auth/emails/password-reset.email.js'
 import { buildListInvitationEmail } from '../../features/lists/emails/list-invitation.email.js'
+import { buildReservationCancellationEmail } from '../../features/reservations/emails/reservation-cancellation.email.js'
+import { buildReservationConfirmationEmail } from '../../features/reservations/emails/reservation-confirmation.email.js'
+import { buildReservationDigestEmail } from '../../features/reservations/emails/reservation-digest.email.js'
 import { buildWaitlistConfirmationEmail } from '../../features/waitlist/emails/waitlist-confirmation.email.js'
 import type { RenderedEmail } from '../../shared/mail/shell/email-shell.js'
 
@@ -18,6 +21,14 @@ const SAMPLE_LIST_NAME = 'Le mariage de Léa & Axel'
 const SAMPLE_VALIDITY_HOURS = 24
 const SAMPLE_RESET_VALIDITY_HOURS = 1
 const SAMPLE_INVITE_VALIDITY_DAYS = 7
+const SAMPLE_RESERVER_NAME = 'Marie'
+const SAMPLE_GIFT_NAME = 'Service à thé en porcelaine'
+const SAMPLE_LIST_ID = '00000000-0000-4000-8000-000000000200'
+const SAMPLE_LIST_SLUG = 'mariage-lea-axel'
+const SAMPLE_RESERVATION_ID = '00000000-0000-4000-8000-000000000201'
+const SAMPLE_RESERVATION_TOKEN = 'rsv_Xq3vS4mpLeReservationTokenForPreview00001'
+const SAMPLE_SHOP_URL = 'https://www.example.com/service-a-the'
+const SAMPLE_RESERVATION_COUNT = 3
 
 export interface CatalogEmail {
   name: string
@@ -92,6 +103,42 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
         listName: SAMPLE_LIST_NAME,
         inviteToken: SAMPLE_RESET_TOKEN,
         validityDays: SAMPLE_INVITE_VALIDITY_DAYS,
+      }),
+  },
+  {
+    name: 'reservation-confirmation',
+    description: 'Guest reserves with an email: manage link, shop link, account invitation',
+    render: (locale) =>
+      buildReservationConfirmationEmail({
+        locale,
+        reserverName: SAMPLE_RESERVER_NAME,
+        giftName: SAMPLE_GIFT_NAME,
+        listTitle: SAMPLE_LIST_NAME,
+        reservationId: SAMPLE_RESERVATION_ID,
+        reservationToken: SAMPLE_RESERVATION_TOKEN,
+        shopUrl: SAMPLE_SHOP_URL,
+      }),
+  },
+  {
+    name: 'reservation-cancellation',
+    description: 'Guest cancels a reservation made with an email',
+    render: (locale) =>
+      buildReservationCancellationEmail({
+        locale,
+        giftName: SAMPLE_GIFT_NAME,
+        listTitle: SAMPLE_LIST_NAME,
+        listSlug: SAMPLE_LIST_SLUG,
+      }),
+  },
+  {
+    name: 'reservation-digest',
+    description: 'Daily "a gift was reserved" digest for owners and editors who opted in',
+    render: (locale) =>
+      buildReservationDigestEmail({
+        locale,
+        listId: SAMPLE_LIST_ID,
+        listTitle: SAMPLE_LIST_NAME,
+        reservationCount: SAMPLE_RESERVATION_COUNT,
       }),
   },
 ]

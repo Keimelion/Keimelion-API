@@ -14,6 +14,18 @@ export const WebAppPaths = {
 
 type WebAppPath = (typeof WebAppPaths)[keyof typeof WebAppPaths]
 
+// Pages of the web app linked from the reservation emails
+export const WebAppPages = {
+  SIGNUP: '/auth/signup',
+  EMAIL_PREFERENCES: '/profile/emails',
+} as const
+
+type WebAppPage = (typeof WebAppPages)[keyof typeof WebAppPages]
+
+const MANAGE_RESERVATION_PATH = '/r'
+const PUBLIC_LIST_PATH = '/l'
+const OWNER_LIST_PATH = '/lists'
+
 const BACKOFFICE_RESET_PASSWORD_PATH = '/reset-password'
 
 interface LocalizedPath {
@@ -41,6 +53,24 @@ export function buildFragmentTokenUrl(baseUrl: string, path: string, token: stri
 
 export function buildWebAppTokenUrl(path: WebAppPath, token: string): string {
   return buildFragmentTokenUrl(env.WEB_APP_URL, path, token)
+}
+
+export function buildWebAppPageUrl(page: WebAppPage): string {
+  return new URL(page, env.WEB_APP_URL).href
+}
+
+// The guest's only way to change or cancel an anonymous reservation: WEB_APP_URL/r/<id>#token=<rsv_token>
+export function buildManageReservationUrl(reservationId: string, reservationToken: string): string {
+  const path = `${MANAGE_RESERVATION_PATH}/${encodeURIComponent(reservationId)}`
+  return buildFragmentTokenUrl(env.WEB_APP_URL, path, reservationToken)
+}
+
+export function buildPublicListUrl(listSlug: string): string {
+  return new URL(`${PUBLIC_LIST_PATH}/${encodeURIComponent(listSlug)}`, env.WEB_APP_URL).href
+}
+
+export function buildOwnerListUrl(listId: string): string {
+  return new URL(`${OWNER_LIST_PATH}/${encodeURIComponent(listId)}`, env.WEB_APP_URL).href
 }
 
 // The Backoffice reset-password page only reads the token from the query string, so the token

@@ -5,6 +5,7 @@ import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.
 import { ErrorCode, ItemStatuses } from '@keimelion/sdk/enums'
 import { hashSha256Hex } from '../../shared/utils/hash.js'
 import { logger } from '../../shared/utils/logger.js'
+import { sendMail } from '../../shared/mail/mail.sender.js'
 import { makeAdminUser } from '../../shared/test/fixtures/users.js'
 import { toReservationDetail } from '../../shared/types/reservation.js'
 import { toReservationSummary } from './reservations.types.js'
@@ -20,6 +21,8 @@ import {
   reservationsCreateResponseSchema,
   reservationsGetResponseSchema,
 } from '@keimelion/sdk/schemas'
+
+vi.mock('../../shared/mail/mail.sender.js', () => ({ sendMail: vi.fn() }))
 
 vi.mock('../../shared/utils/logger.js', () => ({
   logger: {
@@ -41,6 +44,8 @@ const AUTH_USER = {
   isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
+  isGiftReservedEmailOptedIn: false,
+  locale: 'fr' as const,
   defaultCurrencyCode: 'USD',
   emailVerifyToken: null,
   emailVerifyTokenExpiresAt: null,
@@ -63,6 +68,11 @@ const ITEM_ID = '00000000-0000-0000-0000-000000000020'
 const LIST_ITEM_ID = '00000000-0000-0000-0000-000000000030'
 const RESERVATION_ID = '00000000-0000-0000-0000-000000000040'
 const OTHER_USER_ID = '00000000-0000-0000-0000-00000000aaaa'
+const SOURCE_URL = 'https://shop-b.example.com/catalog-item'
+const AFFILIATE_URL = 'https://shop-b.example.com/catalog-item?tag=keimelion-21'
+const CUSTOM_URL = 'https://shop-a.example.com/my-pick'
+const WEB_APP_URL = 'https://app.keimelion.test'
+const MAIL_SENT = { isSuccess: true as const, messageId: 'message-1' }
 const RESERVATION_TOKEN_REGEX = /^rsv_[A-Za-z0-9_-]{43}$/
 const ANONYMOUS_TOKEN = 'rsv_testAnonymousReservationToken00000000000000'
 const ANONYMOUS_TOKEN_HASH = hashSha256Hex(ANONYMOUS_TOKEN)
@@ -76,6 +86,7 @@ const SELF_RESERVATION: Reservation = {
   reserverName: null,
   reserverEmail: null,
   anonymousTokenHash: null,
+  reserverLocale: null,
   quantityBooked: 1,
   createdAt: new Date('2024-02-01'),
   updatedAt: new Date('2024-02-01'),
@@ -281,6 +292,44 @@ interface ApiErrorBody {
   metadata: { issues?: { path: string }[] }
 }
 
+interface EmailShopLinks {
+  customUrl?: string | null
+  sources?: { sourceUrl: string | null; affiliateUrl: string | null }[]
+}
+
+function mockEmailListItemLookup(links: EmailShopLinks = {}): void {
+  vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce({
+    customName: null,
+    customUrl: links.customUrl ?? null,
+    item: { name: 'Catalog Item', sources: links.sources ?? [{ sourceUrl: SOURCE_URL, affiliateUrl: null }] },
+    list: { title: MOCK_LIST.title, slug: MOCK_LIST.slug },
+  } as never)
+}
+
+interface SentMail {
+  to: string
+  subject: string
+  html: string
+  text: string
+}
+
+async function waitForSentMail(): Promise<SentMail> {
+  await vi.waitFor(() => {
+    expect(sendMail).toHaveBeenCalledOnce()
+  })
+  return vi.mocked(sendMail).mock.calls[0]?.[0] as SentMail
+}
+
+function mockAnonymousCreate(): ReturnType<typeof vi.fn> {
+  mockListItemLookup()
+  mockListWithOwnerLookup()
+  mockSelectForUpdateListItem()
+  mockFindExistingReservation(undefined)
+  const valuesMock = mockInsertNamedReservation(ANONYMOUS_RESERVATION)
+  mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
+  return valuesMock
+}
+
 async function postReservation(body: Record<string, unknown>, token?: string): Promise<Response> {
   if (token === undefined) return apiRequest('/v1/reservations', { method: 'POST', body })
   return apiRequest('/v1/reservations', { method: 'POST', token, body })
@@ -449,8 +498,10 @@ describe('POST /v1/reservations', () => {
         reserverName: 'Grandpa Joe',
         reserverEmail: 'grandpa@example.com',
         anonymousTokenHash: null,
+        reserverLocale: null,
       })
       expectLoggedEvent('owner_proxy_create_reservation')
+      expect(sendMail).not.toHaveBeenCalled()
     })
 
     it('returns 409 when a reservation with the same normalised name or email already exists', async () => {
@@ -499,6 +550,134 @@ describe('POST /v1/reservations', () => {
       expect(insertedValues.anonymousTokenHash).toBe(hashSha256Hex(body.token ?? ''))
       expect(insertedValues.reserverEmail).toBe('aunt.marie@example.com')
       expect(insertedValues.reserverName).toBe('Aunt Marie')
+    })
+
+    it('emails the guest a confirmation in the reservation language, with manage, shop and signup links', async () => {
+      vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+      const valuesMock = mockAnonymousCreate()
+      mockEmailListItemLookup()
+
+      const response = await apiRequest('/v1/reservations', {
+        method: 'POST',
+        headers: { 'Accept-Language': 'en-GB,en;q=0.9' },
+        body: { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie', reserverEmail: 'aunt.marie@example.com' },
+      })
+
+      const body = await response.json() as ReservationActionBody
+      const mail = await waitForSentMail()
+      const manageUrl = `${WEB_APP_URL}/r/${RESERVATION_ID}#token=${body.token ?? ''}`
+      expect(response.status).toBe(201)
+      expect(mail.to).toBe('aunt.marie@example.com')
+      expect(mail.subject).toBe("It's reserved: Catalog Item")
+      expect(mail.html).toContain(`href="${manageUrl}"`)
+      expect(mail.html).toContain('banner-reservation.png')
+      expect(mail.text).toContain('“My Wishlist”')
+      expect(mail.text).toContain(SOURCE_URL)
+      expect(mail.text).toContain(`${WEB_APP_URL}/auth/signup`)
+      expect(mail.text).not.toContain('?token=')
+      expect(valuesMock.mock.calls[0]?.[0]).toMatchObject({ reserverLocale: 'en' })
+    })
+
+    it('never persists the plaintext token it emails', async () => {
+      vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+      const valuesMock = mockAnonymousCreate()
+      mockEmailListItemLookup()
+
+      const response = await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+        reserverEmail: 'aunt.marie@example.com',
+      })
+
+      const body = await response.json() as ReservationActionBody
+      const mail = await waitForSentMail()
+      expect(mail.text).toContain(`#token=${body.token ?? ''}`)
+      expect(JSON.stringify(valuesMock.mock.calls)).not.toContain(body.token)
+    })
+
+    it('emails the guest in French without an Accept-Language header', async () => {
+      vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+      const valuesMock = mockAnonymousCreate()
+      mockEmailListItemLookup({ sources: [] })
+
+      await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+        reserverEmail: 'aunt.marie@example.com',
+      })
+
+      const mail = await waitForSentMail()
+      expect(mail.subject).toBe("C'est réservé : Catalog Item")
+      expect(mail.text).not.toContain('boutique')
+      expect(valuesMock.mock.calls[0]?.[0]).toMatchObject({ reserverLocale: 'fr' })
+    })
+
+    it('links the list item customUrl over the catalog source', async () => {
+      vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+      mockAnonymousCreate()
+      mockEmailListItemLookup({ customUrl: CUSTOM_URL })
+
+      await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+        reserverEmail: 'aunt.marie@example.com',
+      })
+
+      const mail = await waitForSentMail()
+      expect(mail.text).toContain(CUSTOM_URL)
+      expect(mail.text).not.toContain(SOURCE_URL)
+    })
+
+    it('links the source affiliate URL over its raw URL', async () => {
+      vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+      mockAnonymousCreate()
+      mockEmailListItemLookup({ sources: [{ sourceUrl: SOURCE_URL, affiliateUrl: AFFILIATE_URL }] })
+
+      await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+        reserverEmail: 'aunt.marie@example.com',
+      })
+
+      const mail = await waitForSentMail()
+      expect(mail.text).toContain(AFFILIATE_URL)
+    })
+
+    it('sends no email when the guest leaves no email address', async () => {
+      mockAnonymousCreate()
+
+      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' })
+
+      expect(response.status).toBe(201)
+      expect(sendMail).not.toHaveBeenCalled()
+      expect(vi.mocked(db.query.listItems.findFirst)).toHaveBeenCalledOnce()
+    })
+
+    it('still returns 201 with the token when the confirmation email fails', async () => {
+      vi.mocked(sendMail).mockResolvedValueOnce({ isSuccess: false, reason: 'provider_error' })
+      mockAnonymousCreate()
+      mockEmailListItemLookup()
+
+      const response = await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+        reserverEmail: 'aunt.marie@example.com',
+      })
+
+      const body = await response.json() as ReservationActionBody
+      expect(response.status).toBe(201)
+      expect(body.token).toMatch(RESERVATION_TOKEN_REGEX)
+      await vi.waitFor(() => {
+        expect(vi.mocked(logger.warn)).toHaveBeenCalledWith({
+          event: 'reservation_confirmation_email_failed',
+          reason: 'provider_error',
+        })
+      })
     })
 
     it('returns 422 RESERVATION_REQUIRES_RESERVER_NAME when reserverName is missing', async () => {
@@ -784,6 +963,48 @@ describe('DELETE /v1/reservations/:id', () => {
 
     expect(response.status).toBe(204)
     expectLoggedEvent('owner_cancel_reservation')
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
+  it('emails the guest who cancels, in the language stored at reservation time', async () => {
+    vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+    mockCancelTransaction({ ...ANONYMOUS_RESERVATION, reserverLocale: 'en' })
+    mockEmailListItemLookup()
+
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token: ANONYMOUS_TOKEN,
+      headers: { 'Accept-Language': 'fr' },
+    })
+
+    const mail = await waitForSentMail()
+    expect(response.status).toBe(204)
+    expect(mail.to).toBe(ANONYMOUS_RESERVATION.reserverEmail)
+    expect(mail.subject).toBe('Reservation cancelled: Catalog Item')
+    expect(mail.text).toContain(`${WEB_APP_URL}/l/${MOCK_LIST.slug}`)
+    expect(mail.html).toContain('banner-reservation.png')
+  })
+
+  it('emails the cancellation in French for a reservation stored without a language', async () => {
+    vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
+    mockCancelTransaction({ ...ANONYMOUS_RESERVATION, reserverLocale: null })
+    mockEmailListItemLookup()
+
+    await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token: ANONYMOUS_TOKEN })
+
+    expect((await waitForSentMail()).subject).toBe('Réservation annulée : Catalog Item')
+  })
+
+  it('sends no cancellation email when the guest left no email address', async () => {
+    mockCancelTransaction({ ...ANONYMOUS_RESERVATION, reserverEmail: null })
+
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token: ANONYMOUS_TOKEN,
+    })
+
+    expect(response.status).toBe(204)
+    expect(sendMail).not.toHaveBeenCalled()
   })
 
   it('does not emit the owner audit log when the owner cancels their own reservation', async () => {
