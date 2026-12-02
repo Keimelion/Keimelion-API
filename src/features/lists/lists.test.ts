@@ -15,6 +15,7 @@ import {
   listItemAlreadyExistsMetadataSchema,
   listsAddItemResponseSchema,
   listsCreateResponseSchema,
+  listsGetItemsResponseSchema,
   listsGetResponseSchema,
   listsListResponseSchema,
   listsUpdateResponseSchema,
@@ -23,6 +24,7 @@ import {
 } from '@keimelion/sdk/schemas'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { ListUserRole } from '@keimelion/sdk/enums'
+import type { ContributorListItemRow } from '../../shared/types/list.js'
 
 const { mockProcessImage } = vi.hoisted(() => ({ mockProcessImage: vi.fn() }))
 
@@ -69,6 +71,7 @@ const MOCK_LIST = {
   slug: 'my-wishlist-abc123',
   description: null,
   listStatus: 'active' as const,
+  visibility: 'public' as const,
   deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
@@ -119,7 +122,7 @@ const MOCK_LIST_ITEM = {
   itemId: ITEM_ID,
   quantityDesired: 1,
   quantityReservedTotal: 0,
-  itemStatus: 'available',
+  itemStatus: 'available' as const,
   sortOrder: null,
   creatorNote: null,
   customName: null,
@@ -1126,6 +1129,7 @@ describe('POST /v1/lists/:id/items', () => {
         customName: null,
         customUrl: null,
         itemStatus: 'available',
+        addedByUserId: AUTH_USER.id,
       })
       expect(body.listItem.customUrl).toBeNull()
       expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -2042,5 +2046,341 @@ describe('lists mapper hydrates tags', () => {
     const body = await response.json() as { items: { tags: { slug: string }[] }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.tags[0]?.slug).toBe('reading')
+  })
+})
+
+const OTHER_LIST_ITEM_ID = '00000000-0000-0000-0000-000000000031'
+
+const HYDRATED_ITEM = {
+  ...MOCK_ITEM,
+  image: null,
+  sources: [],
+  itemCategories: [],
+  itemTags: [],
+}
+
+function buildContributorListItemRow(
+  overrides: Pick<ContributorListItemRow, 'id' | 'addedByUser'>,
+): ContributorListItemRow {
+  return { ...MOCK_LIST_ITEM, addedByUserId: null, item: HYDRATED_ITEM, ...overrides }
+}
+
+function mockLockedListItemIds(ids: string[]): Mock {
+  const lock = vi.fn().mockResolvedValueOnce(ids.map((id) => ({ id })))
+  const chain = {
+    from: vi.fn().mockReturnThis(),
+    where: vi.fn().mockReturnThis(),
+    for: lock,
+  }
+  vi.mocked(db.select).mockReturnValueOnce(chain as never)
+  return lock
+}
+
+function mockSortOrderUpdate(): Mock {
+  const set = vi.fn().mockReturnValueOnce({ where: vi.fn().mockResolvedValueOnce(undefined) })
+  vi.mocked(db.update).mockReturnValueOnce({ set } as never)
+  return set
+}
+
+describe('list visibility', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  it('exposes the visibility on GET /v1/lists/:id', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner({ ...MOCK_LIST, visibility: 'private' as const })
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
+
+    const body = listsGetResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.list.visibility).toBe('private')
+  })
+
+  it('exposes the visibility of each list on GET /v1/lists', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockOwnedListsSubquery([LIST_ID])
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(MOCK_LIST, AUTH_USER)] as never)
+    mockCountChain(1)
+    mockOwnedListsSubquery([LIST_ID])
+
+    const response = await apiRequest('/v1/lists', { token })
+
+    const body = listsListResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items[0]?.visibility).toBe('public')
+  })
+
+  it('rejects visibility in the PATCH body until sharing owns it', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { visibility: 'public' },
+    })
+
+    expect(response.status).toBe(422)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /v1/lists/:id/items', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  it('returns 200 with every item and who added it, in the repository order', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+    vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce([
+      buildContributorListItemRow({ id: LIST_ITEM_ID, addedByUser: { ...AUTH_USER, avatarImage: null } }),
+      buildContributorListItemRow({ id: OTHER_LIST_ITEM_ID, addedByUser: null }),
+    ] as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
+
+    const body = listsGetItemsResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items.map((item) => item.id)).toEqual([LIST_ITEM_ID, OTHER_LIST_ITEM_ID])
+    expect(body.items[0]?.addedBy).toEqual({ id: AUTH_USER.id, username: AUTH_USER.username, avatar: null })
+    expect(body.items[1]?.addedBy).toBeNull()
+    expect(body.items[0]?.name).toBe(MOCK_ITEM.name)
+  })
+
+  it('orders by sortOrder with nulls last, then by createdAt, and loads only the adder public fields', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+
+    await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
+
+    const query = vi.mocked(db.query.listItems.findMany).mock.calls[0]?.[0] as {
+      orderBy: SQL[]
+      with: { addedByUser: unknown }
+    }
+    const dialect = new PgDialect()
+    expect(query.orderBy.map((clause) => dialect.sqlToQuery(clause).sql)).toEqual([
+      '"list_items"."sort_order" ASC NULLS LAST',
+      '"list_items"."created_at" asc',
+    ])
+    expect(query.with.addedByUser).toEqual({ columns: { id: true, username: true }, with: { avatarImage: true } })
+  })
+
+  it('returns 200 with an empty array when the list has no item', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
+
+    expect(response.status).toBe(200)
+    expect(listsGetItemsResponseSchema.parse(await response.json())).toEqual({ items: [] })
+  })
+
+  it('returns 200 to an editor of the list', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(MOCK_LIST, ListUserRoles.EDITOR) as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
+
+    expect(response.status).toBe(200)
+  })
+
+  it.each([
+    ['a viewer', (): object => rowWithMember(MOCK_LIST, ListUserRoles.VIEWER)],
+    ['a non-member', (): object => rowWithOwner(MOCK_LIST, null)],
+  ])('returns 403 to %s', async (_label, buildRow) => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(buildRow() as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
+
+    expect(response.status).toBe(403)
+    expect(vi.mocked(db.query.listItems.findMany)).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when the list is soft-deleted', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(DELETED_LIST, AUTH_USER) as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
+
+    expect(response.status).toBe(404)
+  })
+
+  it('returns 422 when id is not a UUID', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+
+    const response = await apiRequest('/v1/lists/not-a-uuid/items', { token })
+
+    expect(response.status).toBe(422)
+  })
+
+  it('returns 401 when not authenticated', async () => {
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items`)
+
+    expect(response.status).toBe(401)
+  })
+
+  it('returns 500 when the items query fails', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+    vi.mocked(db.query.listItems.findMany).mockRejectedValueOnce(new Error('db down'))
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
+
+    expect(response.status).toBe(500)
+  })
+})
+
+describe('PUT /v1/lists/:id/items/order', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  it('returns 204 and stores each position as the sortOrder in one statement', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+    const lock = mockLockedListItemIds([LIST_ITEM_ID, OTHER_LIST_ITEM_ID])
+    const set = mockSortOrderUpdate()
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      token,
+      body: { listItemIds: [OTHER_LIST_ITEM_ID, LIST_ITEM_ID] },
+    })
+
+    expect(response.status).toBe(204)
+    expect(lock).toHaveBeenCalledWith('no key update')
+    expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1)
+    const { sortOrder } = set.mock.calls[0]?.[0] as { sortOrder: SQL }
+    const query = new PgDialect().sqlToQuery(sortOrder)
+    expect(query.sql).toBe('CASE "list_items"."id" WHEN $1::uuid THEN $2::integer WHEN $3::uuid THEN $4::integer END')
+    expect(query.params).toEqual([OTHER_LIST_ITEM_ID, 0, LIST_ITEM_ID, 1])
+  })
+
+  it('accepts the call from an editor of the list', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(MOCK_LIST, ListUserRoles.EDITOR) as never)
+    mockLockedListItemIds([LIST_ITEM_ID])
+    mockSortOrderUpdate()
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      token,
+      body: { listItemIds: [LIST_ITEM_ID] },
+    })
+
+    expect(response.status).toBe(204)
+  })
+
+  it.each([
+    ['an item is missing from the body', [LIST_ITEM_ID, OTHER_LIST_ITEM_ID], [LIST_ITEM_ID]],
+    ['the body has an item of another list', [LIST_ITEM_ID], [LIST_ITEM_ID, OTHER_LIST_ITEM_ID]],
+    ['the body swaps an item for an unknown one', [LIST_ITEM_ID], [OTHER_LIST_ITEM_ID]],
+  ])('returns 409 LIST_ITEMS_ORDER_MISMATCH when %s', async (_label, storedIds, requestedIds) => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+    mockLockedListItemIds(storedIds)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      token,
+      body: { listItemIds: requestedIds },
+    })
+
+    const body = await response.json() as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('LIST_ITEMS_ORDER_MISMATCH')
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['duplicate ids', { listItemIds: [LIST_ITEM_ID, LIST_ITEM_ID] }],
+    ['an empty array', { listItemIds: [] }],
+    ['a non-uuid id', { listItemIds: ['not-a-uuid'] }],
+    ['an unknown key', { listItemIds: [LIST_ITEM_ID], sortOrder: 1 }],
+    ['a missing listItemIds', {}],
+  ])('returns 422 for %s', async (_label, body) => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, { method: 'PUT', token, body })
+
+    expect(response.status).toBe(422)
+    expect(vi.mocked(db.select)).not.toHaveBeenCalled()
+  })
+
+  it('returns 403 to a viewer of the list', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(MOCK_LIST, ListUserRoles.VIEWER) as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      token,
+      body: { listItemIds: [LIST_ITEM_ID] },
+    })
+
+    expect(response.status).toBe(403)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when the list does not exist', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      token,
+      body: { listItemIds: [LIST_ITEM_ID] },
+    })
+
+    expect(response.status).toBe(404)
+  })
+
+  it('returns 401 when not authenticated', async () => {
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      body: { listItemIds: [LIST_ITEM_ID] },
+    })
+
+    expect(response.status).toBe(401)
+  })
+
+  it('returns 500 when the update fails', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+    mockLockedListItemIds([LIST_ITEM_ID])
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValueOnce({ where: vi.fn().mockRejectedValueOnce(new Error('db down')) }),
+    } as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      token,
+      body: { listItemIds: [LIST_ITEM_ID] },
+    })
+
+    expect(response.status).toBe(500)
   })
 })

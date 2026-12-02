@@ -22,7 +22,7 @@ import {
   findItemsByCreator,
   findItemSourcesByCreator,
   findListInvitesForExport,
-  findListItemsForContributor,
+  findListItemsForExport,
   findListsOwnedByForExport,
   findListTagsForOwner,
   findListUsersForExport,
@@ -38,7 +38,7 @@ import {
 } from './users.repository.js'
 import { toUserDetail } from '../../shared/types/user.js'
 import { toFeedbackDetail } from '../../shared/types/feedback.js'
-import { toItemDetail, toListItemDetail } from '../../shared/types/item.js'
+import { toItemDetail } from '../../shared/types/item.js'
 import { toTagDetail } from '../../shared/types/tag.js'
 import { toImageDetail } from '../uploads/images.mapper.js'
 import { buildExportZipStream } from './export/csv-archive-writer.js'
@@ -47,6 +47,7 @@ import {
   toExportItemContributionRow,
   toExportItemSourceRow,
   toExportListInviteRow,
+  toExportListItemRow,
   toExportListRow,
   toExportListTagRow,
   toExportListUserRow,
@@ -252,7 +253,7 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
     findItemsByCreator(userId),
     findItemSourcesByCreator(userId),
     findItemContributionsByUser(userId),
-    findListItemsForContributor(userId),
+    findListItemsForExport(userId),
     findListsOwnedByForExport(userId),
     findTagsCreatedByUser(userId),
     findListTagsForOwner(userId),
@@ -272,7 +273,7 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
       items: rawItems.map(toItemDetail),
       itemSources: rawItemSources.map(toExportItemSourceRow),
       itemContributions: rawItemContributions.map(toExportItemContributionRow),
-      listItems: rawListItems.map((row) => toListItemDetail(row)),
+      listItems: rawListItems.map((row) => toExportListItemRow(row, userId)),
       lists: rawLists.map(toExportListRow),
       tags: rawTags.map(toTagDetail),
       listTags: rawListTags.map(toExportListTagRow),

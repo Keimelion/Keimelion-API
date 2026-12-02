@@ -1,11 +1,11 @@
 import type { DbTransaction } from '../../client.js'
-import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
 import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { listUsers } from '../list-users/list-users.schema.js'
-import { listItems } from '../list-items/list-items.schema.js'
+import { LIST_ITEM_WITH_ITEM, LIST_ITEMS_DISPLAY_ORDER } from '../list-items/list-items.repository.js'
 import { lists } from './lists.schema.js'
 import type { ListStatus } from '@keimelion/sdk/enums'
 import type { ListRowWithOwner, PublicListRow } from '../../../shared/types/list.js'
@@ -79,17 +79,8 @@ export function findListBySlug(
         with: { tag: true },
       },
       listItems: {
-        orderBy: [sql`${listItems.sortOrder} ASC NULLS LAST`, asc(listItems.createdAt)],
-        with: {
-          item: {
-            with: {
-              image: true,
-              sources: { with: { shop: true } },
-              itemCategories: { with: { category: { with: { translations: true } } } },
-              itemTags: { with: { tag: true } },
-            },
-          },
-        },
+        orderBy: LIST_ITEMS_DISPLAY_ORDER,
+        with: LIST_ITEM_WITH_ITEM,
       },
     },
   })

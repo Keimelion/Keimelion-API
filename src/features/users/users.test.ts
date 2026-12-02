@@ -824,6 +824,7 @@ describe('GET /v1/users/me/export', () => {
       'slug',
       'description',
       'listStatus',
+      'visibility',
       'occasionTypeId',
       'eventDate',
       'createdAt',
@@ -844,6 +845,7 @@ describe('GET /v1/users/me/export', () => {
       slug: 'active-a1',
       description: null,
       listStatus: 'active' as const,
+      visibility: 'public' as const,
       deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
@@ -864,6 +866,7 @@ describe('GET /v1/users/me/export', () => {
     expect((deletedRow as { deletedAt: Date | null }).deletedAt).not.toBeNull()
     const activeRow = rows.find((row) => (row as { id: string }).id === activeList.id)
     expect((activeRow as { eventDate: string | null }).eventDate).toBe('2026-12-25')
+    expect((activeRow as { visibility: string }).visibility).toBe('public')
     expect((deletedRow as { eventDate: string | null }).eventDate).toBe('2026-12-25')
   })
 
@@ -909,6 +912,7 @@ describe('GET /v1/users/me/export', () => {
       slug: 'christmas-a3',
       description: null,
       listStatus: 'active' as const,
+      visibility: 'public' as const,
       deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
@@ -1427,6 +1431,7 @@ describe('GET /v1/users/me/export', () => {
       creatorNote: null,
       customName: CUSTOM_NAME,
       customUrl: CUSTOM_URL,
+      addedByUserId: SAFE_USER.id,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1441,6 +1446,7 @@ describe('GET /v1/users/me/export', () => {
       'creatorNote',
       'customName',
       'customUrl',
+      'isAddedByMe',
       'createdAt',
       'updatedAt',
     ]
@@ -1484,6 +1490,38 @@ describe('GET /v1/users/me/export', () => {
       expect(rows).toHaveLength(1)
       expect(rows?.[0]).toMatchObject({ id: LIST_ITEM_ROW.id, customName: CUSTOM_NAME, customUrl: CUSTOM_URL })
       expect(Object.keys(rows?.[0] ?? {}).sort()).toEqual([...LIST_ITEM_EXPORT_KEYS].sort())
+    })
+
+    it('exports whether the requester added each list item, never another member id', async () => {
+      const otherMemberId = '00000000-0000-0000-0000-00000000e999'
+      const listItemRows = [
+        LIST_ITEM_ROW,
+        { ...LIST_ITEM_ROW, addedByUserId: otherMemberId },
+        { ...LIST_ITEM_ROW, addedByUserId: null },
+      ]
+      vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(listItemRows)
+      const rows = await findDescriptor('list-items.csv')?.fetchRows(SAFE_USER.id)
+      expect(rows?.map((row) => (row as { isAddedByMe: boolean }).isAddedByMe)).toEqual([true, false, false])
+
+      const token = await generateTestToken(SAFE_USER.id)
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+      vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(listItemRows)
+      const response = await apiRequest('/v1/users/me/export?format=json', { token })
+      const text = await response.text()
+      const body = JSON.parse(text) as { listItems: { isAddedByMe: boolean }[] }
+      expect(body.listItems.map((listItem) => listItem.isAddedByMe)).toEqual([true, false, false])
+      expect(text).not.toContain(otherMemberId)
+      expect(text).not.toContain('addedByUserId')
+    })
+
+    it('also exports the list items the user added to a list they no longer contribute to', async () => {
+      await findDescriptor('list-items.csv')?.fetchRows(SAFE_USER.id)
+
+      const exportQuery = vi.mocked(db.query.listItems.findMany).mock.calls[0]?.[0]
+      const whereClause = new PgDialect().sqlToQuery(exportQuery?.where as SQL)
+      expect(whereClause.sql).toContain('or "list_items"."added_by_user_id" = $')
+      expect(whereClause.params).toContain(SAFE_USER.id)
     })
 
     it('includes customName in the JSON export listItems', async () => {
@@ -1766,6 +1804,7 @@ const RESERVATION_PROFILE_ROW = {
       slug: 'birthday',
       description: null,
       listStatus: 'active' as const,
+      visibility: 'public' as const,
       deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),

@@ -316,6 +316,13 @@
       "when": 1796211493476,
       "tag": "0044_affiliate-clicks",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796231057371,
+      "tag": "0045_list-visibility-and-list-items-added-by",
+      "breakpoints": true
     }
   ]
 }

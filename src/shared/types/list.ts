@@ -15,7 +15,14 @@ import { toImageDetail } from '../../features/uploads/images.mapper.js'
 import type { UserDetail, UserRowWithAvatar } from './user.js'
 import { toListMemberUser } from './collaborator.js'
 import type { CollaboratorSummary } from './collaborator.js'
-import type { ListDetailParsed, PublicItemDetailParsed, PublicListDetailParsed, PublicListItemDetailParsed, PublicUserSummaryParsed } from '@keimelion/sdk/schemas'
+import type {
+  ContributorListItemDetailParsed,
+  ListDetailParsed,
+  PublicItemDetailParsed,
+  PublicListDetailParsed,
+  PublicListItemDetailParsed,
+  PublicUserSummaryParsed,
+} from '@keimelion/sdk/schemas'
 
 export type ListDetail = ListDetailParsed
 
@@ -66,6 +73,7 @@ export function toListDetailWithoutCollaborators(row: ListRowWithOwner): ListDet
     slug: row.slug,
     description: row.description ?? null,
     listStatus: row.listStatus,
+    visibility: row.visibility,
     occasionTypeId: row.occasionTypeId ?? null,
     eventDate: row.eventDate,
     owner: ownerUser ? toListMemberUser(ownerUser) : null,
@@ -89,6 +97,16 @@ export interface PublicListUserRow extends ListUser {
 
 export interface PublicListItemRow extends ListItem {
   item: ItemRowWithSources
+}
+
+export type ContributorListItemDetail = ContributorListItemDetailParsed
+
+export interface PublicUserRow extends Pick<User, 'id' | 'username'> {
+  avatarImage: Image | null
+}
+
+export interface ContributorListItemRow extends PublicListItemRow {
+  addedByUser: PublicUserRow | null
 }
 
 export interface PublicListRow extends List {
@@ -115,11 +133,18 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
   }
 }
 
-export function toPublicUserDetail(user: User & { avatarImage: Image | null }): PublicUserDetail {
+export function toPublicUserDetail(user: PublicUserRow): PublicUserDetail {
   return {
     id: user.id,
     username: user.username ?? null,
     avatar: user.avatarImage ? toImageDetail(user.avatarImage) : null,
+  }
+}
+
+export function toContributorListItemDetail(row: ContributorListItemRow, locale: Locale): ContributorListItemDetail {
+  return {
+    ...toPublicListItem(row, locale),
+    addedBy: row.addedByUser ? toPublicUserDetail(row.addedByUser) : null,
   }
 }
 

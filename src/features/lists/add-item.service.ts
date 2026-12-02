@@ -432,6 +432,7 @@ function buildListItemValues(
     creatorNote: input.request.creatorNote ?? null,
     ...personalFields,
     itemStatus: ItemStatuses.AVAILABLE,
+    addedByUserId: input.userId,
   }
 }
 

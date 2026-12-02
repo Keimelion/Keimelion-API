@@ -7,11 +7,13 @@ import {
   slugCheck,
   slugVarchar,
 } from '../../../shared/db/checks.js'
-import { LIST_STATUS_VALUES } from '@keimelion/sdk/enums'
+import { LIST_STATUS_VALUES, LIST_VISIBILITY_VALUES, ListVisibilities } from '@keimelion/sdk/enums'
 import { MAX_LIST_EVENT_DATE, MIN_LIST_EVENT_DATE } from '@keimelion/sdk/schemas'
 import { occasionTypes } from '../occasion-types/occasion-types.schema.js'
 
 export const listStatusEnum = pgEnum('list_status', LIST_STATUS_VALUES)
+
+export const listVisibilityEnum = pgEnum('list_visibility', LIST_VISIBILITY_VALUES)
 
 export const lists = pgTable(
   'lists',
@@ -22,6 +24,7 @@ export const lists = pgTable(
     slug: slugVarchar('slug', 80).notNull().unique(),
     description: text('description'),
     listStatus: listStatusEnum('list_status').notNull().default('active'),
+    visibility: listVisibilityEnum('visibility').notNull().default(ListVisibilities.PRIVATE),
     eventDate: date('event_date', { mode: 'string' }),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     ...timestamps(),

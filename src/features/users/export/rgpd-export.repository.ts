@@ -57,7 +57,7 @@ export async function findItemContributionsByUser(userId: string): Promise<ItemC
   })
 }
 
-export async function findListItemsForContributor(userId: string): Promise<ListItem[]> {
+export async function findListItemsForExport(userId: string): Promise<ListItem[]> {
   const contributorListIds = db
     .select({ id: listUsers.listId })
     .from(listUsers)
@@ -66,7 +66,7 @@ export async function findListItemsForContributor(userId: string): Promise<ListI
       inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
     ))
   return db.query.listItems.findMany({
-    where: inArray(listItems.listId, contributorListIds),
+    where: or(inArray(listItems.listId, contributorListIds), eq(listItems.addedByUserId, userId)),
   })
 }
 

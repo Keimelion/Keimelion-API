@@ -45,6 +45,7 @@ const PUBLIC_LIST_ROW = {
   slug: LIST_SLUG,
   description: 'A list to share',
   listStatus: 'active' as const,
+  visibility: 'public' as const,
   deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
@@ -112,6 +113,25 @@ interface PublicListResponse {
 describe('GET /v1/public/lists/:slug', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('keeps item availability for guests but never exposes the list visibility or who added an item', async () => {
+    const adder = { ...OWNER_USER, id: '00000000-0000-0000-0000-000000000002' }
+    const [listItem] = PUBLIC_LIST_ROW.listItems
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...PUBLIC_LIST_ROW,
+      visibility: 'private' as const,
+      listItems: [{ ...listItem, addedByUserId: adder.id, addedByUser: adder }],
+    } as never)
+
+    const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+    const body = await response.json() as { list: Record<string, unknown> & { items: Record<string, unknown>[] } }
+    expect(response.status).toBe(200)
+    expect(body.list).not.toHaveProperty('visibility')
+    expect(body.list.items[0]).not.toHaveProperty('addedBy')
+    expect(body.list.items[0]).not.toHaveProperty('addedByUserId')
+    expect(body.list.items[0]).toMatchObject({ quantityDesired: 1, quantityReservedTotal: 0, itemStatus: 'available' })
   })
 
   it('returns 200 with the public list payload when the slug exists', async () => {

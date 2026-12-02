@@ -124,6 +124,7 @@ const MOCK_LIST = {
   slug: 'my-wishlist',
   description: null,
   listStatus: 'active' as const,
+  visibility: 'public' as const,
   deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
@@ -149,6 +150,7 @@ const MOCK_LIST_ITEM: ListItem = {
   creatorNote: null,
   customName: null,
   customUrl: null,
+  addedByUserId: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
