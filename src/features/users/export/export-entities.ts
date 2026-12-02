@@ -6,7 +6,7 @@ import {
   findItemsByCreator,
   findItemSourcesByCreator,
   findListInvitesForExport,
-  findListItemsForContributor,
+  findListItemsForExport,
   findListsOwnedByForExport,
   findListTagsForOwner,
   findListUsersForExport,
@@ -29,7 +29,8 @@ import type { ListTag } from '../../../db/entities/list-tags/list-tags.schema.js
 import type { ReservationDigest } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 import type { ListDetailWithoutCollaborators } from '../../../shared/types/list.js'
 import type { ItemSource } from '../../../db/entities/item-sources/item-sources.schema.js'
-import type { ItemSourceDetail } from '../../../shared/types/item.js'
+import type { ItemSourceDetail, ListItemDetail } from '../../../shared/types/item.js'
+import type { ListItem } from '../../../db/entities/list-items/list-items.schema.js'
 import type { ItemContributionChangesParsed } from '@keimelion/sdk/schemas'
 import type {
   InviteStatus,
@@ -144,6 +145,16 @@ export interface ExportItemSourceRow extends ItemSourceDetail {
 
 export function toExportItemSourceRow(row: ItemSource): ExportItemSourceRow {
   return { ...toItemSourceDetailWithoutShop(row), originalUrl: row.originalUrl }
+}
+
+// RGPD: exports whether the requester added the item, never the id of another member who did
+// (another member's identifier is not the requester's data, same rule as list-users.csv).
+export interface ExportListItemRow extends ListItemDetail {
+  isAddedByMe: boolean
+}
+
+export function toExportListItemRow(listItem: ListItem, userId: string): ExportListItemRow {
+  return { ...toListItemDetail(listItem), isAddedByMe: listItem.addedByUserId === userId }
 }
 
 export interface ExportListRow extends ListDetailWithoutCollaborators {
@@ -270,12 +281,13 @@ const listItemsEntityDescriptor: ExportEntityDescriptor = {
     'creatorNote',
     'customName',
     'customUrl',
+    'isAddedByMe',
     'createdAt',
     'updatedAt',
   ],
   fetchRows: async (userId: string) => {
-    const userListItems = await findListItemsForContributor(userId)
-    return userListItems.map((listItem) => toListItemDetail(listItem))
+    const userListItems = await findListItemsForExport(userId)
+    return userListItems.map((listItem) => toExportListItemRow(listItem, userId))
   },
 }
 
@@ -287,6 +299,7 @@ const listsEntityDescriptor: ExportEntityDescriptor = {
     'slug',
     'description',
     'listStatus',
+    'visibility',
     'occasionTypeId',
     'eventDate',
     'createdAt',

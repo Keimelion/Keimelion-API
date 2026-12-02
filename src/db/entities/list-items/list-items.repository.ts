@@ -1,5 +1,5 @@
 import type { DbTransaction } from '../../client.js'
-import { and, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { ItemStatus } from '@keimelion/sdk/enums'
@@ -9,6 +9,21 @@ import type { ListItem } from './list-items.schema.js'
 
 type DbOrTx = typeof db | DbTransaction
 
+type ListItemWithConfig = NonNullable<Parameters<typeof db.query.listItems.findMany>[0]>['with']
+
+export const LIST_ITEMS_DISPLAY_ORDER = [sql`${listItems.sortOrder} ASC NULLS LAST`, asc(listItems.createdAt)]
+
+export const LIST_ITEM_WITH_ITEM = {
+  item: {
+    with: {
+      image: true,
+      sources: { with: { shop: true } },
+      itemCategories: { with: { category: { with: { translations: true } } } },
+      itemTags: { with: { tag: true } },
+    },
+  },
+} satisfies ListItemWithConfig
+
 interface InsertListItemInput {
   listId: string
   itemId: string
@@ -17,6 +32,7 @@ interface InsertListItemInput {
   customName: string | null
   customUrl: string | null
   itemStatus: ItemStatus
+  addedByUserId: string
 }
 
 type UpdateListItemFields = Partial<
