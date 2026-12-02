@@ -1,4 +1,4 @@
-import { findItemSourceByIdWithShop } from '../../db/entities/item-sources/item-sources.repository.js'
+import { findItemSourceOnLiveListWithShop } from './public-item-sources.repository.js'
 import { insertAffiliateClick } from '../../db/entities/affiliate-clicks/affiliate-clicks.repository.js'
 import type { InsertAffiliateClickInput } from '../../db/entities/affiliate-clicks/affiliate-clicks.repository.js'
 import { readErrorName } from '../../shared/utils/error.js'
@@ -7,9 +7,9 @@ import { resolveItemSourceDestination } from '../affiliate/affiliate.service.js'
 
 const CLICK_RECORDING_FAILED_EVENT = 'affiliate_click_recording_failed'
 
-// Resolves null when the source does not exist or has no URL a visitor can be redirected to.
+// Resolves null when the source does not exist, is only on deleted lists, or has no URL a visitor can be redirected to.
 export async function clickItemSource(itemSourceId: string): Promise<string | null> {
-  const source = await findItemSourceByIdWithShop(itemSourceId)
+  const source = await findItemSourceOnLiveListWithShop(itemSourceId)
   if (!source) return null
 
   const destination = resolveItemSourceDestination(source)
