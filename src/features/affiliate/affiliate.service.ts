@@ -1,6 +1,13 @@
 import { resolveShopUrlStrategy } from './affiliate.registry.js'
+import type { ItemSourceWithShop } from '../../shared/types/item.js'
 
 const AFFILIATE_URL_PROTOCOL = 'https:'
+const REDIRECTABLE_URL_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:'])
+
+export interface ItemSourceDestination {
+  url: string
+  isAffiliated: boolean
+}
 
 export interface SourceUrlFields {
   sourceUrl: string | null
@@ -51,6 +58,23 @@ export async function generateAffiliateUrl(
   return affiliateUrl
 }
 
+// The affiliate link replaces the source URL only while the shop is affiliated; a stored URL that
+// is not http(s) is never returned, so it can be used as a redirect target.
+export function resolveItemSourceDestination(source: ItemSourceWithShop): ItemSourceDestination | null {
+  const sourceUrl = toRedirectableUrl(source.sourceUrl)
+  if (sourceUrl === null) return null
+
+  const affiliateUrl = source.shop?.isAffiliated === true ? toRedirectableUrl(source.affiliateUrl) : null
+  if (affiliateUrl === null) return { url: sourceUrl, isAffiliated: false }
+  return { url: affiliateUrl, isAffiliated: true }
+}
+
 function isHttpsUrl(url: string): boolean {
   return URL.canParse(url) && new URL(url).protocol === AFFILIATE_URL_PROTOCOL
+}
+
+function toRedirectableUrl(url: string | null): string | null {
+  if (url === null || !URL.canParse(url)) return null
+  const parsedUrl = new URL(url)
+  return REDIRECTABLE_URL_PROTOCOLS.has(parsedUrl.protocol) ? parsedUrl.href : null
 }
