@@ -64,6 +64,8 @@ The ticket that adds such a table must:
 2. Add corresponding tests in `src/features/users/users.test.ts`
 3. Confirm no sensitive field (internal tokens, secrets, hashes) leaks in the export mapper
 
+**Exception — anonymous analytics tables**: a table whose rows describe anonymous visitor events (no `user_id`, no IP, no IP hash, no other identifier of a person) is not personal data of the list owner and stays out of the export, even when it is transitively linked to `users` (e.g. `affiliate_clicks` → `item_sources` → … → `lists`). Its schema file must state this with a `// RGPD:` comment, and adding any personal identifier to it later removes the exception.
+
 Once the ZIP-of-CSVs streaming architecture (KEI-37) lands, adding an entity = one new CSV file in the ZIP + one new key in the JSON payload.
 
 ## Commands
