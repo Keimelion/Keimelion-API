@@ -57,12 +57,19 @@ export interface AddItemToListInput {
   imageBuffer: Buffer | null
 }
 
-type AddItemResult = ServiceResult<{ listItem: ListItemResponse }>
+export type AddItemResult = ServiceResult<{ listItem: ListItemResponse }>
 
-interface ResolvedSourceUrl {
+export interface ResolvedSourceUrl {
   shop: Shop | null
   urlFields: SubmittedSourceUrlFields
 }
+
+export interface SourceUrlLookup {
+  sourceUrl: ResolvedSourceUrl
+  urlHolder: ItemSourceWithShopAndItem | null
+}
+
+export type ProductToListInput = AddItemToListInput & { request: ListsAddProductRequestParsed }
 
 interface SourceOffer {
   url: ResolvedSourceUrl | null
@@ -114,8 +121,48 @@ export function addItemToList(input: AddItemToListInput): Promise<AddItemResult>
   return addProduct(input, input.request)
 }
 
+export async function lookupSourceUrl(submittedUrl: string): Promise<SourceUrlLookup> {
+  const sourceUrl = await resolveSubmittedUrl(submittedUrl)
+  return { sourceUrl, urlHolder: await findUrlHolder(sourceUrl) }
+}
+
+export function linkUrlHolderItem(
+  input: AddItemToListInput,
+  sourceUrl: ResolvedSourceUrl,
+  urlHolder: ItemSourceWithShopAndItem,
+): Promise<AddItemResult> {
+  return linkKnownItem(input, {
+    item: urlHolder.item,
+    customName: null,
+    explicitCustomUrl: undefined,
+    offer: { url: sourceUrl, price: null, currency: DEFAULT_SOURCE_CURRENCY },
+    urlHolder,
+    completion: { description: null, gtin: null },
+  })
+}
+
+export async function addProductAtSourceUrl(
+  input: ProductToListInput,
+  sourceUrl: ResolvedSourceUrl | null,
+): Promise<AddItemResult> {
+  const product = input.request
+  const known = await findKnownProduct(product, sourceUrl)
+  if (known) return linkKnownProduct(input, { product, sourceUrl, known })
+
+  const created = await createProduct(input, product, sourceUrl)
+  if (created !== null) return created
+
+  const concurrentlyCreated = await findKnownProduct(product, sourceUrl)
+  if (!concurrentlyCreated) return serviceError(ErrorCode.INTERNAL_ERROR)
+  return linkKnownProduct(input, { product, sourceUrl, known: concurrentlyCreated })
+}
+
 async function resolveSourceUrl(submittedUrl: string | undefined): Promise<ResolvedSourceUrl | null> {
   if (submittedUrl === undefined) return null
+  return resolveSubmittedUrl(submittedUrl)
+}
+
+async function resolveSubmittedUrl(submittedUrl: string): Promise<ResolvedSourceUrl> {
   const shop = await resolveSourceShop({ shopId: null, sourceUrl: submittedUrl })
   return { shop, urlFields: buildSourceUrlFields(submittedUrl, shop?.slug ?? null) }
 }
@@ -141,16 +188,7 @@ async function addItemById(input: AddItemToListInput, request: ListsAddItemByIdR
 }
 
 async function addProduct(input: AddItemToListInput, product: ListsAddProductRequestParsed): Promise<AddItemResult> {
-  const sourceUrl = await resolveSourceUrl(product.sourceUrl)
-  const known = await findKnownProduct(product, sourceUrl)
-  if (known) return linkKnownProduct(input, { product, sourceUrl, known })
-
-  const created = await createProduct(input, product, sourceUrl)
-  if (created !== null) return created
-
-  const concurrentlyCreated = await findKnownProduct(product, sourceUrl)
-  if (!concurrentlyCreated) return serviceError(ErrorCode.INTERNAL_ERROR)
-  return linkKnownProduct(input, { product, sourceUrl, known: concurrentlyCreated })
+  return addProductAtSourceUrl({ ...input, request: product }, await resolveSourceUrl(product.sourceUrl))
 }
 
 async function findKnownProduct(

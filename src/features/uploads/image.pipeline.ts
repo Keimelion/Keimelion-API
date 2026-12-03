@@ -59,6 +59,17 @@ export async function processImage(
   return { image }
 }
 
+// Same acceptance rules as processImage, without storing anything: lets a caller drop an image it did
+// not receive from the user (e.g. a scraped og:image) instead of failing the whole request. The full
+// decode matters: a body whose header is valid but whose pixels are corrupt passes readMetadata and
+// would only fail later, while processImage writes the variants.
+export async function isSupportedImage(buffer: Buffer): Promise<boolean> {
+  if (buffer.length === 0 || buffer.length > env.UPLOADS_MAX_SIZE_BYTES) return false
+  if ((await detectAllowedMime(buffer)) === null) return false
+  if ((await readMetadata(buffer)) === null) return false
+  return decodesFully(buffer)
+}
+
 async function collectWithSizeCap(
   input: Buffer | Readable,
   maxSizeBytes: number,
@@ -112,6 +123,16 @@ async function readMetadata(buffer: Buffer): Promise<{ width: number; height: nu
   } catch (error: unknown) {
     logger.warn({ error }, 'sharp metadata read failed')
     return null
+  }
+}
+
+async function decodesFully(buffer: Buffer): Promise<boolean> {
+  try {
+    await sharp(buffer).stats()
+    return true
+  } catch (error: unknown) {
+    logger.warn({ error }, 'sharp full decode failed')
+    return false
   }
 }
 

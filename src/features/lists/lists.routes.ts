@@ -1,5 +1,6 @@
 import { createFeatureRouter } from '../../shared/types/app.js'
 import { mountAddItem } from './endpoints/add-item.js'
+import { mountAddItemFromUrl } from './endpoints/add-item-from-url.js'
 import { mountCreateList } from './endpoints/create.js'
 import { mountListUserLists } from './endpoints/list.js'
 import { mountGetUserList } from './endpoints/get.js'
@@ -22,6 +23,7 @@ mountGetUserList(listsRouter)
 mountUpdateUserList(listsRouter)
 mountDeleteUserList(listsRouter)
 mountAddItem(listsRouter)
+mountAddItemFromUrl(listsRouter)
 mountGetListItems(listsRouter)
 mountReorderListItems(listsRouter)
 mountCreateInvite(listsRouter)
