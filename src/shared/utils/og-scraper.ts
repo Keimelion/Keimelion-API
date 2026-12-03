@@ -11,9 +11,16 @@ export interface ScrapedProductPage {
 type MetaTags = ReadonlyMap<string, string>
 
 const MAX_HTML_BYTES = 1_000_000
+const SCRAPE_TIMEOUT_MS = 8000
 const HTML_CONTENT_TYPES = ['text/html', 'application/xhtml+xml']
 const IMAGE_CONTENT_TYPE_PREFIX = 'image/'
-const META_TAG_REGEX = /<meta\b[^>]*>/gi
+const DEFAULT_CHARSET = 'utf-8'
+const CHARSET_SNIFF_BYTES = 1024
+const CONTENT_TYPE_CHARSET_REGEX = /;\s*charset\s*=\s*["']?([\w.:-]+)/i
+const META_CHARSET_REGEX = /<meta\b[^>]*?\bcharset\s*=\s*["']?([\w.:-]+)/i
+const META_TAG_START_REGEX = /<meta\b/gi
+const TAG_DELIMITER_REGEX = /[>"']/g
+const TAG_END = '>'
 // Only the attributes read below, each anchored on a literal name: the scan stays linear on hostile markup.
 const ATTRIBUTE_REGEX = /\s(property|name|content)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
@@ -38,19 +45,19 @@ const EMPTY_PAGE: ScrapedProductPage = {
 
 // Reads the Open Graph product tags of a page and downloads its og:image. Never throws: a page that
 // cannot be fetched or parsed yields empty fields.
+// The page and its image share one SCRAPE_TIMEOUT_MS deadline: a slow page leaves less time for the image.
 export async function scrapeProductPage(url: URL): Promise<ScrapedProductPage> {
-  const page = await fetchPublicResource(url, MAX_HTML_BYTES)
+  const signal = AbortSignal.timeout(SCRAPE_TIMEOUT_MS)
+  const page = await fetchPublicResource(url, MAX_HTML_BYTES, signal)
   if (page === null || !isHtml(page.contentType)) return EMPTY_PAGE
 
-  const tags = parseMetaTags(page.body.toString('utf8'))
+  const tags = parseMetaTags(decodeHtml(page.body, page.contentType))
+  const imageUrl = tags.get('og:image:secure_url') ?? tags.get('og:image') ?? null
   return {
     title: tags.get('og:title') ?? null,
     priceAmount: tags.get('og:price:amount') ?? tags.get('product:price:amount') ?? null,
     priceCurrency: tags.get('og:price:currency') ?? tags.get('product:price:currency') ?? null,
-    image: await downloadImage(
-      tags.get('og:image:secure_url') ?? tags.get('og:image') ?? null,
-      page.url,
-    ),
+    image: await downloadImage(imageUrl, page.url, signal),
   }
 }
 
@@ -60,17 +67,65 @@ function isHtml(contentType: string | null): boolean {
   return HTML_CONTENT_TYPES.includes(mediaType)
 }
 
+// Header charset first, then a <meta charset> or http-equiv in the first bytes, as browsers do.
+function decodeHtml(body: Buffer, contentType: string | null): string {
+  const sniffed = body.subarray(0, CHARSET_SNIFF_BYTES).toString('latin1')
+  const charset =
+    CONTENT_TYPE_CHARSET_REGEX.exec(contentType ?? '')?.[1] ??
+    META_CHARSET_REGEX.exec(sniffed)?.[1] ??
+    DEFAULT_CHARSET
+  return createDecoder(charset).decode(body)
+}
+
+function createDecoder(charset: string): TextDecoder {
+  try {
+    return new TextDecoder(charset)
+  } catch {
+    return new TextDecoder(DEFAULT_CHARSET)
+  }
+}
+
 function parseMetaTags(html: string): MetaTags {
   const tags = new Map<string, string>()
-  Array.from(html.matchAll(META_TAG_REGEX), (match) => parseAttributes(match[0])).forEach(
-    (attributes) => {
+  extractMetaTags(html)
+    .map(parseAttributes)
+    .forEach((attributes) => {
       const key = (attributes.get('property') ?? attributes.get('name'))?.toLowerCase()
       const content = attributes.get('content')?.trim()
       if (key === undefined || content === undefined || content === '' || tags.has(key)) return
       tags.set(key, decodeHtmlEntities(content))
-    },
-  )
+    })
   return tags
+}
+
+// Hand-written scan instead of a regex so a '>' inside a quoted value does not end the tag. Every
+// character is visited at most once: the cost stays linear even on hostile markup with unbalanced quotes,
+// and an unterminated quote ends the scan since no later tag can close.
+function extractMetaTags(html: string): string[] {
+  const tags: string[] = []
+  const tagStarts = new RegExp(META_TAG_START_REGEX)
+  let start = tagStarts.exec(html)
+  while (start !== null) {
+    const end = findTagEnd(html, start.index)
+    if (end === null) return tags
+    tags.push(html.slice(start.index, end + 1))
+    tagStarts.lastIndex = end + 1
+    start = tagStarts.exec(html)
+  }
+  return tags
+}
+
+function findTagEnd(html: string, from: number): number | null {
+  const delimiters = new RegExp(TAG_DELIMITER_REGEX)
+  delimiters.lastIndex = from
+  let delimiter = delimiters.exec(html)
+  while (delimiter !== null && delimiter[0] !== TAG_END) {
+    const closingQuote = html.indexOf(delimiter[0], delimiter.index + 1)
+    if (closingQuote === -1) return null
+    delimiters.lastIndex = closingQuote + 1
+    delimiter = delimiters.exec(html)
+  }
+  return delimiter?.index ?? null
 }
 
 function parseAttributes(tag: string): Map<string, string> {
@@ -100,10 +155,18 @@ function fromCodePoint(codePoint: number): string | null {
   return String.fromCodePoint(codePoint)
 }
 
-async function downloadImage(imageUrl: string | null, pageUrl: URL): Promise<Buffer | null> {
+async function downloadImage(
+  imageUrl: string | null,
+  pageUrl: URL,
+  signal: AbortSignal,
+): Promise<Buffer | null> {
   if (imageUrl === null || !URL.canParse(imageUrl, pageUrl)) return null
 
-  const image = await fetchPublicResource(new URL(imageUrl, pageUrl), env.UPLOADS_MAX_SIZE_BYTES)
+  const image = await fetchPublicResource(
+    new URL(imageUrl, pageUrl),
+    env.UPLOADS_MAX_SIZE_BYTES,
+    signal,
+  )
   if (image === null || image.isTruncated) return null
   if (!image.contentType?.toLowerCase().startsWith(IMAGE_CONTENT_TYPE_PREFIX)) return null
   return image.body

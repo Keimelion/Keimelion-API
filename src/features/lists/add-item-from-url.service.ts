@@ -12,7 +12,7 @@ import type {
 import { scrapeProductPage } from '../../shared/utils/og-scraper.js'
 import type { ScrapedProductPage } from '../../shared/utils/og-scraper.js'
 import { isSupportedImage } from '../uploads/image.pipeline.js'
-import { addItemToList, findItemIdBySourceUrl } from './add-item.service.js'
+import { addProductAtSourceUrl, linkUrlHolderItem, lookupSourceUrl } from './add-item.service.js'
 import type { AddItemResult } from './add-item.service.js'
 
 export interface AddItemFromUrlInput {
@@ -26,28 +26,36 @@ interface ScrapedOffer {
   currency: SupportedCurrencyParsed
 }
 
-const DECIMAL_COMMA_PRICE_REGEX = /^\d+,\d{1,2}$/
 const WHITESPACE_REGEX = /\s+/g
+const WWW_PREFIX_REGEX = /^www\./
+const PRICE_SPACE_REGEX = /\s/g
+const DECIMAL_COMMA_PRICE_REGEX = /^(?:\d{1,3}(?:\.\d{3})+|\d+),\d{1,2}$/
+const THOUSANDS_COMMA_PRICE_REGEX = /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/
+const DOT_REGEX = /\./g
+const COMMA_REGEX = /,/g
 
 export async function addItemFromUrl(input: AddItemFromUrlInput): Promise<AddItemResult> {
   const { listId, userId, request } = input
-  const knownItemId = await findItemIdBySourceUrl(request.sourceUrl)
-  if (knownItemId !== null) {
-    return addItemToList({
-      listId,
-      userId,
-      request: { itemId: knownItemId, sourceUrl: request.sourceUrl },
-      imageBuffer: null,
-    })
+  const { sourceUrl, urlHolder } = await lookupSourceUrl(request.sourceUrl)
+  if (urlHolder !== null) {
+    const byId = { itemId: urlHolder.itemId, sourceUrl: request.sourceUrl }
+    return linkUrlHolderItem(
+      { listId, userId, request: byId, imageBuffer: null },
+      sourceUrl,
+      urlHolder,
+    )
   }
 
   const page = await scrapeProductPage(new URL(request.sourceUrl))
-  return addItemToList({
-    listId,
-    userId,
-    request: buildScrapedProduct(request.sourceUrl, page),
-    imageBuffer: await keepSupportedImage(page.image),
-  })
+  return addProductAtSourceUrl(
+    {
+      listId,
+      userId,
+      request: buildScrapedProduct(request.sourceUrl, page),
+      imageBuffer: await keepSupportedImage(page.image),
+    },
+    sourceUrl,
+  )
 }
 
 function buildScrapedProduct(
@@ -65,21 +73,27 @@ function buildScrapedProduct(
 
 function resolveScrapedName(title: string | null, sourceUrl: string): string {
   const name = title?.replace(WHITESPACE_REGEX, ' ').trim() ?? ''
-  return Array.from(name === '' ? sourceUrl : name)
+  return Array.from(name === '' ? new URL(sourceUrl).hostname.replace(WWW_PREFIX_REGEX, '') : name)
     .slice(0, MAX_ITEM_NAME_LENGTH)
     .join('')
 }
 
 function parseScrapedOffer(page: ScrapedProductPage): ScrapedOffer | null {
   if (page.priceAmount === null || page.priceCurrency === null) return null
-  const price = itemSourcePriceSchema.safeParse(normalizeDecimalComma(page.priceAmount.trim()))
+  const price = itemSourcePriceSchema.safeParse(normalizeScrapedPrice(page.priceAmount))
   const currency = supportedCurrencyEnum.safeParse(page.priceCurrency.trim().toUpperCase())
   if (!price.success || !currency.success) return null
   return { price: price.data, currency: currency.data }
 }
 
-function normalizeDecimalComma(amount: string): string {
-  return DECIMAL_COMMA_PRICE_REGEX.test(amount) ? amount.replace(',', '.') : amount
+// Accepts the usual shop spellings: 1299.99, 1 299,99, 1.299,99, 1,299.99. Anything else is left as is
+// and rejected by itemSourcePriceSchema, which drops the price rather than guessing.
+function normalizeScrapedPrice(amount: string): string {
+  const compact = amount.replace(PRICE_SPACE_REGEX, '')
+  if (DECIMAL_COMMA_PRICE_REGEX.test(compact))
+    return compact.replace(DOT_REGEX, '').replace(',', '.')
+  if (THOUSANDS_COMMA_PRICE_REGEX.test(compact)) return compact.replace(COMMA_REGEX, '')
+  return compact
 }
 
 async function keepSupportedImage(image: Buffer | null): Promise<Buffer | null> {

@@ -6,7 +6,8 @@ const mockToFile = vi.fn().mockResolvedValue(undefined)
 const mockWebp = vi.fn(() => ({ toFile: mockToFile }))
 const mockResize = vi.fn(() => ({ webp: mockWebp }))
 const mockMetadata = vi.fn().mockResolvedValue({ width: 640, height: 480 })
-const mockSharp = vi.fn(() => ({ resize: mockResize, metadata: mockMetadata }))
+const mockStats = vi.fn().mockResolvedValue({})
+const mockSharp = vi.fn(() => ({ resize: mockResize, metadata: mockMetadata, stats: mockStats }))
 
 const mockFileType = vi.fn().mockResolvedValue({ mime: 'image/png', ext: 'png' })
 
@@ -46,7 +47,8 @@ describe('processImage', () => {
     mockWebp.mockReturnValue({ toFile: mockToFile })
     mockResize.mockReturnValue({ webp: mockWebp })
     mockMetadata.mockResolvedValue({ width: 640, height: 480 })
-    mockSharp.mockReturnValue({ resize: mockResize, metadata: mockMetadata })
+    mockStats.mockResolvedValue({})
+    mockSharp.mockReturnValue({ resize: mockResize, metadata: mockMetadata, stats: mockStats })
     mockFileType.mockResolvedValue({ mime: 'image/png', ext: 'png' })
     mockMkdir.mockResolvedValue(undefined)
     mockAccess.mockRejectedValue(new Error('ENOENT'))
@@ -144,5 +146,41 @@ describe('multipartJsonSchema', () => {
 
     expect(result.success).toBe(false)
     expect(result.error?.issues[0]?.code).toBe('invalid_type')
+  })
+})
+
+describe('isSupportedImage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockMetadata.mockResolvedValue({ width: 640, height: 480 })
+    mockStats.mockResolvedValue({})
+    mockSharp.mockReturnValue({ resize: mockResize, metadata: mockMetadata, stats: mockStats })
+    mockFileType.mockResolvedValue({ mime: 'image/png', ext: 'png' })
+  })
+
+  it('accepts an image that decodes fully, without storing anything', async () => {
+    const { isSupportedImage } = await import('./image.pipeline.js')
+    expect(await isSupportedImage(Buffer.from([1, 2, 3, 4]))).toBe(true)
+    expect(mockStats).toHaveBeenCalledOnce()
+    expect(mockInsertImage).not.toHaveBeenCalled()
+    expect(mockToFile).not.toHaveBeenCalled()
+  })
+
+  it('rejects an image whose header is valid but whose pixels do not decode', async () => {
+    mockStats.mockRejectedValueOnce(new Error('VipsJpeg: Premature end of JPEG file'))
+    const { isSupportedImage } = await import('./image.pipeline.js')
+    expect(await isSupportedImage(Buffer.from([1, 2, 3, 4]))).toBe(false)
+  })
+
+  it('rejects an empty buffer, an unsupported type and an unreadable header', async () => {
+    const { isSupportedImage } = await import('./image.pipeline.js')
+    expect(await isSupportedImage(Buffer.alloc(0))).toBe(false)
+
+    mockFileType.mockResolvedValueOnce({ mime: 'application/pdf', ext: 'pdf' })
+    expect(await isSupportedImage(Buffer.from([1, 2, 3, 4]))).toBe(false)
+
+    mockMetadata.mockRejectedValueOnce(new Error('bad image'))
+    expect(await isSupportedImage(Buffer.from([1, 2, 3, 4]))).toBe(false)
+    expect(mockStats).not.toHaveBeenCalled()
   })
 })

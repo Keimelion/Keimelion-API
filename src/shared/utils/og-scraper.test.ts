@@ -89,6 +89,81 @@ describe('scrapeProductPage', () => {
     )
   })
 
+  it('shares one deadline between the page and the image', async () => {
+    mockFetch
+      .mockResolvedValueOnce(htmlPage('<meta property="og:image" content="/img/42.png">'))
+      .mockResolvedValueOnce(imageResponse())
+
+    await scrapeProductPage(PAGE_URL)
+
+    const [pageSignal, imageSignal] = mockFetch.mock.calls.map(
+      ([, init]) => (init as { signal: AbortSignal }).signal,
+    )
+    expect(pageSignal).toBeInstanceOf(AbortSignal)
+    expect(imageSignal).toBe(pageSignal)
+  })
+
+  it('keeps a ">" inside a quoted attribute value', async () => {
+    mockFetch.mockResolvedValueOnce(
+      htmlPage(
+        `<meta property="og:title" content="Size > 40 & 'wide'"><meta property="og:price:amount" content="5">`,
+      ),
+    )
+
+    const page = await scrapeProductPage(PAGE_URL)
+
+    expect(page.title).toBe("Size > 40 & 'wide'")
+    expect(page.priceAmount).toBe('5')
+  })
+
+  it('keeps the tags read before an unterminated quote and stops there', async () => {
+    mockFetch.mockResolvedValueOnce(
+      htmlPage(
+        '<meta property="og:title" content="Lamp"><meta name="x" content="broken><meta property="og:price:amount" content="5">',
+      ),
+    )
+
+    expect(await scrapeProductPage(PAGE_URL)).toEqual({ ...EMPTY_PAGE, title: 'Lamp' })
+  })
+
+  it('stays fast on hostile markup full of unbalanced quotes', async () => {
+    const hostile = `<meta property="og:title" content="Lamp">${'<meta \'"'.repeat(100_000)}`
+    mockFetch.mockResolvedValueOnce(htmlPage(hostile))
+
+    const startedAt = performance.now()
+    const page = await scrapeProductPage(PAGE_URL)
+
+    expect(page.title).toBe('Lamp')
+    expect(performance.now() - startedAt).toBeLessThan(500)
+  })
+
+  it.each([
+    { case: 'the Content-Type header', contentType: 'text/html; charset=ISO-8859-1', head: '' },
+    { case: 'a meta charset', contentType: 'text/html', head: '<meta charset="windows-1252">' },
+    {
+      case: 'a meta http-equiv',
+      contentType: 'text/html',
+      head: '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">',
+    },
+  ])('decodes the page with the charset declared by $case', async ({ contentType, head }) => {
+    const html = `<html><head>${head}<meta property="og:title" content="Théière"></head></html>`
+    mockFetch.mockResolvedValueOnce(
+      new Response(Buffer.from(html, 'latin1'), { headers: { 'content-type': contentType } }),
+    )
+
+    expect((await scrapeProductPage(PAGE_URL)).title).toBe('Théière')
+  })
+
+  it('falls back to UTF-8 when the declared charset is unknown', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response('<meta property="og:title" content="Théière">', {
+        headers: { 'content-type': 'text/html; charset=not-a-charset' },
+      }),
+    )
+
+    expect((await scrapeProductPage(PAGE_URL)).title).toBe('Théière')
+  })
+
   it('returns only the title when the page has no price nor image', async () => {
     mockFetch.mockResolvedValueOnce(htmlPage('<meta property="og:title" content="Board game">'))
 

@@ -1987,6 +1987,7 @@ describe('POST /v1/lists/:id/items', () => {
 
   describe('from a URL: POST /v1/lists/:id/items/from-url', () => {
     const SCRAPED_URL = 'https://tiny-shop.example/product/42'
+    const SCRAPED_HOST = 'tiny-shop.example'
     const SCRAPED_IMAGE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x01])
     const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, image: null }
     const UNKNOWN_SHOP_SOURCE_ROW = {
@@ -2047,20 +2048,20 @@ describe('POST /v1/lists/:id/items', () => {
       )
     })
 
-    it('returns 201 with a minimal item named after the URL when the page cannot be scraped', async () => {
+    it('returns 201 with a minimal item named after the shop host when the page cannot be scraped', async () => {
       mockAuthChain()
       mockListAndOwner()
-      const { itemValues, sourceValues } = mockNewProductWrites(SCRAPED_URL)
+      const { itemValues, sourceValues } = mockNewProductWrites(SCRAPED_HOST)
 
       const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
-      expect(body.listItem.item.name).toBe(SCRAPED_URL)
+      expect(body.listItem.item.name).toBe(SCRAPED_HOST)
       expect(body.listItem.item.image).toBeNull()
       expect(body.listItem.source?.price).toBeNull()
       expect(mockProcessImage).not.toHaveBeenCalled()
-      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ name: SCRAPED_URL, imageId: null }))
+      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ name: SCRAPED_HOST, imageId: null }))
       expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ price: null, currency: 'EUR' }))
     })
 
@@ -2082,17 +2083,38 @@ describe('POST /v1/lists/:id/items', () => {
     it.each([
       { case: 'no currency', priceAmount: '19.99', priceCurrency: null },
       { case: 'an unsupported currency', priceAmount: '19.99', priceCurrency: 'XYZ' },
-      { case: 'a malformed amount', priceAmount: '1,299.00', priceCurrency: 'EUR' },
+      { case: 'a malformed amount', priceAmount: '12,345.678', priceCurrency: 'EUR' },
+      { case: 'an ambiguous dotted thousands amount', priceAmount: '1.299', priceCurrency: 'EUR' },
     ])('ignores a scraped price with $case', async ({ priceAmount, priceCurrency }) => {
       mockAuthChain()
       mockListAndOwner()
       mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency })
-      const { sourceValues } = mockNewProductWrites(SCRAPED_URL)
+      const { sourceValues } = mockNewProductWrites(SCRAPED_HOST)
 
       const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
       expect(response.status).toBe(201)
       expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ price: null, currency: 'EUR' }))
+    })
+
+    it.each([
+      { priceAmount: '1299.99', expected: '1299.99' },
+      { priceAmount: ' 19,9 ', expected: '19.9' },
+      { priceAmount: '1 299,99', expected: '1299.99' },
+      { priceAmount: '1\u202f299,99', expected: '1299.99' },
+      { priceAmount: '1.299,99', expected: '1299.99' },
+      { priceAmount: '1,299.99', expected: '1299.99' },
+      { priceAmount: '1,299', expected: '1299' },
+    ])('normalizes the scraped price $priceAmount to $expected', async ({ priceAmount, expected }) => {
+      mockAuthChain()
+      mockListAndOwner()
+      mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
+      const { sourceValues } = mockNewProductWrites(SCRAPED_HOST)
+
+      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+
+      expect(response.status).toBe(201)
+      expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ price: expected, currency: 'EUR' }))
     })
 
     it('truncates a scraped title to the maximum item name length', async () => {
@@ -2113,9 +2135,6 @@ describe('POST /v1/lists/:id/items', () => {
       mockListAndOwner()
       mockKnownShops([SHOP_ROW])
       vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(ITEM_ID) as never)
-      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({ ...MOCK_ITEM, image: null } as never)
-      mockKnownShops([SHOP_ROW])
-      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(ITEM_ID) as never)
       const values = mockInsertOnce(MOCK_LIST_ITEM)
 
       const response = await postFromUrl({ sourceUrl: SUBMITTED_URL })
@@ -2127,6 +2146,8 @@ describe('POST /v1/lists/:id/items', () => {
       expect(body.listItem.customName).toBeNull()
       expect(body.listItem.customUrl).toBeNull()
       expect(mockScrapeProductPage).not.toHaveBeenCalled()
+      expect(db.query.items.findFirst).not.toHaveBeenCalled()
+      expect(db.query.itemSources.findFirst).toHaveBeenCalledOnce()
       expect(values).toHaveBeenCalledWith(expect.objectContaining({ itemId: ITEM_ID, customName: null }))
     })
 

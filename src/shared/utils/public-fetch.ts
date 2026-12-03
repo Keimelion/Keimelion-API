@@ -25,7 +25,7 @@ interface BlockedRange {
   type: 'ipv4' | 'ipv6'
 }
 
-const FETCH_TIMEOUT_MS = 5000
+const DEFAULT_FETCH_TIMEOUT_MS = 5000
 const MAX_REDIRECTS = 3
 const FETCHABLE_PROTOCOL = 'https:'
 const USER_AGENT = 'Mozilla/5.0 (compatible; KeimelionBot/1.0)'
@@ -69,18 +69,16 @@ const blockedAddresses = buildBlockList(BLOCKED_RANGES)
 const publicOnlyAgent = new Agent({ connect: { lookup: lookupPublicAddresses } })
 
 // Fetches an https resource from the public internet: every hop of a redirect chain is re-validated,
-// non-public addresses are refused at connect time, the whole exchange is bounded by FETCH_TIMEOUT_MS
-// and the body is cut at maxBytes. Any failure yields null: callers treat the resource as unavailable.
+// non-public addresses are refused at connect time, the whole exchange is bounded by signal (by default
+// DEFAULT_FETCH_TIMEOUT_MS; pass one signal to several calls to share a single deadline) and the body is
+// cut at maxBytes. Any failure yields null: callers treat the resource as unavailable.
 export async function fetchPublicResource(
   url: URL,
   maxBytes: number,
+  signal: AbortSignal = AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS),
 ): Promise<PublicResource | null> {
   try {
-    return await fetchFollowingRedirects(
-      url,
-      { maxBytes, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
-      MAX_REDIRECTS,
-    )
+    return await fetchFollowingRedirects(url, { maxBytes, signal }, MAX_REDIRECTS)
   } catch (error: unknown) {
     logger.warn({ err: error, host: url.hostname }, 'Public resource fetch failed')
     return null
