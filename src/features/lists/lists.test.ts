@@ -9,10 +9,14 @@ import { ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX } from '../../db/entities/item-sou
 import { ITEMS_GTIN_UNIQUE_INDEX } from '../../db/entities/items/items.schema.js'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
 import { apiMultipartRequest, apiRequest } from '../../shared/test/api-request.js'
+import { app } from '../../app.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
 import {
   ADD_ITEM_TARGET_MESSAGE,
+  IMAGE_URL_WITH_IMAGE_FILE_MESSAGE,
   listItemAlreadyExistsMetadataSchema,
+  listsAddItemFromUrlResponseSchema,
+  listsAddItemRequestSchema,
   listsAddItemResponseSchema,
   listsCreateResponseSchema,
   listsGetItemsResponseSchema,
@@ -27,7 +31,8 @@ import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { ListUserRole } from '@keimelion/sdk/enums'
 import type { ContributorListItemRow } from '../../shared/types/list.js'
 
-const { mockIsSupportedImage, mockProcessImage, mockScrapeProductPage } = vi.hoisted(() => ({
+const { mockDownloadPublicImage, mockIsSupportedImage, mockProcessImage, mockScrapeProductPage } = vi.hoisted(() => ({
+  mockDownloadPublicImage: vi.fn(),
   mockIsSupportedImage: vi.fn(),
   mockProcessImage: vi.fn(),
   mockScrapeProductPage: vi.fn(),
@@ -37,7 +42,10 @@ vi.mock('../uploads/image.pipeline.js', () => ({
   isSupportedImage: mockIsSupportedImage,
   processImage: mockProcessImage,
 }))
-vi.mock('../../shared/utils/og-scraper.js', () => ({ scrapeProductPage: mockScrapeProductPage }))
+vi.mock('../../shared/utils/og-scraper.js', () => ({
+  downloadPublicImage: mockDownloadPublicImage,
+  scrapeProductPage: mockScrapeProductPage,
+}))
 
 const AUTH_USER = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -1806,6 +1814,22 @@ describe('POST /v1/lists/:id/items', () => {
       expect(response.status).toBe(400)
     })
 
+    it('returns 400 on a malformed JSON body already read by the imageUrl rate limiter', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+      mockListAndOwner()
+
+      const response = await app.request(`/v1/lists/${LIST_ID}/items`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: '{"name":"Lamp",',
+      })
+
+      const body = await response.json() as ErrorBody
+      expect(response.status).toBe(400)
+      expect(body.code).toBe('BAD_REQUEST')
+    })
+
     it('returns 403 when the caller is not a contributor of the list', async () => {
       mockAuthChain()
       vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(MOCK_LIST, null) as never)
@@ -1985,99 +2009,202 @@ describe('POST /v1/lists/:id/items', () => {
     })
   })
 
+  describe('with an imageUrl', () => {
+    const REMOTE_IMAGE_URL = 'https://cdn.tiny-shop.example/lamp.jpg'
+
+    beforeEach(() => {
+      mockDownloadPublicImage.mockResolvedValue(IMAGE_BUFFER)
+      mockIsSupportedImage.mockResolvedValue(true)
+    })
+
+    it('downloads the image and stores it through the upload pipeline', async () => {
+      mockAuthChain()
+      mockListAndOwner()
+      const itemValues = mockInsertOnce({ ...MOCK_ITEM, name: 'Lamp', imageId: IMAGE_ROW.id })
+      mockInsertOnce(MOCK_LIST_ITEM)
+
+      const response = await postItem({ name: 'Lamp', imageUrl: REMOTE_IMAGE_URL })
+
+      expect(response.status).toBe(201)
+      expect(mockDownloadPublicImage).toHaveBeenCalledWith(new URL(REMOTE_IMAGE_URL))
+      expect(mockProcessImage).toHaveBeenCalledWith(IMAGE_BUFFER, AUTH_USER.id)
+      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ imageId: IMAGE_ROW.id }))
+      expect(itemValues).not.toHaveBeenCalledWith(expect.objectContaining({ imageUrl: expect.anything() as unknown }))
+    })
+
+    it.each([
+      { case: 'cannot be downloaded', downloaded: null, supported: true },
+      { case: 'is not a supported image', downloaded: IMAGE_BUFFER, supported: false },
+    ])('still creates the item without an image when the image $case', async ({ downloaded, supported }) => {
+      mockAuthChain()
+      mockListAndOwner()
+      mockDownloadPublicImage.mockResolvedValueOnce(downloaded)
+      mockIsSupportedImage.mockResolvedValueOnce(supported)
+      const itemValues = mockInsertOnce({ ...MOCK_ITEM, name: 'Lamp' })
+      mockInsertOnce(MOCK_LIST_ITEM)
+
+      const response = await postItem({ name: 'Lamp', imageUrl: REMOTE_IMAGE_URL })
+
+      expect(response.status).toBe(201)
+      expect(mockProcessImage).not.toHaveBeenCalled()
+      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ imageId: null }))
+    })
+
+    it.each(['http://cdn.tiny-shop.example/lamp.jpg', 'not a url', 'data:image/png;base64,AAAA'])(
+      'returns 422 without downloading the image URL %s',
+      async (imageUrl) => {
+        mockAuthChain()
+        mockListAndOwner()
+
+        const response = await postItem({ name: 'Lamp', imageUrl })
+
+        const body = await response.json() as ErrorBody
+        expect(response.status).toBe(422)
+        expect(mockDownloadPublicImage).not.toHaveBeenCalled()
+        expect(body.metadata.issues?.length).toBeGreaterThan(0)
+      },
+    )
+
+    it('does not download the image when the known product already has one', async () => {
+      const holder = urlHolder(ITEM_ID) as { item: object }
+      mockAuthChain()
+      mockListAndOwner()
+      mockKnownShops([SHOP_ROW])
+      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce({
+        ...holder,
+        item: { ...holder.item, imageId: IMAGE_ROW.id, image: IMAGE_ROW },
+      } as never)
+      mockInsertOnce(MOCK_LIST_ITEM)
+
+      const response = await postItem({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL, imageUrl: REMOTE_IMAGE_URL })
+
+      expect(response.status).toBe(201)
+      expect(mockDownloadPublicImage).not.toHaveBeenCalled()
+      expect(mockProcessImage).not.toHaveBeenCalled()
+    })
+
+    it('downloads the image for a known product that has none', async () => {
+      mockAuthChain()
+      mockListAndOwner()
+      mockKnownShops([SHOP_ROW])
+      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(ITEM_ID) as never)
+      mockInsertOnce(MOCK_LIST_ITEM)
+      mockLockedItem()
+      const itemSet = mockUpdateOnce()
+      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
+        ...MOCK_ITEM,
+        imageId: IMAGE_ROW.id,
+        image: IMAGE_ROW,
+      } as never)
+
+      const response = await postItem({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL, imageUrl: REMOTE_IMAGE_URL })
+
+      expect(response.status).toBe(201)
+      expect(mockDownloadPublicImage).toHaveBeenCalledWith(new URL(REMOTE_IMAGE_URL))
+      expect(mockProcessImage).toHaveBeenCalledWith(IMAGE_BUFFER, AUTH_USER.id)
+      expect(itemSet).toHaveBeenCalledWith(expect.objectContaining({ imageId: expect.anything() as unknown }))
+    })
+
+    it('returns 422 when an imageUrl is sent together with an image file', async () => {
+      mockAuthChain()
+      mockListAndOwner()
+      const token = await generateTestToken(AUTH_USER.id)
+
+      const response = await apiMultipartRequest(`/v1/lists/${LIST_ID}/items`, {
+        method: 'POST',
+        token,
+        fields: { name: 'Lamp', imageUrl: REMOTE_IMAGE_URL },
+        image: { buffer: IMAGE_BUFFER },
+      })
+
+      const body = await response.json() as ErrorBody
+      expect(response.status).toBe(422)
+      expect(body.metadata.issues).toEqual([
+        { path: 'imageUrl', message: IMAGE_URL_WITH_IMAGE_FILE_MESSAGE, code: 'custom' },
+      ])
+      expect(mockDownloadPublicImage).not.toHaveBeenCalled()
+      expect(mockProcessImage).not.toHaveBeenCalled()
+    })
+  })
+
   describe('from a URL: POST /v1/lists/:id/items/from-url', () => {
     const SCRAPED_URL = 'https://tiny-shop.example/product/42'
     const SCRAPED_HOST = 'tiny-shop.example'
-    const SCRAPED_IMAGE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x01])
-    const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, image: null }
-    const UNKNOWN_SHOP_SOURCE_ROW = {
-      ...SOURCE_ROW,
-      shopId: null,
-      sourceUrl: SCRAPED_URL,
-      originalUrl: SCRAPED_URL,
-    }
+    const SCRAPED_IMAGE_URL = 'https://cdn.tiny-shop.example/42.jpg'
+    const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, imageUrl: null }
 
     async function postFromUrl(body: unknown): Promise<Response> {
       const token = await generateTestToken(AUTH_USER.id)
       return apiRequest(`/v1/lists/${LIST_ID}/items/from-url`, { method: 'POST', token, body })
     }
 
-    function mockNewProductWrites(itemName: string, source: object = UNKNOWN_SHOP_SOURCE_ROW): {
-      itemValues: ReturnType<typeof vi.fn>
-      sourceValues: ReturnType<typeof vi.fn>
-    } {
-      const itemValues = mockInsertOnce({ ...MOCK_ITEM, name: itemName })
-      const sourceValues = mockInsertOnce(source)
-      mockInsertOnce(MOCK_LIST_ITEM)
-      return { itemValues, sourceValues }
+    async function draftOf(response: Response): Promise<Record<string, unknown>> {
+      return listsAddItemFromUrlResponseSchema.parse(await response.json()).draft
+    }
+
+    function expectNothingWritten(): void {
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+      expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+      expect(mockProcessImage).not.toHaveBeenCalled()
+      expect(mockDownloadPublicImage).not.toHaveBeenCalled()
     }
 
     beforeEach(() => {
       mockScrapeProductPage.mockResolvedValue(EMPTY_PAGE)
-      mockIsSupportedImage.mockResolvedValue(true)
     })
 
-    it('returns 201 with the item pre-filled from the Open Graph title, image and price', async () => {
+    it('returns 200 with a draft from the Open Graph title, image and price, and writes nothing', async () => {
       mockAuthChain()
       mockListAndOwner()
       mockScrapeProductPage.mockResolvedValueOnce({
         title: '  Wireless\n  headphones ',
         priceAmount: '129,9',
         priceCurrency: 'usd',
-        image: SCRAPED_IMAGE,
+        imageUrl: SCRAPED_IMAGE_URL,
       })
-      const { itemValues, sourceValues } = mockNewProductWrites('Wireless headphones', {
-        ...UNKNOWN_SHOP_SOURCE_ROW,
+
+      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+
+      expect(response.status).toBe(200)
+      expect(await draftOf(response)).toEqual({
+        name: 'Wireless headphones',
+        sourceUrl: SCRAPED_URL,
         price: '129.9',
         currency: 'USD',
+        imageUrl: SCRAPED_IMAGE_URL,
       })
-
-      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
-
-      const body = listsAddItemResponseSchema.parse(await response.json())
-      expect(response.status).toBe(201)
-      expect(body.listItem.item.name).toBe('Wireless headphones')
-      expect(body.listItem.source?.price).toBe('129.9')
       expect(mockScrapeProductPage).toHaveBeenCalledWith(new URL(SCRAPED_URL))
-      expect(mockProcessImage).toHaveBeenCalledWith(SCRAPED_IMAGE, AUTH_USER.id)
-      expect(itemValues).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Wireless headphones', imageId: IMAGE_ROW.id }),
-      )
-      expect(sourceValues).toHaveBeenCalledWith(
-        expect.objectContaining({ sourceUrl: SCRAPED_URL, shopId: null, price: '129.9', currency: 'USD' }),
-      )
+      expectNothingWritten()
     })
 
-    it('returns 201 with a minimal item named after the shop host when the page cannot be scraped', async () => {
+    it('answers a draft that POST /v1/lists/:id/items accepts unchanged', async () => {
       mockAuthChain()
       mockListAndOwner()
-      const { itemValues, sourceValues } = mockNewProductWrites(SCRAPED_HOST)
+      mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: SCRAPED_IMAGE_URL })
+
+      const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
+
+      expect(listsAddItemRequestSchema.safeParse(draft).success).toBe(true)
+    })
+
+    it('returns a minimal draft named after the shop host when the page cannot be scraped', async () => {
+      mockAuthChain()
+      mockListAndOwner()
 
       const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
-      const body = listsAddItemResponseSchema.parse(await response.json())
-      expect(response.status).toBe(201)
-      expect(body.listItem.item.name).toBe(SCRAPED_HOST)
-      expect(body.listItem.item.image).toBeNull()
-      expect(body.listItem.source?.price).toBeNull()
-      expect(mockProcessImage).not.toHaveBeenCalled()
-      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ name: SCRAPED_HOST, imageId: null }))
-      expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ price: null, currency: 'EUR' }))
+      expect(response.status).toBe(200)
+      expect(await draftOf(response)).toEqual({ name: SCRAPED_HOST, sourceUrl: SCRAPED_URL, currency: 'EUR' })
+      expectNothingWritten()
     })
 
-    it('drops a scraped image the upload pipeline would reject instead of failing', async () => {
+    it('leaves out a scraped image URL that is not a valid https image URL', async () => {
       mockAuthChain()
       mockListAndOwner()
-      mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', image: SCRAPED_IMAGE })
-      mockIsSupportedImage.mockResolvedValueOnce(false)
-      const { itemValues } = mockNewProductWrites('Lamp')
+      const overlong = `https://cdn.tiny-shop.example/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`
+      mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: overlong })
 
-      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
-
-      expect(response.status).toBe(201)
-      expect(mockIsSupportedImage).toHaveBeenCalledWith(SCRAPED_IMAGE)
-      expect(mockProcessImage).not.toHaveBeenCalled()
-      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ imageId: null }))
+      expect(await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).not.toHaveProperty('imageUrl')
     })
 
     it.each([
@@ -2085,23 +2212,22 @@ describe('POST /v1/lists/:id/items', () => {
       { case: 'an unsupported currency', priceAmount: '19.99', priceCurrency: 'XYZ' },
       { case: 'a malformed amount', priceAmount: '12,345.678', priceCurrency: 'EUR' },
       { case: 'an ambiguous dotted thousands amount', priceAmount: '1.299', priceCurrency: 'EUR' },
-    ])('ignores a scraped price with $case', async ({ priceAmount, priceCurrency }) => {
+    ])('leaves out a scraped price with $case', async ({ priceAmount, priceCurrency }) => {
       mockAuthChain()
       mockListAndOwner()
       mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency })
-      const { sourceValues } = mockNewProductWrites(SCRAPED_HOST)
 
-      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+      const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
-      expect(response.status).toBe(201)
-      expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ price: null, currency: 'EUR' }))
+      expect(draft).not.toHaveProperty('price')
+      expect(draft.currency).toBe('EUR')
     })
 
     it.each([
       { priceAmount: '1299.99', expected: '1299.99' },
       { priceAmount: ' 19,9 ', expected: '19.9' },
       { priceAmount: '1 299,99', expected: '1299.99' },
-      { priceAmount: '1\u202f299,99', expected: '1299.99' },
+      { priceAmount: '1 299,99', expected: '1299.99' },
       { priceAmount: '1.299,99', expected: '1299.99' },
       { priceAmount: '1,299.99', expected: '1299.99' },
       { priceAmount: '1,299', expected: '1299' },
@@ -2109,46 +2235,59 @@ describe('POST /v1/lists/:id/items', () => {
       mockAuthChain()
       mockListAndOwner()
       mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
-      const { sourceValues } = mockNewProductWrites(SCRAPED_HOST)
 
-      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
-
-      expect(response.status).toBe(201)
-      expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ price: expected, currency: 'EUR' }))
+      expect((await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).price).toBe(expected)
     })
 
     it('truncates a scraped title to the maximum item name length', async () => {
       mockAuthChain()
       mockListAndOwner()
       mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: '🎧'.repeat(MAX_ITEM_NAME_LENGTH + 10) })
-      const truncated = '🎧'.repeat(MAX_ITEM_NAME_LENGTH)
-      const { itemValues } = mockNewProductWrites(truncated)
 
-      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+      const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
-      expect(response.status).toBe(201)
-      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ name: truncated }))
+      expect(draft.name).toBe('🎧'.repeat(MAX_ITEM_NAME_LENGTH))
     })
 
-    it('links the item already known by the normalized URL without scraping the page', async () => {
+    it('drafts the item already known by the normalized URL without scraping the page', async () => {
       mockAuthChain()
       mockListAndOwner()
       mockKnownShops([SHOP_ROW])
-      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(ITEM_ID) as never)
-      const values = mockInsertOnce(MOCK_LIST_ITEM)
+      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce({
+        ...urlHolder(ITEM_ID),
+        price: '19.90',
+        currency: 'GBP',
+      } as never)
 
       const response = await postFromUrl({ sourceUrl: SUBMITTED_URL })
 
-      const body = listsAddItemResponseSchema.parse(await response.json())
-      expect(response.status).toBe(201)
-      expect(body.listItem.item.id).toBe(ITEM_ID)
-      expect(body.listItem.source?.id).toBe(SOURCE_ID)
-      expect(body.listItem.customName).toBeNull()
-      expect(body.listItem.customUrl).toBeNull()
+      expect(response.status).toBe(200)
+      expect(await draftOf(response)).toEqual({
+        name: MOCK_ITEM.name,
+        sourceUrl: SUBMITTED_URL,
+        price: '19.90',
+        currency: 'GBP',
+      })
       expect(mockScrapeProductPage).not.toHaveBeenCalled()
-      expect(db.query.items.findFirst).not.toHaveBeenCalled()
-      expect(db.query.itemSources.findFirst).toHaveBeenCalledOnce()
-      expect(values).toHaveBeenCalledWith(expect.objectContaining({ itemId: ITEM_ID, customName: null }))
+      expectNothingWritten()
+    })
+
+    it('drafts a known item with the https URL of its stored image', async () => {
+      const uploadsBaseUrl = env.UPLOADS_PUBLIC_BASE_URL
+      env.UPLOADS_PUBLIC_BASE_URL = 'https://cdn.keimelion.test/uploads'
+      mockAuthChain()
+      mockListAndOwner()
+      mockKnownShops([SHOP_ROW])
+      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce({
+        ...SOURCE_ROW,
+        shop: SHOP_ROW,
+        item: { ...MOCK_ITEM, imageId: IMAGE_ROW.id, image: IMAGE_ROW },
+      } as never)
+
+      const draft = await draftOf(await postFromUrl({ sourceUrl: SUBMITTED_URL }))
+      env.UPLOADS_PUBLIC_BASE_URL = uploadsBaseUrl
+
+      expect(draft.imageUrl).toBe(`https://cdn.keimelion.test/uploads/${IMAGE_ROW.fileKey}-1600.webp`)
     })
 
     it.each([
@@ -2197,18 +2336,6 @@ describe('POST /v1/lists/:id/items', () => {
       const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
       expect(response.status).toBe(404)
-    })
-
-    it('returns 500 when the item insert fails', async () => {
-      mockAuthChain()
-      mockListAndOwner()
-      vi.mocked(db.insert).mockReturnValueOnce({
-        values: vi.fn().mockReturnValue({ returning: vi.fn().mockRejectedValue(new Error('db down')) }),
-      } as never)
-
-      const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
-
-      expect(response.status).toBe(500)
     })
 
     it('returns 401 when not authenticated', async () => {

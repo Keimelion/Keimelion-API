@@ -5,7 +5,7 @@ export interface ScrapedProductPage {
   title: string | null
   priceAmount: string | null
   priceCurrency: string | null
-  image: Buffer | null
+  imageUrl: string | null
 }
 
 type MetaTags = ReadonlyMap<string, string>
@@ -14,6 +14,7 @@ const MAX_HTML_BYTES = 1_000_000
 const SCRAPE_TIMEOUT_MS = 8000
 const HTML_CONTENT_TYPES = ['text/html', 'application/xhtml+xml']
 const IMAGE_CONTENT_TYPE_PREFIX = 'image/'
+const HTTPS_PROTOCOL = 'https:'
 const DEFAULT_CHARSET = 'utf-8'
 const CHARSET_SNIFF_BYTES = 1024
 const CONTENT_TYPE_CHARSET_REGEX = /;\s*charset\s*=\s*["']?([\w.:-]+)/i
@@ -40,15 +41,18 @@ const EMPTY_PAGE: ScrapedProductPage = {
   title: null,
   priceAmount: null,
   priceCurrency: null,
-  image: null,
+  imageUrl: null,
 }
 
-// Reads the Open Graph product tags of a page and downloads its og:image. Never throws: a page that
-// cannot be fetched or parsed yields empty fields.
-// The page and its image share one SCRAPE_TIMEOUT_MS deadline: a slow page leaves less time for the image.
+// Reads the Open Graph product tags of a page. The og:image is returned as an absolute https URL, not
+// downloaded: downloadPublicImage fetches it when the item is created. Never throws: a page that cannot
+// be fetched or parsed yields empty fields.
 export async function scrapeProductPage(url: URL): Promise<ScrapedProductPage> {
-  const signal = AbortSignal.timeout(SCRAPE_TIMEOUT_MS)
-  const page = await fetchPublicResource(url, MAX_HTML_BYTES, signal)
+  const page = await fetchPublicResource(
+    url,
+    MAX_HTML_BYTES,
+    AbortSignal.timeout(SCRAPE_TIMEOUT_MS),
+  )
   if (page === null || !isHtml(page.contentType)) return EMPTY_PAGE
 
   const tags = parseMetaTags(decodeHtml(page.body, page.contentType))
@@ -57,8 +61,21 @@ export async function scrapeProductPage(url: URL): Promise<ScrapedProductPage> {
     title: tags.get('og:title') ?? null,
     priceAmount: tags.get('og:price:amount') ?? tags.get('product:price:amount') ?? null,
     priceCurrency: tags.get('og:price:currency') ?? tags.get('product:price:currency') ?? null,
-    image: await downloadImage(imageUrl, page.url, signal),
+    imageUrl: resolveHttpsUrl(imageUrl, page.url),
   }
+}
+
+// Downloads a remote image through the same guarded fetcher as the pages (SSRF guard, redirects, upload
+// size cap). Never throws: anything that is not an image within the cap yields null.
+export async function downloadPublicImage(url: URL): Promise<Buffer | null> {
+  const image = await fetchPublicResource(
+    url,
+    env.UPLOADS_MAX_SIZE_BYTES,
+    AbortSignal.timeout(SCRAPE_TIMEOUT_MS),
+  )
+  if (image === null || image.isTruncated) return null
+  if (!image.contentType?.toLowerCase().startsWith(IMAGE_CONTENT_TYPE_PREFIX)) return null
+  return image.body
 }
 
 function isHtml(contentType: string | null): boolean {
@@ -155,19 +172,8 @@ function fromCodePoint(codePoint: number): string | null {
   return String.fromCodePoint(codePoint)
 }
 
-async function downloadImage(
-  imageUrl: string | null,
-  pageUrl: URL,
-  signal: AbortSignal,
-): Promise<Buffer | null> {
-  if (imageUrl === null || !URL.canParse(imageUrl, pageUrl)) return null
-
-  const image = await fetchPublicResource(
-    new URL(imageUrl, pageUrl),
-    env.UPLOADS_MAX_SIZE_BYTES,
-    signal,
-  )
-  if (image === null || image.isTruncated) return null
-  if (!image.contentType?.toLowerCase().startsWith(IMAGE_CONTENT_TYPE_PREFIX)) return null
-  return image.body
+function resolveHttpsUrl(url: string | null, base: URL): string | null {
+  if (url === null || !URL.canParse(url, base)) return null
+  const resolved = new URL(url, base)
+  return resolved.protocol === HTTPS_PROTOCOL ? resolved.href : null
 }

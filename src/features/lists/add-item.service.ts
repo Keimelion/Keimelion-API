@@ -38,6 +38,8 @@ import {
 import { toItemDetail, toItemSourceDetail, toListItemDetail } from '../../shared/types/item.js'
 import { buildSourceUrlFields } from '../affiliate/affiliate.service.js'
 import { processOptionalImage, rollbackImage, runWithImageRollback } from '../uploads/images.service.js'
+import { isSupportedImage } from '../uploads/image.pipeline.js'
+import { downloadPublicImage } from '../../shared/utils/og-scraper.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { Item } from '../../db/entities/items/items.schema.js'
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
@@ -69,7 +71,7 @@ export interface SourceUrlLookup {
   urlHolder: ItemSourceWithShopAndItem | null
 }
 
-export type ProductToListInput = AddItemToListInput & { request: ListsAddProductRequestParsed }
+type ProductToListInput = AddItemToListInput & { request: ListsAddProductRequestParsed }
 
 interface SourceOffer {
   url: ResolvedSourceUrl | null
@@ -126,22 +128,7 @@ export async function lookupSourceUrl(submittedUrl: string): Promise<SourceUrlLo
   return { sourceUrl, urlHolder: await findUrlHolder(sourceUrl) }
 }
 
-export function linkUrlHolderItem(
-  input: AddItemToListInput,
-  sourceUrl: ResolvedSourceUrl,
-  urlHolder: ItemSourceWithShopAndItem,
-): Promise<AddItemResult> {
-  return linkKnownItem(input, {
-    item: urlHolder.item,
-    customName: null,
-    explicitCustomUrl: undefined,
-    offer: { url: sourceUrl, price: null, currency: DEFAULT_SOURCE_CURRENCY },
-    urlHolder,
-    completion: { description: null, gtin: null },
-  })
-}
-
-export async function addProductAtSourceUrl(
+async function addProductAtSourceUrl(
   input: ProductToListInput,
   sourceUrl: ResolvedSourceUrl | null,
 ): Promise<AddItemResult> {
@@ -191,6 +178,24 @@ async function addProduct(input: AddItemToListInput, product: ListsAddProductReq
   return addProductAtSourceUrl({ ...input, request: product }, await resolveSourceUrl(product.sourceUrl))
 }
 
+// The uploaded file, or else the image behind the product's imageUrl. Called only where the image is actually
+// used (new product, known item without an image), so a known item that already has one never triggers a
+// download — e.g. a draft that carries the CDN URL of the item's own image.
+async function loadImageBuffer(input: AddItemToListInput): Promise<Buffer | null> {
+  if (input.imageBuffer !== null) return input.imageBuffer
+  if (!('imageUrl' in input.request)) return null
+  return downloadProductImage(input.request.imageUrl)
+}
+
+// imageUrl is never stored: the image is downloaded with the guarded fetcher and goes through the upload
+// pipeline like a file. An image that cannot be fetched or read is dropped and the item is still created.
+async function downloadProductImage(imageUrl: string | undefined): Promise<Buffer | null> {
+  if (imageUrl === undefined) return null
+  const image = await downloadPublicImage(new URL(imageUrl))
+  if (image === null) return null
+  return (await isSupportedImage(image)) ? image : null
+}
+
 async function findKnownProduct(
   product: ListsAddProductRequestParsed,
   sourceUrl: ResolvedSourceUrl | null,
@@ -227,7 +232,8 @@ function resolveKnownProductCustomName(product: ListsAddProductRequestParsed, it
 }
 
 async function linkKnownItem(input: AddItemToListInput, link: KnownItemLink): Promise<AddItemResult> {
-  const imageOutcome = await processOptionalImage(link.item.imageId === null ? input.imageBuffer : null, input.userId)
+  const imageBuffer = link.item.imageId === null ? await loadImageBuffer(input) : null
+  const imageOutcome = await processOptionalImage(imageBuffer, input.userId)
   if ('errorCode' in imageOutcome) return serviceError(imageOutcome.errorCode)
 
   const { image } = imageOutcome
@@ -380,7 +386,7 @@ async function createProduct(
   const relations = await resolveItemRelations(product.tags, product.categories)
   if ('errorCode' in relations) return serviceError(relations.errorCode)
 
-  const imageOutcome = await processOptionalImage(input.imageBuffer, input.userId)
+  const imageOutcome = await processOptionalImage(await loadImageBuffer(input), input.userId)
   if ('errorCode' in imageOutcome) return serviceError(imageOutcome.errorCode)
 
   const newProduct = { input, product, sourceUrl, relations, image: imageOutcome.image }

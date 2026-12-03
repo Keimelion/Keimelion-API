@@ -1,25 +1,25 @@
+import { HttpStatus } from '@keimelion/sdk/enums'
 import {
   DEFAULT_SOURCE_CURRENCY,
+  itemImageUrlSchema,
   itemSourcePriceSchema,
   MAX_ITEM_NAME_LENGTH,
   supportedCurrencyEnum,
 } from '@keimelion/sdk/schemas'
 import type {
   ListsAddItemFromUrlRequestParsed,
+  ListsAddItemFromUrlResponseParsed,
   ListsAddProductRequestParsed,
   SupportedCurrencyParsed,
 } from '@keimelion/sdk/schemas'
 import { scrapeProductPage } from '../../shared/utils/og-scraper.js'
 import type { ScrapedProductPage } from '../../shared/utils/og-scraper.js'
-import { isSupportedImage } from '../uploads/image.pipeline.js'
-import { addProductAtSourceUrl, linkUrlHolderItem, lookupSourceUrl } from './add-item.service.js'
-import type { AddItemResult } from './add-item.service.js'
+import type { ServiceResult } from '../../shared/types/service.js'
+import type { ItemSourceWithShopAndItem } from '../../shared/types/item.js'
+import { buildImageUrls } from '../uploads/images.mapper.js'
+import { lookupSourceUrl } from './add-item.service.js'
 
-export interface AddItemFromUrlInput {
-  listId: string
-  userId: string
-  request: ListsAddItemFromUrlRequestParsed
-}
+export type ItemDraftResult = ServiceResult<ListsAddItemFromUrlResponseParsed>
 
 interface ScrapedOffer {
   price: string
@@ -34,28 +34,33 @@ const THOUSANDS_COMMA_PRICE_REGEX = /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/
 const DOT_REGEX = /\./g
 const COMMA_REGEX = /,/g
 
-export async function addItemFromUrl(input: AddItemFromUrlInput): Promise<AddItemResult> {
-  const { listId, userId, request } = input
-  const { sourceUrl, urlHolder } = await lookupSourceUrl(request.sourceUrl)
-  if (urlHolder !== null) {
-    const byId = { itemId: urlHolder.itemId, sourceUrl: request.sourceUrl }
-    return linkUrlHolderItem(
-      { listId, userId, request: byId, imageBuffer: null },
-      sourceUrl,
-      urlHolder,
-    )
-  }
+// Read only: nothing is written. The draft is a valid add-product request the client edits, then sends
+// to POST /v1/lists/:id/items, which creates the item (and downloads imageUrl) exactly as before.
+export async function previewItemFromUrl(
+  request: ListsAddItemFromUrlRequestParsed,
+): Promise<ItemDraftResult> {
+  const { urlHolder } = await lookupSourceUrl(request.sourceUrl)
+  const draft =
+    urlHolder === null
+      ? buildScrapedProduct(request.sourceUrl, await scrapeProductPage(new URL(request.sourceUrl)))
+      : buildKnownProduct(request.sourceUrl, urlHolder)
+  return { data: { draft }, httpStatus: HttpStatus.OK }
+}
 
-  const page = await scrapeProductPage(new URL(request.sourceUrl))
-  return addProductAtSourceUrl(
-    {
-      listId,
-      userId,
-      request: buildScrapedProduct(request.sourceUrl, page),
-      imageBuffer: await keepSupportedImage(page.image),
-    },
+function buildKnownProduct(
+  sourceUrl: string,
+  urlHolder: ItemSourceWithShopAndItem,
+): ListsAddProductRequestParsed {
+  const { item } = urlHolder
+  const price = itemSourcePriceSchema.safeParse(urlHolder.price)
+  const currency = supportedCurrencyEnum.safeParse(urlHolder.currency)
+  return {
+    name: item.name,
     sourceUrl,
-  )
+    ...(price.success ? { price: price.data } : {}),
+    currency: currency.success ? currency.data : DEFAULT_SOURCE_CURRENCY,
+    ...keepDraftImageUrl(item.image === null ? null : buildImageUrls(item.image.fileKey).lg),
+  }
 }
 
 function buildScrapedProduct(
@@ -68,7 +73,16 @@ function buildScrapedProduct(
     sourceUrl,
     ...(offer === null ? {} : { price: offer.price }),
     currency: offer?.currency ?? DEFAULT_SOURCE_CURRENCY,
+    ...keepDraftImageUrl(page.imageUrl),
   }
+}
+
+// The draft must parse as an add-product request: an image URL that is not https or is too long is
+// left out rather than failing the whole preview.
+function keepDraftImageUrl(imageUrl: string | null): { imageUrl?: string } {
+  if (imageUrl === null) return {}
+  const parsed = itemImageUrlSchema.safeParse(imageUrl)
+  return parsed.success ? { imageUrl: parsed.data } : {}
 }
 
 function resolveScrapedName(title: string | null, sourceUrl: string): string {
@@ -94,9 +108,4 @@ function normalizeScrapedPrice(amount: string): string {
     return compact.replace(DOT_REGEX, '').replace(',', '.')
   if (THOUSANDS_COMMA_PRICE_REGEX.test(compact)) return compact.replace(COMMA_REGEX, '')
   return compact
-}
-
-async function keepSupportedImage(image: Buffer | null): Promise<Buffer | null> {
-  if (image === null) return null
-  return (await isSupportedImage(image)) ? image : null
 }
