@@ -9,6 +9,7 @@ import { ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX } from '../../db/entities/item-sou
 import { ITEMS_GTIN_UNIQUE_INDEX } from '../../db/entities/items/items.schema.js'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
 import { apiMultipartRequest, apiRequest } from '../../shared/test/api-request.js'
+import { app } from '../../app.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
 import {
   ADD_ITEM_TARGET_MESSAGE,
@@ -1813,6 +1814,22 @@ describe('POST /v1/lists/:id/items', () => {
       expect(response.status).toBe(400)
     })
 
+    it('returns 400 on a malformed JSON body already read by the imageUrl rate limiter', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+      mockListAndOwner()
+
+      const response = await app.request(`/v1/lists/${LIST_ID}/items`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: '{"name":"Lamp",',
+      })
+
+      const body = await response.json() as ErrorBody
+      expect(response.status).toBe(400)
+      expect(body.code).toBe('BAD_REQUEST')
+    })
+
     it('returns 403 when the caller is not a contributor of the list', async () => {
       mockAuthChain()
       vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(MOCK_LIST, null) as never)
@@ -2047,6 +2064,46 @@ describe('POST /v1/lists/:id/items', () => {
         expect(body.metadata.issues?.length).toBeGreaterThan(0)
       },
     )
+
+    it('does not download the image when the known product already has one', async () => {
+      const holder = urlHolder(ITEM_ID) as { item: object }
+      mockAuthChain()
+      mockListAndOwner()
+      mockKnownShops([SHOP_ROW])
+      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce({
+        ...holder,
+        item: { ...holder.item, imageId: IMAGE_ROW.id, image: IMAGE_ROW },
+      } as never)
+      mockInsertOnce(MOCK_LIST_ITEM)
+
+      const response = await postItem({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL, imageUrl: REMOTE_IMAGE_URL })
+
+      expect(response.status).toBe(201)
+      expect(mockDownloadPublicImage).not.toHaveBeenCalled()
+      expect(mockProcessImage).not.toHaveBeenCalled()
+    })
+
+    it('downloads the image for a known product that has none', async () => {
+      mockAuthChain()
+      mockListAndOwner()
+      mockKnownShops([SHOP_ROW])
+      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(ITEM_ID) as never)
+      mockInsertOnce(MOCK_LIST_ITEM)
+      mockLockedItem()
+      const itemSet = mockUpdateOnce()
+      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
+        ...MOCK_ITEM,
+        imageId: IMAGE_ROW.id,
+        image: IMAGE_ROW,
+      } as never)
+
+      const response = await postItem({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL, imageUrl: REMOTE_IMAGE_URL })
+
+      expect(response.status).toBe(201)
+      expect(mockDownloadPublicImage).toHaveBeenCalledWith(new URL(REMOTE_IMAGE_URL))
+      expect(mockProcessImage).toHaveBeenCalledWith(IMAGE_BUFFER, AUTH_USER.id)
+      expect(itemSet).toHaveBeenCalledWith(expect.objectContaining({ imageId: expect.anything() as unknown }))
+    })
 
     it('returns 422 when an imageUrl is sent together with an image file', async () => {
       mockAuthChain()

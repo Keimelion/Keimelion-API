@@ -12,6 +12,7 @@ import type { User } from '../../db/entities/users/users.schema.js'
 
 const TEN_MINUTES_MS = 10 * ONE_MINUTE_MS
 const MULTIPART_FIELDS_OVERHEAD_BYTES = 64 * 1024
+const MULTIPART_CONTENT_TYPE = 'multipart/form-data'
 
 export function getClientIp(context: Context): string {
   return context.req.header('x-forwarded-for') ?? context.req.header('cf-connecting-ip') ?? 'unknown'
@@ -72,18 +73,20 @@ const uploadBodyLimit = bodyLimit({
 export function multipartOnly(middleware: MiddlewareHandler): MiddlewareHandler {
   return async (context, next) => {
     const contentType = context.req.header('Content-Type') ?? ''
-    if (!contentType.toLowerCase().startsWith('multipart/form-data')) return next()
+    if (!contentType.toLowerCase().startsWith(MULTIPART_CONTENT_TYPE)) return next()
     return middleware(context, () => runUploadBodyLimit(context, next))
   }
 }
 
 // JSON routes where one optional field makes the API fetch a remote resource (imageUrl on add item): only
 // the requests carrying that field also go through the given limiter (typically RATE_LIMITS.URL_SCRAPE).
+// Every non-multipart body is checked, whatever its Content-Type: parseJsonOrMultipart reads them all as
+// JSON, so keying on application/json would let a text/plain body skip the limiter.
 // Hono caches the parsed body, so the route reads it again for free.
 export function jsonFieldOnly(field: string, middleware: MiddlewareHandler): MiddlewareHandler {
   return async (context, next) => {
     const contentType = context.req.header('Content-Type') ?? ''
-    if (!contentType.toLowerCase().startsWith('application/json')) return next()
+    if (contentType.toLowerCase().startsWith(MULTIPART_CONTENT_TYPE)) return next()
     if (!hasJsonField(await readJsonBody(context), field)) return next()
     return middleware(context, next)
   }
