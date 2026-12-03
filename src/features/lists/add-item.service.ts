@@ -57,7 +57,7 @@ export interface AddItemToListInput {
   imageBuffer: Buffer | null
 }
 
-type AddItemResult = ServiceResult<{ listItem: ListItemResponse }>
+export type AddItemResult = ServiceResult<{ listItem: ListItemResponse }>
 
 interface ResolvedSourceUrl {
   shop: Shop | null
@@ -112,6 +112,11 @@ const CONCURRENT_PRODUCT_CONSTRAINTS = new Set([ITEMS_GTIN_UNIQUE_INDEX, ITEM_SO
 export function addItemToList(input: AddItemToListInput): Promise<AddItemResult> {
   if ('itemId' in input.request) return addItemById(input, input.request)
   return addProduct(input, input.request)
+}
+
+export async function findItemIdBySourceUrl(submittedUrl: string): Promise<string | null> {
+  const urlHolder = await findUrlHolder(await resolveSourceUrl(submittedUrl))
+  return urlHolder?.itemId ?? null
 }
 
 async function resolveSourceUrl(submittedUrl: string | undefined): Promise<ResolvedSourceUrl | null> {

@@ -36,6 +36,8 @@ export function createRateLimiter(limit: number, windowMs: number = ONE_MINUTE_M
 // anonymous surface is a scraping target; still high enough for a human browsing one list.
 // WAITLIST_SIGNUP — anonymous landing form: a human signs up once, so anything beyond a retry is abuse.
 // WAITLIST_TOKEN — confirm / unsubscribe links: a human clicks once, the limit blunts token guessing.
+// URL_SCRAPE — add-by-URL: each call makes the API fetch a third-party page and its image, so it is
+// tighter than STANDARD to keep the API from being used as an outbound request amplifier.
 export const RATE_LIMITS = {
   STRICT: () => createRateLimiter(5, ONE_MINUTE_MS),
   STANDARD: () => createRateLimiter(20, ONE_MINUTE_MS),
@@ -44,6 +46,7 @@ export const RATE_LIMITS = {
   PUBLIC: () => createRateLimiter(10, ONE_MINUTE_MS),
   WAITLIST_SIGNUP: () => createRateLimiter(3, ONE_MINUTE_MS),
   WAITLIST_TOKEN: () => createRateLimiter(10, ONE_MINUTE_MS),
+  URL_SCRAPE: () => createRateLimiter(10, ONE_MINUTE_MS),
 } as const
 
 // Picks the limiter according to the caller's auth state. Must be mounted AFTER

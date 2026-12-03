@@ -59,6 +59,14 @@ export async function processImage(
   return { image }
 }
 
+// Same acceptance rules as processImage, without storing anything: lets a caller drop an image it did
+// not receive from the user (e.g. a scraped og:image) instead of failing the whole request.
+export async function isSupportedImage(buffer: Buffer): Promise<boolean> {
+  if (buffer.length === 0 || buffer.length > env.UPLOADS_MAX_SIZE_BYTES) return false
+  if ((await detectAllowedMime(buffer)) === null) return false
+  return (await readMetadata(buffer)) !== null
+}
+
 async function collectWithSizeCap(
   input: Buffer | Readable,
   maxSizeBytes: number,
