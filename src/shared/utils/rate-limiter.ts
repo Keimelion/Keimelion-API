@@ -77,6 +77,30 @@ export function multipartOnly(middleware: MiddlewareHandler): MiddlewareHandler 
   }
 }
 
+// JSON routes where one optional field makes the API fetch a remote resource (imageUrl on add item): only
+// the requests carrying that field also go through the given limiter (typically RATE_LIMITS.URL_SCRAPE).
+// Hono caches the parsed body, so the route reads it again for free.
+export function jsonFieldOnly(field: string, middleware: MiddlewareHandler): MiddlewareHandler {
+  return async (context, next) => {
+    const contentType = context.req.header('Content-Type') ?? ''
+    if (!contentType.toLowerCase().startsWith('application/json')) return next()
+    if (!hasJsonField(await readJsonBody(context), field)) return next()
+    return middleware(context, next)
+  }
+}
+
+async function readJsonBody(context: Context): Promise<unknown> {
+  try {
+    return await context.req.json()
+  } catch {
+    return null
+  }
+}
+
+function hasJsonField(body: unknown, field: string): boolean {
+  return typeof body === 'object' && body !== null && field in body
+}
+
 async function runUploadBodyLimit(
   context: Parameters<MiddlewareHandler>[0],
   next: Next,

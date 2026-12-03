@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type * as Undici from 'undici'
 import { env } from '../../config/env.js'
-import { scrapeProductPage } from './og-scraper.js'
+import { downloadPublicImage, scrapeProductPage } from './og-scraper.js'
 import { logger } from './logger.js'
 
 const { mockFetch } = vi.hoisted(() => ({ mockFetch: vi.fn() }))
@@ -14,7 +14,8 @@ vi.mock('undici', async (importOriginal) => ({
 const PAGE_URL = new URL('https://shop.example/p/42')
 const IMAGE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])
 const ONE_MEGABYTE = 1_000_000
-const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, image: null }
+const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, imageUrl: null }
+const IMAGE_URL = new URL('https://cdn.shop.example/big.png')
 
 function htmlPage(head: string, status = 200): Response {
   return new Response(`<html><head>${head}</head><body></body></html>`, {
@@ -63,16 +64,14 @@ describe('scrapeProductPage', () => {
     vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
   })
 
-  it('reads title, price, currency and downloads the image', async () => {
-    mockFetch
-      .mockResolvedValueOnce(
-        htmlPage(`
+  it('reads title, price, currency and the absolute image URL without downloading the image', async () => {
+    mockFetch.mockResolvedValueOnce(
+      htmlPage(`
           <meta property="og:title" content="Casque &amp; micro &#233;dition &quot;pro&quot;">
           <meta content="129.99" property="og:price:amount" />
           <meta property='og:price:currency' content='EUR'>
           <meta property="og:image" content="/img/42.png">`),
-      )
-      .mockResolvedValueOnce(imageResponse())
+    )
 
     const page = await scrapeProductPage(PAGE_URL)
 
@@ -80,27 +79,28 @@ describe('scrapeProductPage', () => {
       title: 'Casque & micro édition "pro"',
       priceAmount: '129.99',
       priceCurrency: 'EUR',
-      image: IMAGE_BYTES,
+      imageUrl: 'https://shop.example/img/42.png',
     })
-    expect(requestedUrls()).toEqual([PAGE_URL.href, 'https://shop.example/img/42.png'])
+    expect(requestedUrls()).toEqual([PAGE_URL.href])
     expect(mockFetch).toHaveBeenCalledWith(
       PAGE_URL,
       expect.objectContaining({ redirect: 'manual', signal: expect.any(AbortSignal) as unknown }),
     )
   })
 
-  it('shares one deadline between the page and the image', async () => {
+  it('prefers og:image:secure_url and keeps only an https image URL', async () => {
     mockFetch
-      .mockResolvedValueOnce(htmlPage('<meta property="og:image" content="/img/42.png">'))
-      .mockResolvedValueOnce(imageResponse())
+      .mockResolvedValueOnce(
+        htmlPage(
+          '<meta property="og:image" content="https://cdn.shop.example/a.png"><meta property="og:image:secure_url" content="https://cdn.shop.example/b.png">',
+        ),
+      )
+      .mockResolvedValueOnce(
+        htmlPage('<meta property="og:image" content="http://cdn.shop.example/x.png">'),
+      )
 
-    await scrapeProductPage(PAGE_URL)
-
-    const [pageSignal, imageSignal] = mockFetch.mock.calls.map(
-      ([, init]) => (init as { signal: AbortSignal }).signal,
-    )
-    expect(pageSignal).toBeInstanceOf(AbortSignal)
-    expect(imageSignal).toBe(pageSignal)
+    expect((await scrapeProductPage(PAGE_URL)).imageUrl).toBe('https://cdn.shop.example/b.png')
+    expect((await scrapeProductPage(PAGE_URL)).imageUrl).toBeNull()
   })
 
   it('keeps a ">" inside a quoted attribute value', async () => {
@@ -246,42 +246,6 @@ describe('scrapeProductPage', () => {
     expect(pulls()).toBeLessThan(10)
   })
 
-  it('drops an image larger than the upload limit without reading it all', async () => {
-    const chunkCount = Math.ceil(env.UPLOADS_MAX_SIZE_BYTES / ONE_MEGABYTE) + 5
-    const { stream, pulls } = streamOfChunks(
-      Array.from({ length: chunkCount }, () => new Uint8Array(ONE_MEGABYTE)),
-    )
-    mockFetch
-      .mockResolvedValueOnce(
-        htmlPage('<meta property="og:image" content="https://cdn.shop.example/big.png">'),
-      )
-      .mockResolvedValueOnce(imageResponse(stream))
-
-    expect((await scrapeProductPage(PAGE_URL)).image).toBeNull()
-    expect(pulls()).toBeLessThan(chunkCount)
-  })
-
-  it('drops an og:image that is not served as an image', async () => {
-    mockFetch
-      .mockResolvedValueOnce(
-        htmlPage('<meta property="og:image" content="https://cdn.shop.example/x">'),
-      )
-      .mockResolvedValueOnce(imageResponse(IMAGE_BYTES, 'text/html'))
-
-    expect((await scrapeProductPage(PAGE_URL)).image).toBeNull()
-  })
-
-  it.each([
-    'http://cdn.shop.example/x.png',
-    'https://169.254.169.254/latest/meta-data',
-    'https://[fd00::1]/x.png',
-  ])('never requests the og:image %s', async (imageUrl) => {
-    mockFetch.mockResolvedValueOnce(htmlPage(`<meta property="og:image" content="${imageUrl}">`))
-
-    expect((await scrapeProductPage(PAGE_URL)).image).toBeNull()
-    expect(mockFetch).toHaveBeenCalledOnce()
-  })
-
   it('follows a redirect to another public https page', async () => {
     mockFetch
       .mockResolvedValueOnce(redirectTo('/p/42-casque'))
@@ -310,6 +274,49 @@ describe('scrapeProductPage', () => {
 
   it('returns empty fields for a private IP literal without any request', async () => {
     expect(await scrapeProductPage(new URL('https://192.168.1.1/p'))).toEqual(EMPTY_PAGE)
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('downloadPublicImage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+  })
+
+  it('downloads an image with its own deadline', async () => {
+    mockFetch.mockResolvedValueOnce(imageResponse())
+
+    expect(await downloadPublicImage(IMAGE_URL)).toEqual(IMAGE_BYTES)
+    expect(mockFetch).toHaveBeenCalledWith(
+      IMAGE_URL,
+      expect.objectContaining({ redirect: 'manual', signal: expect.any(AbortSignal) as unknown }),
+    )
+  })
+
+  it('drops an image larger than the upload limit without reading it all', async () => {
+    const chunkCount = Math.ceil(env.UPLOADS_MAX_SIZE_BYTES / ONE_MEGABYTE) + 5
+    const { stream, pulls } = streamOfChunks(
+      Array.from({ length: chunkCount }, () => new Uint8Array(ONE_MEGABYTE)),
+    )
+    mockFetch.mockResolvedValueOnce(imageResponse(stream))
+
+    expect(await downloadPublicImage(IMAGE_URL)).toBeNull()
+    expect(pulls()).toBeLessThan(chunkCount)
+  })
+
+  it('drops a resource that is not served as an image', async () => {
+    mockFetch.mockResolvedValueOnce(imageResponse(IMAGE_BYTES, 'text/html'))
+
+    expect(await downloadPublicImage(IMAGE_URL)).toBeNull()
+  })
+
+  it.each([
+    'http://cdn.shop.example/x.png',
+    'https://169.254.169.254/latest/meta-data',
+    'https://[fd00::1]/x.png',
+  ])('never requests %s', async (imageUrl) => {
+    expect(await downloadPublicImage(new URL(imageUrl))).toBeNull()
     expect(mockFetch).not.toHaveBeenCalled()
   })
 })
