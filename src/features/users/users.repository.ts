@@ -178,7 +178,13 @@ export async function resetUserPassword(userId: string, input: ResetPasswordFiel
 const MY_RESERVATIONS_HYDRATION = {
   listItem: {
     with: {
-      item: { with: { image: true } },
+      item: {
+        with: {
+          image: true,
+          sources: { with: { shop: true } },
+          itemCategories: { with: { category: { with: { translations: true } } } },
+        },
+      },
       list: {
         with: {
           listUsers: {

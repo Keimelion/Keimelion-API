@@ -1,6 +1,7 @@
 import { db } from '../../db/client.js'
 import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
+import type { Locale } from '@keimelion/sdk/enums'
 import type {
   PaginatedResponse,
   UsersChangePasswordRequestParsed,
@@ -208,6 +209,7 @@ export async function changePassword(userId: string, input: UsersChangePasswordR
 export async function listMyReservations(
   userId: string,
   input: UsersListReservationsQueryParsed,
+  locale: Locale,
 ): Promise<ServiceResult<PaginatedResponse<ReservationProfileEntry>>> {
   const [rows, total] = await Promise.all([
     findMyReservationsPaged(userId, input, input.sort),
@@ -215,7 +217,7 @@ export async function listMyReservations(
   ])
 
   return {
-    data: buildPaginatedResponse(rows.map(toReservationProfileEntry), input, total),
+    data: buildPaginatedResponse(rows.map((row) => toReservationProfileEntry(row, locale)), input, total),
     httpStatus: HttpStatus.OK,
   }
 }

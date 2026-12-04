@@ -8,9 +8,8 @@ import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
-import { resolveListItemName, toItemSourceDetail } from './item.js'
+import { resolveListItemName, toItemCategoriesPublic, toItemSourceDetail } from './item.js'
 import type { ItemRowWithSources } from './item.js'
-import { resolveCategoryName, toCategoryPublic } from './category.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
 import type { UserDetail, UserRowWithAvatar } from './user.js'
 import { toListMemberUser } from './collaborator.js'
@@ -175,15 +174,7 @@ export function toPublicItemDetail(item: ItemRowWithSources, locale: Locale): Pu
     imageId: item.imageId ?? null,
     image: item.image ? toImageDetail(item.image) : null,
     sources: item.sources.map((source) => toItemSourceDetail(source)),
-    categories: item.itemCategories.map((link) =>
-      toCategoryPublic({
-        id: link.category.id,
-        parentId: link.category.parentId,
-        slug: link.category.slug,
-        depth: link.category.depth,
-        name: resolveCategoryName(link.category.translations, locale),
-      }),
-    ),
+    categories: toItemCategoriesPublic(item.itemCategories, locale),
     tags: item.itemTags.map((link) => toTagPublic(link.tag)),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
