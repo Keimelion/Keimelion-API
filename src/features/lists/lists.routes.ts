@@ -8,6 +8,7 @@ import { mountUpdateUserList } from './endpoints/update.js'
 import { mountDeleteUserList } from './endpoints/delete.js'
 import { mountGetListItems } from './endpoints/get-items.js'
 import { mountReorderListItems } from './endpoints/reorder-items.js'
+import { mountSetListVisibility } from './endpoints/set-visibility.js'
 import { mountCreateInvite } from './endpoints/collaborators/create-invite.js'
 import { mountRevokeInvite } from './endpoints/collaborators/revoke-invite.js'
 import { mountLeaveList } from './endpoints/collaborators/leave-list.js'
@@ -21,6 +22,7 @@ mountListUserLists(listsRouter)
 mountCreateList(listsRouter)
 mountGetUserList(listsRouter)
 mountUpdateUserList(listsRouter)
+mountSetListVisibility(listsRouter)
 mountDeleteUserList(listsRouter)
 mountAddItem(listsRouter)
 mountAddItemFromUrl(listsRouter)

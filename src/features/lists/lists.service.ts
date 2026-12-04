@@ -4,6 +4,7 @@ import { ErrorCode, HttpStatus, ListStatuses, ListUserRoles } from '@keimelion/s
 import type {
   ListsCreateRequestParsed,
   ListsListQueryParsed,
+  ListsSetVisibilityRequestParsed,
   ListsUpdateRequestParsed,
   PaginatedResponse,
 } from '@keimelion/sdk/schemas'
@@ -132,6 +133,17 @@ export async function updateUserList(
     data: { list: toListDetail(refreshed, await buildCollaboratorsForList(refreshed)) },
     httpStatus: HttpStatus.OK,
   }
+}
+
+export async function setUserListVisibility(
+  existing: ListRowWithOwner,
+  input: ListsSetVisibilityRequestParsed,
+): Promise<ServiceResult<{ list: ListDetail }>> {
+  if (existing.visibility === input.visibility) return getUserListById(existing)
+
+  const updated = await updateList(existing.id, { visibility: input.visibility })
+  if (!updated) return serviceError(ErrorCode.NOT_FOUND)
+  return getUserListById({ ...updated, listUsers: existing.listUsers, listTags: existing.listTags })
 }
 
 export async function deleteUserList(id: string): Promise<ServiceResult<null>> {

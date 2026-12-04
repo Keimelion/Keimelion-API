@@ -2,7 +2,7 @@ import type { DbTransaction } from '../../db/client.js'
 import { db } from '../../db/client.js'
 import { ErrorCode, HttpStatus, ItemStatuses } from '@keimelion/sdk/enums'
 import type { ItemStatus, Locale } from '@keimelion/sdk/enums'
-import { findOwnerUser, isListOwner } from '../../shared/types/list.js'
+import { findOwnerUser, isListOwner, isListVisibleTo } from '../../shared/types/list.js'
 import { toReservationDetail } from '../../shared/types/reservation.js'
 import { serviceError } from '../../shared/utils/response.js'
 import { logger } from '../../shared/utils/logger.js'
@@ -121,7 +121,7 @@ export async function createOrUpdateReservation(
   if (!listItem) return serviceError(ErrorCode.NOT_FOUND)
 
   const list = await findListWithOwner(listItem.listId, { excludeDeleted: true })
-  if (!list) return serviceError(ErrorCode.NOT_FOUND)
+  if (!list || !isListVisibleTo(list, input.authUserId)) return serviceError(ErrorCode.NOT_FOUND)
 
   const intent = resolveReservationIntent(input, list.listUsers)
   if (typeof intent === 'string') return serviceError(intent)

@@ -22,6 +22,7 @@ import {
   listsGetItemsResponseSchema,
   listsGetResponseSchema,
   listsListResponseSchema,
+  listsSetVisibilityResponseSchema,
   listsUpdateResponseSchema,
   MAX_CUSTOM_NAME_LENGTH,
   MAX_ITEM_NAME_LENGTH,
@@ -2490,7 +2491,7 @@ describe('list visibility', () => {
     expect(body.items[0]?.visibility).toBe('public')
   })
 
-  it('rejects visibility in the PATCH body until sharing owns it', async () => {
+  it('keeps rejecting visibility in the PATCH body: PUT /v1/lists/:id/visibility owns it', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
 
@@ -2502,6 +2503,164 @@ describe('list visibility', () => {
 
     expect(response.status).toBe(422)
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+})
+
+describe('PUT /v1/lists/:id/visibility', () => {
+  const PRIVATE_LIST = { ...MOCK_LIST, visibility: 'private' as const }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  function putVisibility(token: string | null, body: unknown, listId = LIST_ID): Promise<Response> {
+    const path = `/v1/lists/${listId}/visibility`
+    if (token === null) return apiRequest(path, { method: 'PUT', body })
+    return apiRequest(path, { method: 'PUT', token, body })
+  }
+
+  it('returns 200 with the list made public when the owner shares it', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner(PRIVATE_LIST)
+    const set = mockUpdateList(MOCK_LIST)
+
+    const response = await putVisibility(token, { visibility: 'public' })
+
+    const body = listsSetVisibilityResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(set).toHaveBeenCalledWith({ visibility: 'public' })
+    expect(body.list.id).toBe(LIST_ID)
+    expect(body.list.visibility).toBe('public')
+    expect(body.list.owner?.id).toBe(AUTH_USER.id)
+  })
+
+  it('returns 200 with the list made private again by the owner', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+    const set = mockUpdateList(PRIVATE_LIST)
+
+    const response = await putVisibility(token, { visibility: 'private' })
+
+    const body = listsSetVisibilityResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(set).toHaveBeenCalledWith({ visibility: 'private' })
+    expect(body.list.visibility).toBe('private')
+  })
+
+  it('returns 200 without writing when the list already has that visibility', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+
+    const response = await putVisibility(token, { visibility: 'public' })
+
+    const body = listsSetVisibilityResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.list.visibility).toBe('public')
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it.each([ListUserRoles.EDITOR, ListUserRoles.VIEWER])('returns 403 to a %s of the list', async (role) => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(PRIVATE_LIST, role) as never)
+
+    const response = await putVisibility(token, { visibility: 'public' })
+
+    expect(response.status).toBe(403)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 to a user who is not a member of the list', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(PRIVATE_LIST, null) as never)
+
+    const response = await putVisibility(token, { visibility: 'public' })
+
+    expect(response.status).toBe(404)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when the list does not exist', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
+
+    const response = await putVisibility(token, { visibility: 'public' })
+
+    expect(response.status).toBe(404)
+  })
+
+  it('returns 404 when the list is soft-deleted', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(DELETED_LIST, AUTH_USER) as never)
+
+    const response = await putVisibility(token, { visibility: 'private' })
+
+    expect(response.status).toBe(404)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when the list disappears before the write', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner(PRIVATE_LIST)
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValueOnce({
+        where: vi.fn().mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce([]) }),
+      }),
+    } as never)
+
+    const response = await putVisibility(token, { visibility: 'public' })
+
+    expect(response.status).toBe(404)
+  })
+
+  it.each([
+    {},
+    { visibility: 'unlisted' },
+    { visibility: 'PUBLIC' },
+    { visibility: null },
+    { visibility: 'public', title: 'Renamed' },
+  ])('returns 422 for the body %j', async (body) => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+
+    const response = await putVisibility(token, body)
+
+    expect(response.status).toBe(422)
+    expect(vi.mocked(db.query.lists.findFirst)).not.toHaveBeenCalled()
+  })
+
+  it('returns 422 when id is not a UUID', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+
+    const response = await putVisibility(token, { visibility: 'public' }, 'not-a-uuid')
+
+    expect(response.status).toBe(422)
+  })
+
+  it('returns 401 when not authenticated', async () => {
+    const response = await putVisibility(null, { visibility: 'public' })
+
+    expect(response.status).toBe(401)
+  })
+
+  it('returns 500 when the write fails', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner(PRIVATE_LIST)
+    mockUpdateListRejects(new Error('db down'))
+
+    const response = await putVisibility(token, { visibility: 'public' })
+
+    expect(response.status).toBe(500)
   })
 })
 

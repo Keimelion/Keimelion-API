@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
-import { ErrorCode, ItemStatuses } from '@keimelion/sdk/enums'
+import { ErrorCode, ItemStatuses, ListVisibilities } from '@keimelion/sdk/enums'
+import type { ListVisibility } from '@keimelion/sdk/enums'
 import { hashSha256Hex } from '../../shared/utils/hash.js'
 import { logger } from '../../shared/utils/logger.js'
 import { sendMail } from '../../shared/mail/mail.sender.js'
@@ -126,7 +127,7 @@ const MOCK_LIST = {
   slug: 'my-wishlist',
   description: null,
   listStatus: 'active' as const,
-  visibility: 'public' as const,
+  visibility: ListVisibilities.PUBLIC as ListVisibility,
   deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
@@ -169,7 +170,7 @@ function mockListItemLookup(listItem: typeof MOCK_LIST_ITEM = MOCK_LIST_ITEM): v
 }
 
 function mockListWithOwnerLookup(
-  options: { deleted?: boolean; ownerUserId?: string; editorUserId?: string } = {},
+  options: { deleted?: boolean; ownerUserId?: string; editorUserId?: string; visibility?: ListVisibility } = {},
 ): void {
   const owner = { ...OWNER_COLLABORATOR, userId: options.ownerUserId ?? OWNER_USER_ID }
   const editor = options.editorUserId === undefined
@@ -177,6 +178,7 @@ function mockListWithOwnerLookup(
     : [{ ...OWNER_COLLABORATOR, role: 'editor' as const, userId: options.editorUserId }]
   const list = {
     ...MOCK_LIST,
+    visibility: options.visibility ?? MOCK_LIST.visibility,
     deletedAt: options.deleted ? new Date('2024-01-02') : null,
     listUsers: [owner, ...editor],
     listTags: [],
@@ -249,7 +251,10 @@ function mockOwnerLookup(ownerUserId: string = OWNER_USER_ID): void {
   } as never)
 }
 
-function mockHydratedReservation(reservation: Reservation): void {
+function mockHydratedReservation(
+  reservation: Reservation,
+  visibility: ListVisibility = MOCK_LIST.visibility,
+): void {
   vi.mocked(db.query.reservations.findFirst).mockResolvedValueOnce({
     ...reservation,
     listItem: {
@@ -266,6 +271,7 @@ function mockHydratedReservation(reservation: Reservation): void {
       },
       list: {
         ...MOCK_LIST,
+        visibility,
         listUsers: [{ ...OWNER_COLLABORATOR, user: { ...OWNER_USER, avatarImage: null } }],
       },
     },
@@ -782,6 +788,68 @@ describe('POST /v1/reservations', () => {
     })
   })
 
+  describe('on a private list', () => {
+    const ANONYMOUS_BODY = { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' }
+
+    it('returns 404 to a guest, the exact response of an unknown list item, and writes nothing', async () => {
+      mockListItemLookup()
+      mockListWithOwnerLookup({ visibility: ListVisibilities.PRIVATE })
+      const privateResponse = await postReservation(ANONYMOUS_BODY)
+
+      vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce(undefined)
+      const unknownResponse = await postReservation(ANONYMOUS_BODY)
+
+      expect(privateResponse.status).toBe(404)
+      expect(await privateResponse.json()).toEqual(await unknownResponse.json())
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+      expect(sendMail).not.toHaveBeenCalled()
+    })
+
+    it('returns 404 to a signed-in user who is not a member of the list', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuth()
+      mockListItemLookup()
+      mockListWithOwnerLookup({ visibility: ListVisibilities.PRIVATE })
+
+      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
+
+      expect(response.status).toBe(404)
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+    })
+
+    it('returns 201 to an editor reserving for themselves', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuth()
+      mockListItemLookup()
+      mockListWithOwnerLookup({ editorUserId: AUTH_USER.id, visibility: ListVisibilities.PRIVATE })
+      mockSelectForUpdateListItem()
+      mockFindExistingReservation(undefined)
+      mockUpsertReservation(SELF_RESERVATION)
+      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
+
+      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
+
+      expect(response.status).toBe(201)
+    })
+
+    it('returns 201 to the owner recording a reservation on behalf of someone', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuth()
+      mockListItemLookup()
+      mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id, visibility: ListVisibilities.PRIVATE })
+      mockSelectForUpdateListItem()
+      mockFindExistingReservation(undefined)
+      mockInsertNamedReservation(PROXY_RESERVATION)
+      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
+
+      const response = await postReservation({ ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' }, token)
+
+      reservationsCreateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(201)
+    })
+  })
+
   describe('validation', () => {
     it('returns 422 when quantityBooked exceeds quantityDesired', async () => {
       const token = await generateTestToken(AUTH_USER.id)
@@ -876,6 +944,16 @@ describe('GET /v1/reservations/:id', () => {
     expect(rawBody).not.toContain(ANONYMOUS_TOKEN_HASH)
     expect(rawBody).not.toContain('anonymousTokenHash')
     expect(rawBody).not.toContain('"token"')
+  })
+
+  it('returns 200 to the anonymous holder after the list went private', async () => {
+    mockHydratedReservation(ANONYMOUS_RESERVATION, ListVisibilities.PRIVATE)
+
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+
+    const body = reservationsGetResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.reservation.id).toBe(RESERVATION_ID)
   })
 
   it('returns 403 RESERVATION_TOKEN_INVALID on bearer mismatch', async () => {
