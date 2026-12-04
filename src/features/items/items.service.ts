@@ -1,27 +1,23 @@
 import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
-import type { PaginatedResponse, PaginationQueryParsed } from '@keimelion/sdk/schemas'
+import type { ItemsListQueryParsed, PaginatedResponse } from '@keimelion/sdk/schemas'
 import { serviceError } from '../../shared/utils/response.js'
-import {
-  countAllItems,
-  findAllItemsWithSources,
-  findItemByIdWithSources,
-} from '../../db/entities/items/items.repository.js'
+import { countCatalogItems, findCatalogItems, findItemByIdWithSources } from './items.repository.js'
 import { toItemWithSources } from '../../shared/types/item.js'
 import type { ItemWithSources } from '../../shared/types/item.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 
 export async function listItems(
-  pagination: PaginationQueryParsed,
+  query: ItemsListQueryParsed,
   locale: Locale,
 ): Promise<ServiceResult<PaginatedResponse<ItemWithSources>>> {
-  const [rows, total] = await Promise.all([findAllItemsWithSources(pagination), countAllItems()])
+  const [rows, total] = await Promise.all([findCatalogItems(query), countCatalogItems(query)])
 
   return {
     data: buildPaginatedResponse(
       rows.map((row) => toItemWithSources(row, locale)),
-      pagination,
+      query,
       total,
     ),
     httpStatus: HttpStatus.OK,

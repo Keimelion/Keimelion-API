@@ -323,6 +323,20 @@
       "when": 1796231057371,
       "tag": "0045_list-visibility-and-list-items-added-by",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796373584481,
+      "tag": "0046_unaccent-trigram-extensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796373590516,
+      "tag": "0047_items-search-indexes",
+      "breakpoints": true
     }
   ]
 }
