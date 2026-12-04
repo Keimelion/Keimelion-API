@@ -120,7 +120,6 @@ describe('GET /v1/public/lists/:slug', () => {
     const [listItem] = PUBLIC_LIST_ROW.listItems
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...PUBLIC_LIST_ROW,
-      visibility: 'private' as const,
       listItems: [{ ...listItem, addedByUserId: adder.id, addedByUser: adder }],
     } as never)
 
@@ -234,6 +233,17 @@ describe('GET /v1/public/lists/:slug', () => {
     const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
     expect(response.status).toBe(404)
+  })
+
+  it('returns 404 for a private list, the exact response of an unknown slug', async () => {
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({ ...PUBLIC_LIST_ROW, visibility: 'private' as const })
+    const privateResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
+    const unknownResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+    expect(privateResponse.status).toBe(404)
+    expect(await privateResponse.json()).toEqual(await unknownResponse.json())
   })
 
   it('returns 404 when the list exists but is soft-deleted (findFirst filtered)', async () => {

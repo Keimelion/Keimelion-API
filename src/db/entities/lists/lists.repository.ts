@@ -94,7 +94,7 @@ export type InsertList = Pick<
 export type UpdateListFields = Partial<
   Pick<
     typeof lists.$inferInsert,
-    'title' | 'description' | 'listStatus' | 'occasionTypeId' | 'eventDate'
+    'title' | 'description' | 'listStatus' | 'occasionTypeId' | 'eventDate' | 'visibility'
   >
 >
 

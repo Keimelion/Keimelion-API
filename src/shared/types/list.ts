@@ -4,7 +4,7 @@ import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schem
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
-import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles } from '@keimelion/sdk/enums'
+import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
@@ -46,6 +46,19 @@ export function findOwnerUser<TUser>(listUsers: readonly ListMembership<TUser | 
 
 export function isListOwner(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
+}
+
+export function isListMember(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
+  return listUsers.some((member) => member.userId === userId)
+}
+
+// A private list exists only for its members: anyone else gets the same 404 as an unknown list.
+export function isListVisibleTo(
+  list: Pick<List, 'visibility'> & { listUsers: readonly ListMembership<unknown>[] },
+  userId: string | null,
+): boolean {
+  if (list.visibility === ListVisibilities.PUBLIC) return true
+  return userId !== null && isListMember(list.listUsers, userId)
 }
 
 export function isListContributor(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
