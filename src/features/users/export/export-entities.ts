@@ -201,6 +201,8 @@ const profileEntityDescriptor: ExportEntityDescriptor = {
     'id',
     'email',
     'username',
+    'firstName',
+    'lastName',
     'authProvider',
     'role',
     'isCgvAccepted',

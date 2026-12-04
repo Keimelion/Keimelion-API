@@ -337,6 +337,13 @@
       "when": 1796373590516,
       "tag": "0047_items-search-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796375773603,
+      "tag": "0048_user-first-last-name",
+      "breakpoints": true
     }
   ]
 }

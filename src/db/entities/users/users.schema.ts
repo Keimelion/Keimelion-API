@@ -1,6 +1,7 @@
 import { boolean, char, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { AUTH_PROVIDER_VALUES, SupportedCurrencies, USER_ROLE_VALUES, USER_STATUS_VALUES } from '@keimelion/sdk/enums'
+import { MAX_FIRST_NAME_LENGTH, MAX_LAST_NAME_LENGTH } from '@keimelion/sdk/schemas'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { localeEnum } from '../../../shared/db/translations.js'
 import { currencies } from '../currencies/currencies.schema.js'
@@ -14,6 +15,8 @@ export const users = pgTable('users', {
   id: uuidPrimaryKey(),
   email: text('email').notNull().unique(),
   username: varchar('username', { length: 100 }).unique(),
+  firstName: varchar('first_name', { length: MAX_FIRST_NAME_LENGTH }),
+  lastName: varchar('last_name', { length: MAX_LAST_NAME_LENGTH }),
   passwordHash: text('password_hash'),
   authProvider: authProviderEnum('auth_provider').notNull(),
   role: userRoleEnum('role').notNull().default('user'),

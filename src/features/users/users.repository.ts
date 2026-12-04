@@ -30,6 +30,8 @@ type UpdateUserProfileFields = Partial<
   Pick<
     typeof users.$inferInsert,
     | 'username'
+    | 'firstName'
+    | 'lastName'
     | 'avatarImageId'
     | 'isMarketingOptedIn'
     | 'isGiftReservedEmailOptedIn'
