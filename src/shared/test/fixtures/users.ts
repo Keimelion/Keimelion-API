@@ -14,6 +14,8 @@ export const ADMIN_USER_FIXTURE: User = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'admin@example.com',
   username: 'adminuser',
+  firstName: null,
+  lastName: null,
   passwordHash: 'hashed',
   authProvider: 'email',
   role: 'admin',

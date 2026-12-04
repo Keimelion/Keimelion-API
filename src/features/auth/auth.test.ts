@@ -36,6 +36,8 @@ const VALID_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'user@example.com',
   username: 'testuser',
+  firstName: null,
+  lastName: null,
   passwordHash: '$2a$04$somevalidhashvalue.thatislong.enoughfortest',
   authProvider: 'email' as const,
   role: 'user' as const,

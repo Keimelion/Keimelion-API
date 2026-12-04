@@ -50,6 +50,8 @@ export async function anonymizeUser(tx: DbTransaction, userId: string, anonymize
     .set({
       email: anonymizedEmail,
       username: null,
+      firstName: null,
+      lastName: null,
       avatarImageId: null,
       passwordHash: null,
       ...CLEARED_EMAIL_VERIFY_TOKEN,

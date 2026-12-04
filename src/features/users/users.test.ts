@@ -11,6 +11,8 @@ import { itemContributions } from '../../db/entities/item-contributions/item-con
 import { reservationDigests } from '../../db/entities/reservation-digests/reservation-digests.schema.js'
 import type { SQL } from 'drizzle-orm'
 import {
+  MAX_FIRST_NAME_LENGTH,
+  MAX_LAST_NAME_LENGTH,
   messageResponseSchema,
   usersGetProfileResponseSchema,
   usersListReservationsResponseSchema,
@@ -21,6 +23,8 @@ const SAFE_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'user@example.com',
   username: 'testuser',
+  firstName: null,
+  lastName: null,
   passwordHash: 'hashed',
   authProvider: 'email' as const,
   role: 'user' as const,
@@ -520,6 +524,8 @@ describe('DELETE /v1/users/me', () => {
 
     expect(setArgs.email).toMatch(/^deleted_.*@deleted\.keimelion\.fr$/)
     expect(setArgs.username).toBeNull()
+    expect(setArgs.firstName).toBeNull()
+    expect(setArgs.lastName).toBeNull()
     expect(setArgs.avatarImageId).toBeNull()
     expect(setArgs.passwordHash).toBeNull()
     expect(setArgs.emailVerifyToken).toBeNull()
@@ -2576,5 +2582,141 @@ describe('email preferences and account locale (KEI-200)', () => {
     expect(rows).toEqual([
       { listId: DIGEST_ROW.listId, lastSentAt: DIGEST_ROW.lastSentAt, createdAt: DIGEST_ROW.createdAt },
     ])
+  })
+})
+
+describe('first name and last name (KEI-232)', () => {
+  const NAMED_USER = { ...SAFE_USER, firstName: 'Jane', lastName: 'Doe' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  function mockProfileUpdate(updatedUser: object): ReturnType<typeof vi.fn> {
+    const setMock = vi.fn().mockReturnValueOnce({
+      where: vi.fn().mockReturnValueOnce({
+        returning: vi.fn().mockResolvedValueOnce([updatedUser]),
+      }),
+    })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as never)
+    return setMock
+  }
+
+  async function patchProfile(body: Record<string, unknown>): Promise<Response> {
+    const token = await generateTestToken(SAFE_USER.id)
+    return apiRequest('/v1/users/me', { method: 'PATCH', token, body })
+  }
+
+  it('GET /v1/users/me returns null names by default', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await apiRequest('/v1/users/me', { token })
+
+    const body = usersGetProfileResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.user).toMatchObject({ firstName: null, lastName: null })
+  })
+
+  it('GET /v1/users/me returns the stored names', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
+
+    const response = await apiRequest('/v1/users/me', { token })
+
+    const body = usersGetProfileResponseSchema.parse(await response.json())
+    expect(body.user).toMatchObject({ firstName: 'Jane', lastName: 'Doe' })
+  })
+
+  it('PATCH trims and saves the names on their own, without NO_FIELDS_TO_UPDATE', async () => {
+    const setMock = mockProfileUpdate(NAMED_USER)
+
+    const response = await patchProfile({ firstName: '  Jane ', lastName: ' Doe  ' })
+
+    const body = usersUpdateProfileResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: 'Jane', lastName: 'Doe' })
+    expect(body.user).toMatchObject({ firstName: 'Jane', lastName: 'Doe' })
+  })
+
+  it('PATCH saves only the first name when the last name is omitted', async () => {
+    const setMock = mockProfileUpdate({ ...SAFE_USER, firstName: 'Jane' })
+
+    const response = await patchProfile({ firstName: 'Jane' })
+
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: 'Jane' })
+  })
+
+  it('PATCH clears a name sent as null or as a blank string', async () => {
+    const setMock = mockProfileUpdate(SAFE_USER)
+
+    const response = await patchProfile({ firstName: null, lastName: '   ' })
+
+    const body = usersUpdateProfileResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: null, lastName: null })
+    expect(body.user).toMatchObject({ firstName: null, lastName: null })
+  })
+
+  it('PATCH multipart clears a name sent as an empty field', async () => {
+    const setMock = mockProfileUpdate(SAFE_USER)
+    const token = await generateTestToken(SAFE_USER.id)
+
+    const response = await apiMultipartRequest('/v1/users/me', {
+      method: 'PATCH',
+      token,
+      fields: { firstName: '', lastName: 'Doe' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: null, lastName: 'Doe' })
+  })
+
+  it.each([
+    ['firstName', MAX_FIRST_NAME_LENGTH],
+    ['lastName', MAX_LAST_NAME_LENGTH],
+  ])('PATCH returns 422 on %s over its max length', async (field, maxLength) => {
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+
+    const response = await patchProfile({ [field]: 'a'.repeat(maxLength + 1) })
+
+    const body = await response.json() as { metadata: { issues: { path: string }[] } }
+    expect(response.status).toBe(422)
+    expect(body.metadata.issues[0]?.path).toBe(field)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
+
+  it('exports the names in the JSON profile', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
+
+    const response = await apiRequest('/v1/users/me/export?format=json', { token })
+
+    const body = await response.json() as { profile: { firstName: string | null; lastName: string | null } }
+    expect(body.profile).toMatchObject({ firstName: 'Jane', lastName: 'Doe' })
+  })
+
+  it('writes the names into profile.csv columns', async () => {
+    const { Stringifier } = await import('csv-stringify')
+    const descriptor = EXPORT_ENTITY_REGISTRY.find((entry) => entry.filename === 'profile.csv')
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
+
+    const rows = await (descriptor as { fetchRows: (userId: string) => Promise<object[]> }).fetchRows(SAFE_USER.id)
+    const columns = ['firstName', 'lastName']
+    const stringifier = new Stringifier({ header: true, columns })
+    const chunks: string[] = []
+    stringifier.on('data', (chunk: Buffer | string) => chunks.push(chunk.toString()))
+    rows.forEach((row) => stringifier.write(row))
+    stringifier.end()
+    await new Promise<void>((resolve) => stringifier.on('end', resolve))
+
+    expect(descriptor?.columns).toEqual(expect.arrayContaining(columns))
+    expect(chunks.join('')).toBe('firstName,lastName\nJane,Doe\n')
   })
 })

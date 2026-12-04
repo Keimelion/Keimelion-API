@@ -38,6 +38,8 @@ const AUTH_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'reserver@example.com',
   username: 'reserver',
+  firstName: null,
+  lastName: null,
   passwordHash: 'hashed',
   authProvider: 'email' as const,
   role: 'user' as const,

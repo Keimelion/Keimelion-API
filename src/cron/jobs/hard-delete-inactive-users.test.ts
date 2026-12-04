@@ -33,6 +33,8 @@ function makeUser(overrides: Partial<User> = {}): User {
     id: 'user-uuid-1',
     email: 'user@example.com',
     username: null,
+    firstName: null,
+    lastName: null,
     passwordHash: null,
     authProvider: 'email',
     role: 'user',

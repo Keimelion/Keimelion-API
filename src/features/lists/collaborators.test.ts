@@ -46,6 +46,8 @@ const OWNER_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'owner@example.com',
   username: 'owner' as string | null,
+  firstName: null,
+  lastName: null,
   passwordHash: 'hashed',
   authProvider: 'email' as const,
   role: 'user' as const,
