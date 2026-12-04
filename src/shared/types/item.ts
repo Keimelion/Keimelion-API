@@ -13,6 +13,7 @@ import type { Tag } from '../../db/entities/tags/tags.schema.js'
 import type { Locale } from '@keimelion/sdk/enums'
 import { toShopPublic } from './shop.js'
 import { resolveCategoryName, toCategoryPublic } from './category.js'
+import type { CategoryPublic } from './category.js'
 import { toTagPublic } from './tag.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
 import type { ItemDetailParsed, ItemSourceDetailParsed, ItemWithSourcesDetailParsed, ListItemDetailParsed } from '@keimelion/sdk/schemas'
@@ -105,17 +106,24 @@ export function toItemWithSources(item: ItemRowWithSources, locale: Locale): Ite
   return {
     ...toItemDetail(item),
     sources: item.sources.map((source) => toItemSourceDetail(source)),
-    categories: item.itemCategories.map((link) =>
-      toCategoryPublic({
-        id: link.category.id,
-        parentId: link.category.parentId,
-        slug: link.category.slug,
-        depth: link.category.depth,
-        name: resolveCategoryName(link.category.translations, locale),
-      }),
-    ),
+    categories: toItemCategoriesPublic(item.itemCategories, locale),
     tags: item.itemTags.map((link) => toTagPublic(link.tag)),
   }
+}
+
+export function toItemCategoriesPublic(
+  itemCategories: ItemCategoryWithCategoryRow[],
+  locale: Locale,
+): CategoryPublic[] {
+  return itemCategories.map((link) =>
+    toCategoryPublic({
+      id: link.category.id,
+      parentId: link.category.parentId,
+      slug: link.category.slug,
+      depth: link.category.depth,
+      name: resolveCategoryName(link.category.translations, locale),
+    }),
+  )
 }
 
 export function toListItemDetail(listItem: ListItem): ListItemDetail {

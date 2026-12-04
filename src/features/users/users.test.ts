@@ -1774,6 +1774,10 @@ const RESERVATION_LIST_ID = '00000000-0000-0000-0000-00000001a001'
 const RESERVATION_LIST_ITEM_ID = '00000000-0000-0000-0000-00000001b001'
 const RESERVATION_ID = '00000000-0000-0000-0000-00000001c001'
 
+const RESERVATION_ITEM_SOURCE_ID = '00000000-0000-0000-0000-00000001b300'
+const RESERVATION_CATEGORY_ID = '00000000-0000-0000-0000-00000001b400'
+const RESERVATION_OCCASION_TYPE_ID = '00000000-0000-0000-0000-00000001b500'
+
 const RESERVATION_PROFILE_ROW = {
   id: RESERVATION_ID,
   listItemId: RESERVATION_LIST_ITEM_ID,
@@ -1801,10 +1805,46 @@ const RESERVATION_PROFILE_ROW = {
       createdByUserId: null,
       createdAt: new Date('2024-04-01'),
       updatedAt: new Date('2024-04-01'),
+      sources: [
+        {
+          id: RESERVATION_ITEM_SOURCE_ID,
+          itemId: '00000000-0000-0000-0000-00000001b100',
+          shopId: null,
+          shop: null,
+          sourceUrl: 'https://shop.example/vase',
+          originalUrl: 'https://shop.example/vase',
+          affiliateUrl: null,
+          createdByUserId: null,
+          price: '39.90',
+          currency: 'EUR',
+          createdAt: new Date('2024-04-01'),
+          updatedAt: new Date('2024-04-01'),
+        },
+      ],
+      itemCategories: [
+        {
+          itemId: '00000000-0000-0000-0000-00000001b100',
+          categoryId: RESERVATION_CATEGORY_ID,
+          createdAt: new Date('2024-04-01'),
+          updatedAt: new Date('2024-04-01'),
+          category: {
+            id: RESERVATION_CATEGORY_ID,
+            parentId: null,
+            slug: 'home',
+            depth: 0,
+            createdAt: new Date('2024-01-01'),
+            updatedAt: new Date('2024-01-01'),
+            translations: [
+              { categoryId: RESERVATION_CATEGORY_ID, locale: 'en' as const, name: 'Home' },
+              { categoryId: RESERVATION_CATEGORY_ID, locale: 'fr' as const, name: 'Maison' },
+            ],
+          },
+        },
+      ],
     },
     list: {
       id: RESERVATION_LIST_ID,
-      occasionTypeId: null,
+      occasionTypeId: RESERVATION_OCCASION_TYPE_ID,
       eventDate: null,
       title: 'Birthday',
       slug: 'birthday',
@@ -1909,6 +1949,34 @@ describe('GET /v1/users/me/reservations', () => {
     expect(body.items[0]?.list.slug).toBe('birthday')
     expect(body.items[0]?.list.title).toBe('Birthday')
     expect(body.items[0]?.list.ownerDisplayName).toBe('owner-user')
+  })
+
+  it('returns the shop sources, the categories in the request locale and the list occasion', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.reservations.findMany).mockResolvedValueOnce([RESERVATION_PROFILE_ROW] as never)
+    mockMyReservationsCountChain(1)
+
+    const response = await apiRequest('/v1/users/me/reservations', {
+      token,
+      headers: { 'Accept-Language': 'fr' },
+    })
+
+    const body = usersListReservationsResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items[0]?.listItem.sources).toEqual([
+      expect.objectContaining({
+        id: RESERVATION_ITEM_SOURCE_ID,
+        sourceUrl: 'https://shop.example/vase',
+        price: '39.90',
+        currency: 'EUR',
+        shop: null,
+      }),
+    ])
+    expect(body.items[0]?.listItem.categories).toEqual([
+      expect.objectContaining({ id: RESERVATION_CATEGORY_ID, slug: 'home', name: 'Maison' }),
+    ])
+    expect(body.items[0]?.list.occasionTypeId).toBe(RESERVATION_OCCASION_TYPE_ID)
   })
 
   it('returns the list item customName as the reservation listItem name when set', async () => {
