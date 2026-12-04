@@ -6,6 +6,7 @@ import {
   slugCheck,
   slugVarchar,
 } from '../../../shared/db/checks.js'
+import { unaccentTrigramIndex } from '../../../shared/db/unaccent.js'
 import { users } from '../users/users.schema.js'
 
 export const MAX_TAG_NAME_LENGTH = 50
@@ -24,6 +25,7 @@ export const tags = pgTable(
   },
   (table) => [
     index('tags_created_by_user_id_idx').on(table.createdByUserId),
+    unaccentTrigramIndex('tags_name_trgm_idx', table.name),
     nonEmptyCheck(table.name),
     slugCheck(table.slug),
   ],

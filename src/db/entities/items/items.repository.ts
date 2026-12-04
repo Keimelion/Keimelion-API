@@ -1,10 +1,8 @@
 import type { DbTransaction } from '../../client.js'
-import { count, desc, eq, sql } from 'drizzle-orm'
+import { count, eq, sql } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { items } from './items.schema.js'
 import { listItems } from '../list-items/list-items.schema.js'
-import { getOffset } from '../../../shared/utils/pagination.js'
-import type { PaginationQueryParsed } from '@keimelion/sdk/schemas'
 import type { Item } from './items.schema.js'
 import type { ItemRowWithImage, ItemRowWithSources } from '../../../shared/types/item.js'
 
@@ -101,20 +99,5 @@ export async function countListItemsReferencing(itemId: string, tx?: DbTransacti
     .select({ total: count() })
     .from(listItems)
     .where(eq(listItems.itemId, itemId))
-  return row?.total ?? 0
-}
-
-export function findAllItemsWithSources(pagination: PaginationQueryParsed): Promise<ItemRowWithSources[]> {
-  const offset = getOffset(pagination)
-  return db.query.items.findMany({
-    orderBy: [desc(items.createdAt)],
-    limit: pagination.limit,
-    offset,
-    with: ITEM_WITH_SOURCES_WITH,
-  })
-}
-
-export async function countAllItems(): Promise<number> {
-  const [row] = await db.select({ total: count() }).from(items)
   return row?.total ?? 0
 }

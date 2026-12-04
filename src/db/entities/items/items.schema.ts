@@ -4,6 +4,7 @@ import { isNotNull, sql } from 'drizzle-orm'
 import { GTIN_LENGTH } from '@keimelion/sdk/schemas'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { nonEmptyCheck, nonEmptyVarchar } from '../../../shared/db/checks.js'
+import { unaccentTrigramIndex } from '../../../shared/db/unaccent.js'
 import { users } from '../users/users.schema.js'
 import { images } from '../images/images.schema.js'
 
@@ -24,6 +25,8 @@ export const items = pgTable(
     nonEmptyCheck(table.name),
     check('gtin_digits_check', sql`${table.gtin} ~ ${sql.raw(`'^[0-9]{${String(GTIN_LENGTH)}}$'`)}`),
     uniqueIndex(ITEMS_GTIN_UNIQUE_INDEX).on(table.gtin).where(isNotNull(table.gtin)),
+    unaccentTrigramIndex('items_name_trgm_idx', table.name),
+    unaccentTrigramIndex('items_description_trgm_idx', table.description),
   ],
 )
 

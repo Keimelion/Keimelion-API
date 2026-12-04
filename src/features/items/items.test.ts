@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mapColumnsInSQLToAlias } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken } from '../../shared/test/auth.js'
 import {
+  MAX_ITEM_SEARCH_QUERY_LENGTH,
   itemsGetResponseSchema,
   itemsListResponseSchema,
 } from '@keimelion/sdk/schemas'
@@ -75,11 +79,10 @@ function itemWith(sources: SourceRow[]): typeof ITEM_ROW & {
   return { ...ITEM_ROW, sources, itemCategories: [], itemTags: [] }
 }
 
-function mockCountAllChain(total: number): void {
-  const chain = {
-    from: vi.fn().mockResolvedValueOnce([{ total }]),
-  }
-  vi.mocked(db.select).mockReturnValueOnce(chain as never)
+function mockCountChain(total: number): ReturnType<typeof vi.fn> {
+  const where = vi.fn().mockResolvedValueOnce([{ total }])
+  vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn(() => ({ where })) } as never)
+  return where
 }
 
 describe('GET /v1/items', () => {
@@ -92,7 +95,7 @@ describe('GET /v1/items', () => {
       itemWith([SOURCE_ROW]),
       { ...OTHER_ITEM_ROW, sources: [], itemCategories: [], itemTags: [] },
     ] as never)
-    mockCountAllChain(2)
+    mockCountChain(2)
 
     const response = await apiRequest('/v1/items')
 
@@ -113,7 +116,7 @@ describe('GET /v1/items', () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
       itemWith([SOURCE_WITH_SHOP_ROW]),
     ] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
 
@@ -128,7 +131,7 @@ describe('GET /v1/items', () => {
 
   it('returns shop=null when the source has no shopId', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([SOURCE_ROW])] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
 
@@ -142,7 +145,7 @@ describe('GET /v1/items', () => {
 
   it('issues a single query for items with embedded sources+shop (no batch reloads)', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([SOURCE_WITH_SHOP_ROW])] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     await apiRequest('/v1/items')
 
@@ -153,7 +156,7 @@ describe('GET /v1/items', () => {
 
   it('honours pagination query params', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items?page=2&limit=5')
 
@@ -165,10 +168,189 @@ describe('GET /v1/items', () => {
 
   it('does not require authentication', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
     expect(response.status).toBe(200)
+  })
+})
+
+describe('GET /v1/items search and category filters', () => {
+  const CATEGORY_ID = 'abcdef12-3456-4789-8abc-def123456789'
+  const dialect = new PgDialect()
+  const ITEMS_QUERY_ALIAS = 'items'
+
+  interface ValidationErrorBody {
+    code: string
+    metadata: { issues: { path: string; message: string }[] }
+  }
+
+  function findManyWhere(): SQL | undefined {
+    return vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]?.where as SQL | undefined
+  }
+
+  function renderFindManyWhere(): { sql: string; params: unknown[] } {
+    const where = findManyWhere()
+    if (!where) throw new Error('GET /v1/items queried the items without a filter')
+    return dialect.sqlToQuery(mapColumnsInSQLToAlias(where, ITEMS_QUERY_ALIAS))
+  }
+
+  function renderCountWhere(countWhere: ReturnType<typeof vi.fn>): { sql: string; params: unknown[] } {
+    return dialect.sqlToQuery(countWhere.mock.calls[0]?.[0] as SQL)
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('matches the query against item name, description, tag names and shop names, accent-insensitive', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest('/v1/items?query=%20%C3%89couteurs%20')
+
+    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    itemsListResponseSchema.parse(body)
+    expect(response.status).toBe(200)
+    expect(body.items).toHaveLength(1)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toContain('immutable_unaccent("items"."name") ilike immutable_unaccent($1)')
+    expect(sql).toContain('immutable_unaccent("items"."description") ilike')
+    expect(sql).toContain('immutable_unaccent("tags"."name") ilike')
+    expect(sql).toContain('immutable_unaccent("shops"."name") ilike')
+    expect(params).toEqual(Array<string>(4).fill('%Écouteurs%'))
+    expect(renderCountWhere(countWhere)).toMatchObject({ sql, params })
+  })
+
+  it('reports the filtered total and paginates the filtered items', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(3)
+
+    const response = await apiRequest('/v1/items?query=headphones&page=2&limit=1')
+
+    const body = await response.json() as {
+      pagination: { page: number; limit: number; total: number; totalPages: number }
+    }
+    expect(response.status).toBe(200)
+    expect(body.pagination).toEqual({ page: 2, limit: 1, total: 3, totalPages: 3 })
+    expect(vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]).toMatchObject({ limit: 1, offset: 1 })
+    expect(renderCountWhere(countWhere).params).toContain('%headphones%')
+  })
+
+  it('escapes LIKE wildcards typed in the query', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?query=100%25_off')
+
+    expect(response.status).toBe(200)
+    expect(renderFindManyWhere().params[0]).toBe('%100\\%\\_off%')
+  })
+
+  it.each([
+    ['an empty query', '?query='],
+    ['a whitespace-only query', '?query=%20%20%20'],
+    ['no filter', ''],
+  ])('does not filter the catalog on %s', async (_label, search) => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest(`/v1/items${search}`)
+
+    expect(response.status).toBe(200)
+    expect(findManyWhere()).toBeUndefined()
+    expect(countWhere).toHaveBeenCalledWith(undefined)
+  })
+
+  it('filters by a category id, lowercased, and its descendants', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest(`/v1/items?category=${CATEGORY_ID.toUpperCase()}`)
+
+    expect(response.status).toBe(200)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toContain('with recursive "category_tree"')
+    expect(sql).toContain('"categories"."id"::text = $1 or "categories"."slug" = $2')
+    expect(sql).toContain('inner join "category_tree" on "child_categories"."parent_id" = "category_tree".id')
+    expect(params).toEqual([CATEGORY_ID, CATEGORY_ID])
+    expect(renderCountWhere(countWhere)).toMatchObject({ sql, params })
+  })
+
+  it('filters by a category slug', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    mockCountChain(1)
+
+    const response = await apiRequest('/v1/items?category=audio')
+
+    expect(response.status).toBe(200)
+    expect(renderFindManyWhere().params).toEqual(['audio', 'audio'])
+  })
+
+  it('combines the query and the category filters with AND', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    mockCountChain(1)
+
+    const response = await apiRequest('/v1/items?query=headphones&category=audio')
+
+    expect(response.status).toBe(200)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toMatch(
+      /^\("items"\."id" in \(.+ilike.+\) and "items"\."id" in \(select "item_id" from "item_categories" where "item_categories"\."category_id" in \(\s+with recursive/s,
+    )
+    expect(params).toEqual([...Array<string>(4).fill('%headphones%'), 'audio', 'audio'])
+  })
+
+  it('returns an empty page, not an error, for an unknown category', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?category=does-not-exist')
+
+    const body = await response.json() as { items: unknown[]; pagination: { total: number; totalPages: number } }
+    itemsListResponseSchema.parse(body)
+    expect(response.status).toBe(200)
+    expect(body.items).toEqual([])
+    expect(body.pagination).toMatchObject({ total: 0, totalPages: 0 })
+  })
+
+  it.each([
+    ['not an id nor a slug', 'Not%20a%20slug!'],
+    ['empty', ''],
+    ['a single character', 'a'],
+  ])('returns 422 when the category is %s', async (_label, category) => {
+    const response = await apiRequest(`/v1/items?category=${category}`)
+
+    const body = await response.json() as ValidationErrorBody
+    expect(response.status).toBe(422)
+    expect(body.code).toBe('UNPROCESSABLE_ENTITY')
+    expect(body.metadata.issues).toEqual([
+      { path: 'category', message: 'category must be a category id or a category slug', code: 'invalid_union' },
+    ])
+    expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
+  })
+
+  it('returns 422 when the query exceeds the maximum length', async () => {
+    const query = 'a'.repeat(MAX_ITEM_SEARCH_QUERY_LENGTH + 1)
+
+    const response = await apiRequest(`/v1/items?query=${query}`)
+
+    const body = await response.json() as ValidationErrorBody
+    expect(response.status).toBe(422)
+    expect(body.metadata.issues[0]).toMatchObject({
+      path: 'query',
+      message: `query must contain at most ${String(MAX_ITEM_SEARCH_QUERY_LENGTH)} characters`,
+    })
+    expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when the catalog query fails', async () => {
+    vi.mocked(db.query.items.findMany).mockRejectedValueOnce(new Error('connection lost'))
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?query=headphones')
+
+    expect(response.status).toBe(500)
   })
 })
 
@@ -362,7 +544,7 @@ describe('items mapper hydrates tags', () => {
         ],
       },
     ] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
 
@@ -371,5 +553,3 @@ describe('items mapper hydrates tags', () => {
     expect(body.items[0]?.tags[0]?.slug).toBe('reading')
   })
 })
-
-
