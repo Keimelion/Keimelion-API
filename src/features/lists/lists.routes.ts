@@ -15,6 +15,11 @@ import { mountLeaveList } from './endpoints/collaborators/leave-list.js'
 import { mountRemoveCollaborator } from './endpoints/collaborators/remove-collaborator.js'
 import { mountAcceptInvite } from './endpoints/collaborators/accept-invite.js'
 import { mountDeclineInvite } from './endpoints/collaborators/decline-invite.js'
+import { mountResendInvite } from './endpoints/collaborators/resend-invite.js'
+import { mountPreviewInvite } from './endpoints/collaborators/preview-invite.js'
+import { mountListMyInvites } from './endpoints/collaborators/list-my-invites.js'
+import { mountAcceptInviteById } from './endpoints/collaborators/accept-invite-by-id.js'
+import { mountDeclineInviteById } from './endpoints/collaborators/decline-invite-by-id.js'
 
 export const listsRouter = createFeatureRouter()
 
@@ -30,6 +35,7 @@ mountGetListItems(listsRouter)
 mountReorderListItems(listsRouter)
 mountCreateInvite(listsRouter)
 mountRevokeInvite(listsRouter)
+mountResendInvite(listsRouter)
 mountLeaveList(listsRouter)
 mountRemoveCollaborator(listsRouter)
 
@@ -37,3 +43,7 @@ export const collaboratorsRouter = createFeatureRouter()
 
 mountAcceptInvite(collaboratorsRouter)
 mountDeclineInvite(collaboratorsRouter)
+mountPreviewInvite(collaboratorsRouter)
+mountListMyInvites(collaboratorsRouter)
+mountAcceptInviteById(collaboratorsRouter)
+mountDeclineInviteById(collaboratorsRouter)

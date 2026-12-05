@@ -14,6 +14,10 @@ export const listInviteParamSchema = z.object({
   inviteId: z.guid(),
 })
 
+export const inviteIdParamSchema = z.object({
+  inviteId: z.guid(),
+})
+
 export const listCollaboratorParamSchema = z.object({
   id: z.guid(),
   userId: z.guid(),
