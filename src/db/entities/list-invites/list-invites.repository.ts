@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, lte, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, isNull, lte, type SQL } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { InviteStatuses } from '@keimelion/sdk/enums'
@@ -6,10 +6,17 @@ import type { InviteStatus } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed } from '@keimelion/sdk/schemas'
 import { listInvites } from './list-invites.schema.js'
 import type { ListInvite } from './list-invites.schema.js'
+import { lists } from '../lists/lists.schema.js'
 import type { List } from '../lists/lists.schema.js'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
+import type { ReceivedInviteRow } from '../../../shared/types/collaborator.js'
 
 type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+const RECEIVED_INVITE_RELATIONS = {
+  list: true,
+  invitedByUser: { with: { avatarImage: true } },
+} as const
 
 export interface ListInviteWithRelationsRow extends ListInvite {
   list: List
@@ -21,6 +28,43 @@ export function findInviteByTokenHash(tokenHash: string): Promise<ListInvite | u
   return db.query.listInvites.findFirst({
     where: eq(listInvites.inviteToken, tokenHash),
   })
+}
+
+export function findInviteById(inviteId: string): Promise<ListInvite | undefined> {
+  return db.query.listInvites.findFirst({ where: eq(listInvites.id, inviteId) })
+}
+
+export function findInviteByTokenHashWithListAndInviter(
+  tokenHash: string,
+): Promise<ReceivedInviteRow | undefined> {
+  return db.query.listInvites.findFirst({
+    where: eq(listInvites.inviteToken, tokenHash),
+    with: RECEIVED_INVITE_RELATIONS,
+  })
+}
+
+// invitedEmail is stored lowercased (create request schema): the caller passes a lowercased email
+// and the plain equality keeps idx_list_invites_invited_email usable.
+export function findActivePendingInvitesForEmail(
+  invitedEmail: string,
+  pagination: PaginationQueryParsed,
+  now: Date,
+): Promise<ReceivedInviteRow[]> {
+  return db.query.listInvites.findMany({
+    where: buildActivePendingForEmailWhere(invitedEmail, now),
+    orderBy: [desc(listInvites.createdAt), desc(listInvites.id)],
+    limit: pagination.limit,
+    offset: getOffset(pagination),
+    with: RECEIVED_INVITE_RELATIONS,
+  })
+}
+
+export async function countActivePendingInvitesForEmail(invitedEmail: string, now: Date): Promise<number> {
+  const [row] = await db
+    .select({ count: count() })
+    .from(listInvites)
+    .where(buildActivePendingForEmailWhere(invitedEmail, now))
+  return row?.count ?? 0
 }
 
 export function findActivePendingInvitesForLists(
@@ -69,6 +113,35 @@ export function findInviteByIdForList(
   return db.query.listInvites.findFirst({
     where: and(eq(listInvites.id, inviteId), eq(listInvites.listId, listId)),
   })
+}
+
+interface InviteTokenRotation {
+  inviteTokenHash: string
+  inviteTokenExpiresAt: Date
+}
+
+// Atomic resend: the WHERE narrows to "still pending, unexpired at `now` and last sent (updatedAt)
+// before `lastSentBefore`", so a concurrent resend, accept, decline or revoke returns undefined.
+export async function rotatePendingInviteToken(
+  inviteId: string,
+  listId: string,
+  rotation: InviteTokenRotation,
+  window: { now: Date; lastSentBefore: Date },
+): Promise<ListInvite | undefined> {
+  const [row] = await db
+    .update(listInvites)
+    .set({ inviteToken: rotation.inviteTokenHash, inviteTokenExpiresAt: rotation.inviteTokenExpiresAt })
+    .where(
+      and(
+        eq(listInvites.id, inviteId),
+        eq(listInvites.listId, listId),
+        eq(listInvites.inviteStatus, InviteStatuses.PENDING),
+        gt(listInvites.inviteTokenExpiresAt, window.now),
+        lte(listInvites.updatedAt, window.lastSentBefore),
+      ),
+    )
+    .returning()
+  return row
 }
 
 type PendingInviteTransition = Partial<
@@ -187,6 +260,15 @@ export async function deleteAcceptedListInvitesForUser(
         eq(listInvites.inviteStatus, InviteStatuses.ACCEPTED),
       ),
     )
+}
+
+function buildActivePendingForEmailWhere(invitedEmail: string, now: Date): SQL | undefined {
+  return and(
+    eq(listInvites.invitedEmail, invitedEmail),
+    eq(listInvites.inviteStatus, InviteStatuses.PENDING),
+    gt(listInvites.inviteTokenExpiresAt, now),
+    inArray(listInvites.listId, db.select({ id: lists.id }).from(lists).where(isNull(lists.deletedAt))),
+  )
 }
 
 function buildInviteWhere(filters: ListInviteFilters): SQL | undefined {
