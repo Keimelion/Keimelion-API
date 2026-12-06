@@ -95,3 +95,23 @@ function accessibleListsWhere(userId: string): SQL | undefined {
     )
   return and(isNull(lists.deletedAt), inArray(lists.id, accessibleListIds))
 }
+
+export type DuplicableListItem = Pick<
+  typeof listItems.$inferSelect,
+  'itemId' | 'quantityDesired' | 'creatorNote' | 'customName' | 'customUrl'
+>
+
+export type InsertListItem = typeof listItems.$inferInsert
+
+export function findListItemsToDuplicate(listId: string): Promise<DuplicableListItem[]> {
+  return db.query.listItems.findMany({
+    where: eq(listItems.listId, listId),
+    orderBy: LIST_ITEMS_DISPLAY_ORDER,
+    columns: { itemId: true, quantityDesired: true, creatorNote: true, customName: true, customUrl: true },
+  })
+}
+
+export async function insertListItems(rows: InsertListItem[], tx: DbTransaction): Promise<void> {
+  if (rows.length === 0) return
+  await tx.insert(listItems).values(rows)
+}

@@ -1,4 +1,5 @@
 import { db } from '../../db/client.js'
+import type { DbTransaction } from '../../db/client.js'
 import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
 import { ErrorCode, HttpStatus, ListStatuses, ListUserRoles } from '@keimelion/sdk/enums'
 import type {
@@ -38,19 +39,20 @@ export async function createUserList(
   user: User,
   input: ListsCreateRequestParsed,
 ): Promise<ServiceResult<{ list: ListDetail }>> {
-  let tagSlugs: string[] | null = null
-  if (input.tags !== undefined) {
-    tagSlugs = normalizeTagSlugs(input.tags)
-    if (tagSlugs === null) return serviceError(ErrorCode.TAG_INVALID_NAME)
-  }
+  const tagSlugs = input.tags === undefined ? [] : normalizeTagSlugs(input.tags)
+  if (tagSlugs === null) return serviceError(ErrorCode.TAG_INVALID_NAME)
 
-  const outcome = await insertListWithSlugRetry(user, input, tagSlugs)
+  const fillTags: FillNewList | null =
+    tagSlugs.length > 0
+      ? async (listId, tx) => {
+          const tagIds = await upsertTagsBySlugs(tagSlugs, user.id, tx)
+          await replaceListTags(listId, tagIds, tx)
+        }
+      : null
+  const outcome = await insertOwnedList(user, buildCreateFields(input), fillTags)
   if ('errorCode' in outcome) return serviceError(outcome.errorCode)
 
-  const sourceRow =
-    tagSlugs !== null && tagSlugs.length > 0
-      ? (await findListWithOwner(outcome.row.id)) ?? outcome.row
-      : outcome.row
+  const sourceRow = tagSlugs.length > 0 ? (await findListWithOwner(outcome.row.id)) ?? outcome.row : outcome.row
   return {
     data: { list: toListDetail(sourceRow, await buildCollaboratorsForList(sourceRow)) },
     httpStatus: HttpStatus.CREATED,
@@ -151,14 +153,24 @@ export async function deleteUserList(id: string): Promise<ServiceResult<null>> {
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
 }
 
-async function insertListWithSlugRetry(
+export interface NewListFields {
+  title: string
+  description: string | null
+  occasionTypeId: string | null
+  eventDate: string | null
+}
+
+export type FillNewList = (listId: string, tx: DbTransaction) => Promise<void>
+
+// Inserts a list owned by the user, retrying on a slug collision; fillList runs in the same transaction.
+export async function insertOwnedList(
   user: User,
-  input: ListsCreateRequestParsed,
-  tagSlugs: string[] | null,
+  fields: NewListFields,
+  fillList: FillNewList | null,
 ): Promise<{ row: ListRowWithOwner } | { errorCode: ErrorCode }> {
   for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt += 1) {
-    const slug = buildSlugFromTitle(input.title)
-    const outcome = await tryInsertList(user, input, slug, tagSlugs)
+    const slug = buildSlugFromTitle(fields.title)
+    const outcome = await tryInsertList(user, { ...fields, slug, listStatus: ListStatuses.ACTIVE }, fillList)
     if ('row' in outcome) return outcome
     if (outcome.retriable) continue
     return { errorCode: outcome.errorCode }
@@ -173,20 +185,16 @@ interface InsertAttemptFailure {
 
 async function tryInsertList(
   user: User,
-  input: ListsCreateRequestParsed,
-  slug: string,
-  tagSlugs: string[] | null,
+  payload: InsertList,
+  fillList: FillNewList | null,
 ): Promise<{ row: ListRowWithOwner } | InsertAttemptFailure> {
   try {
     const created = await db.transaction(async (tx) => {
-      const inserted = await insertList(buildCreatePayload(input, slug), tx)
+      const inserted = await insertList(payload, tx)
       if (!inserted) throw new Error('List insert returned no row')
       const ownerMembership = await insertListUser(inserted.id, user.id, ListUserRoles.OWNER, tx)
       if (!ownerMembership) throw new Error('Owner list_users insert returned no row')
-      if (tagSlugs !== null && tagSlugs.length > 0) {
-        const tagIds = await upsertTagsBySlugs(tagSlugs, user.id, tx)
-        await replaceListTags(inserted.id, tagIds, tx)
-      }
+      if (fillList !== null) await fillList(inserted.id, tx)
       return { list: inserted, ownerMembership }
     })
     const owner = (await findUserByIdWithAvatar(user.id)) ?? null
@@ -204,14 +212,11 @@ async function tryInsertList(
   }
 }
 
-function buildCreatePayload(input: ListsCreateRequestParsed, slug: string): InsertList {
+function buildCreateFields(input: ListsCreateRequestParsed): NewListFields {
   return {
     title: input.title,
-    slug,
     description: input.description ?? null,
     occasionTypeId: input.occasionTypeId ?? null,
     eventDate: input.eventDate ?? null,
-    listStatus: ListStatuses.ACTIVE,
   }
 }
-
