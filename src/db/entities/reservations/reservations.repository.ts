@@ -1,13 +1,11 @@
 import type { DbTransaction } from '../../client.js'
-import { and, count, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, count, eq, exists, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import type { AnyColumn, SQL } from 'drizzle-orm'
 import type { RESERVATION_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { defineEntity } from '../../../shared/db/entity-descriptor.js'
-import { getOffset } from '../../../shared/utils/pagination.js'
 import { toUtcIsoDate } from '../../../shared/utils/time.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
-import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { listItems } from '../list-items/list-items.schema.js'
 import { listUsers } from '../list-users/list-users.schema.js'
 import { lists } from '../lists/lists.schema.js'
@@ -130,33 +128,12 @@ export function findReservationsByUserId(userId: string, tx: DbOrTx = db): Promi
   return tx.query.reservations.findMany({ where: eq(reservations.userId, userId) })
 }
 
-export function findReservationsForUser(
-  userId: string,
-  pagination: PaginationQueryParsed,
-  sort: SortInput<UserReservationsSortField> | undefined,
-): Promise<Reservation[]> {
-  const offset = getOffset(pagination)
-  return db.query.reservations.findMany({
-    where: eq(reservations.userId, userId),
-    orderBy: userReservationsEntity.buildOrderBy(sort),
-    limit: pagination.limit,
-    offset,
-  })
-}
-
 export async function countReservationsForUser(userId: string): Promise<number> {
   const [row] = await db
     .select({ count: count() })
     .from(reservations)
     .where(eq(reservations.userId, userId))
   return row?.count ?? 0
-}
-
-export function findReservationsByListItemId(listItemId: string): Promise<Reservation[]> {
-  return db.query.reservations.findMany({
-    where: eq(reservations.listItemId, listItemId),
-    orderBy: desc(reservations.createdAt),
-  })
 }
 
 export async function deleteReservation(id: string, tx?: DbOrTx): Promise<Reservation | undefined> {

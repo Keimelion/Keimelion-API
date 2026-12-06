@@ -21,13 +21,6 @@ export const adminReservationsEntity = defineEntity({
 
 export type AdminReservationsSortField = keyof typeof adminReservationsEntity.sortable
 
-export interface AdminReservationsFilters {
-  userId?: string | undefined
-  listItemId?: string | undefined
-  listId?: string | undefined
-  itemId?: string | undefined
-}
-
 export interface AdminReservationsScopedFilters {
   userId?: string | undefined
   listItemId?: string | undefined

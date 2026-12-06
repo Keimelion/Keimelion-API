@@ -40,10 +40,6 @@ export function findUserByIdWithAvatar(id: string): Promise<UserRowWithAvatar | 
   })
 }
 
-export function findUserByUsername(username: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.username, username) })
-}
-
 export async function anonymizeUser(tx: DbTransaction, userId: string, anonymizedEmail: string): Promise<User | undefined> {
   const [user] = await tx
     .update(users)

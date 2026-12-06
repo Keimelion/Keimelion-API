@@ -8,12 +8,6 @@ export const IMAGE_VARIANT_WIDTHS = {
   lg: 1600,
 } as const
 
-export type ImageVariant = keyof typeof IMAGE_VARIANT_WIDTHS
-
-export type ImageUrls = ImageUrlsParsed
-
-export type ImageDetail = ImageDetailParsed
-
 export function buildImageUrls(fileKey: string): ImageUrlsParsed {
   const base = env.UPLOADS_PUBLIC_BASE_URL.replace(/\/+$/, '')
   return {
