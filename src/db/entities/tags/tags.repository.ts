@@ -23,10 +23,6 @@ export async function findTagsBySlugs(slugs: string[], client: DbClient = db): P
   return client.query.tags.findMany({ where: inArray(tags.slug, slugs) })
 }
 
-export async function findTagsByCreator(userId: string): Promise<Tag[]> {
-  return db.query.tags.findMany({ where: eq(tags.createdByUserId, userId) })
-}
-
 export async function insertTag(
   fields: TagWriteFields,
   client: DbClient = db,

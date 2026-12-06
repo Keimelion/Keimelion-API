@@ -23,4 +23,3 @@ export const listCollaboratorParamSchema = z.object({
   userId: z.guid(),
 })
 
-export type UuidParam = z.infer<typeof uuidParamSchema>
