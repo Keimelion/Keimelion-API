@@ -31,13 +31,17 @@ export function createAmazonUrlStrategy(config: AmazonStrategyConfig): ShopUrlSt
 
 export const amazonUrlStrategy = createAmazonUrlStrategy({ associateTag: env.AMAZON_ASSOCIATE_TAG })
 
+export function extractAsin(url: URL): string | null {
+  return ASIN_PATH_REGEX.exec(url.pathname)?.[1]?.toUpperCase() ?? null
+}
+
 // Product pages collapse to /dp/<ASIN> so every variant of the same link shares one URL; other pages
 // keep their path and only lose tracking and third-party affiliate parameters.
 function normalizeAmazonUrl(url: URL): URL {
-  const asin = ASIN_PATH_REGEX.exec(url.pathname)?.[1]
-  if (asin === undefined) return removeTrackingAndAffiliateParams(url)
+  const asin = extractAsin(url)
+  if (asin === null) return removeTrackingAndAffiliateParams(url)
 
-  return new URL(`https://${canonicalizeHost(url.hostname)}/dp/${asin.toUpperCase()}`)
+  return new URL(`https://${canonicalizeHost(url.hostname)}/dp/${asin}`)
 }
 
 // Storefront variants collapse to www.<storefront>; any other subdomain is kept as is.

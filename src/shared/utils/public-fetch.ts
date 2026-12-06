@@ -2,6 +2,7 @@ import { lookup } from 'node:dns'
 import type { LookupAddress, LookupOptions } from 'node:dns'
 import { BlockList, isIP } from 'node:net'
 import { Agent, fetch } from 'undici'
+import type { Response } from 'undici'
 import { logger } from './logger.js'
 
 export const BLOCKED_ADDRESS_ERROR = 'public_fetch_blocked_address'
@@ -11,6 +12,11 @@ export interface PublicResource {
   contentType: string | null
   url: URL
   isTruncated: boolean
+}
+
+export interface PublicFetchOptions {
+  signal?: AbortSignal
+  headers?: Readonly<Record<string, string>>
 }
 
 type LookupCallback = (
@@ -69,18 +75,42 @@ const blockedAddresses = buildBlockList(BLOCKED_RANGES)
 const publicOnlyAgent = new Agent({ connect: { lookup: lookupPublicAddresses } })
 
 // Fetches an https resource from the public internet: every hop of a redirect chain is re-validated,
-// non-public addresses are refused at connect time, the whole exchange is bounded by signal (by default
-// DEFAULT_FETCH_TIMEOUT_MS; pass one signal to several calls to share a single deadline) and the body is
-// cut at maxBytes. Any failure yields null: callers treat the resource as unavailable.
+// non-public addresses are refused at connect time, the whole exchange is bounded by options.signal (by
+// default DEFAULT_FETCH_TIMEOUT_MS; pass one signal to several calls to share a single deadline) and the
+// body is cut at maxBytes. options.headers are added to (or override) the default User-Agent. Any failure
+// yields null: callers treat the resource as unavailable.
 export async function fetchPublicResource(
   url: URL,
   maxBytes: number,
-  signal: AbortSignal = AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS),
+  options: PublicFetchOptions = {},
 ): Promise<PublicResource | null> {
   try {
-    return await fetchFollowingRedirects(url, { maxBytes, signal }, MAX_REDIRECTS)
+    return await fetchFollowingRedirects(
+      url,
+      { maxBytes, ...toRequestInit(options) },
+      MAX_REDIRECTS,
+    )
   } catch (error: unknown) {
     logger.warn({ err: error, host: url.hostname }, 'Public resource fetch failed')
+    return null
+  }
+}
+
+// Requests url with the same guards as fetchPublicResource but never follows nor reads the answer: returns
+// the redirect target (whatever its scheme, it is not requested), or null when the answer is not a redirect.
+export async function fetchRedirectLocation(
+  url: URL,
+  options: PublicFetchOptions = {},
+): Promise<URL | null> {
+  try {
+    if (!isFetchableUrl(url)) return null
+    const response = await requestPublicUrl(url, toRequestInit(options))
+    await response.body?.cancel()
+    const location = response.headers.get('location')
+    if (!REDIRECT_STATUSES.has(response.status) || location === null) return null
+    return URL.canParse(location, url) ? new URL(location, url) : null
+  } catch (error: unknown) {
+    logger.warn({ err: error, host: url.hostname }, 'Public redirect lookup failed')
     return null
   }
 }
@@ -122,9 +152,20 @@ function lookupPublicAddresses(
   })
 }
 
-interface FetchBounds {
-  maxBytes: number
+interface PublicRequestInit {
   signal: AbortSignal
+  headers: Record<string, string>
+}
+
+interface FetchBounds extends PublicRequestInit {
+  maxBytes: number
+}
+
+function toRequestInit(options: PublicFetchOptions): PublicRequestInit {
+  return {
+    signal: options.signal ?? AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS),
+    headers: { 'User-Agent': USER_AGENT, ...options.headers },
+  }
 }
 
 async function fetchFollowingRedirects(
@@ -134,12 +175,7 @@ async function fetchFollowingRedirects(
 ): Promise<PublicResource | null> {
   if (!isFetchableUrl(url)) return null
 
-  const response = await fetch(url, {
-    dispatcher: publicOnlyAgent,
-    redirect: 'manual',
-    signal: bounds.signal,
-    headers: { 'User-Agent': USER_AGENT },
-  })
+  const response = await requestPublicUrl(url, bounds)
   const location = response.headers.get('location')
   if (REDIRECT_STATUSES.has(response.status) && location !== null) {
     await response.body?.cancel()
@@ -153,6 +189,15 @@ async function fetchFollowingRedirects(
   const { bytes, isTruncated } = await readCappedBody(response.body, bounds.maxBytes)
   if (bytes.length === 0) return null
   return { body: bytes, contentType: response.headers.get('content-type'), url, isTruncated }
+}
+
+async function requestPublicUrl(url: URL, init: PublicRequestInit): Promise<Response> {
+  return fetch(url, {
+    dispatcher: publicOnlyAgent,
+    redirect: 'manual',
+    signal: init.signal,
+    headers: init.headers,
+  })
 }
 
 function isFetchableUrl(url: URL): boolean {

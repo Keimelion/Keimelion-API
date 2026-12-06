@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { LookupAddress } from 'node:dns'
 import type * as Dns from 'node:dns'
 import type * as Undici from 'undici'
-import { BLOCKED_ADDRESS_ERROR, fetchPublicResource, isBlockedAddress } from './public-fetch.js'
+import {
+  BLOCKED_ADDRESS_ERROR,
+  fetchPublicResource,
+  fetchRedirectLocation,
+  isBlockedAddress,
+} from './public-fetch.js'
 import { logger } from './logger.js'
 
 const { mockFetch, mockLookup } = vi.hoisted(() => ({ mockFetch: vi.fn(), mockLookup: vi.fn() }))
@@ -125,6 +130,114 @@ describe('fetchPublicResource', () => {
     ])
 
     expect(await fetchPublicResource(new URL('https://mixed.shop.example/p'), MAX_BYTES)).toBeNull()
+
+    const [[logged]] = vi.mocked(logger.warn).mock.calls as unknown as [
+      [{ err: Error & { cause?: Error } }],
+    ]
+    expect(logged.err.cause?.message).toBe(BLOCKED_ADDRESS_ERROR)
+  })
+})
+
+describe('fetchPublicResource request headers', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('sends the bot User-Agent by default', async () => {
+    mockFetch.mockResolvedValueOnce(new Response('ok'))
+
+    await fetchPublicResource(new URL('https://shop.example/p'), MAX_BYTES)
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      new URL('https://shop.example/p'),
+      expect.objectContaining({
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KeimelionBot/1.0)' },
+      }),
+    )
+  })
+
+  it('adds the given headers, which override the default User-Agent, on every redirect hop', async () => {
+    const headers = { 'User-Agent': 'Browser/1.0', 'Accept-Language': 'fr-FR' }
+    mockFetch
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/next' } }))
+      .mockResolvedValueOnce(new Response('ok'))
+
+    await fetchPublicResource(new URL('https://shop.example/p'), MAX_BYTES, { headers })
+
+    expect(mockFetch.mock.calls.map(([, init]) => (init as { headers: unknown }).headers)).toEqual([
+      headers,
+      headers,
+    ])
+  })
+})
+
+describe('fetchRedirectLocation', () => {
+  const SHORT_URL = new URL('https://short.example/d/abc')
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+  })
+
+  it('returns the absolute redirect target without requesting it nor reading the body', async () => {
+    const cancel = vi.fn(() => Promise.resolve())
+    const response = new Response('moved', { status: 301, headers: { location: '/dp/B08N5WRWNW' } })
+    vi.spyOn(response.body as ReadableStream, 'cancel').mockImplementation(cancel)
+    mockFetch.mockResolvedValueOnce(response)
+
+    expect((await fetchRedirectLocation(SHORT_URL))?.href).toBe(
+      'https://short.example/dp/B08N5WRWNW',
+    )
+    expect(mockFetch).toHaveBeenCalledOnce()
+    expect(mockFetch).toHaveBeenCalledWith(
+      SHORT_URL,
+      expect.objectContaining({ redirect: 'manual' }),
+    )
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('returns an http or private target as is, since it is never requested', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: 'http://10.0.0.1/x' } }),
+    )
+
+    expect((await fetchRedirectLocation(SHORT_URL))?.href).toBe('http://10.0.0.1/x')
+    expect(mockFetch).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { case: 'is not a redirect', response: () => new Response('page') },
+    { case: 'has no Location', response: () => new Response(null, { status: 302 }) },
+    {
+      case: 'has an unparsable Location',
+      response: () => new Response(null, { status: 302, headers: { location: 'https://[bad' } }),
+    },
+  ])('returns null when the answer $case', async ({ response }) => {
+    mockFetch.mockResolvedValueOnce(response())
+
+    expect(await fetchRedirectLocation(SHORT_URL)).toBeNull()
+  })
+
+  it.each(['https://127.0.0.1/d/abc', 'http://short.example/d/abc'])(
+    'refuses %s without any request',
+    async (url) => {
+      expect(await fetchRedirectLocation(new URL(url))).toBeNull()
+      expect(mockFetch).not.toHaveBeenCalled()
+    },
+  )
+
+  it('returns null and logs when the request fails', async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('fetch failed'))
+
+    expect(await fetchRedirectLocation(SHORT_URL)).toBeNull()
+    expect(logger.warn).toHaveBeenCalledOnce()
+  })
+
+  it('refuses at connect time a hostname resolving to a private address', async () => {
+    await useRealFetch()
+    resolveTo([{ address: '10.0.0.5', family: 4 }])
+
+    expect(await fetchRedirectLocation(new URL('https://rebind.short.example/d'))).toBeNull()
 
     const [[logged]] = vi.mocked(logger.warn).mock.calls as unknown as [
       [{ err: Error & { cause?: Error } }],
