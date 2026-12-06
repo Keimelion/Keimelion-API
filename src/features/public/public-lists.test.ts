@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { env } from '../../config/env.js'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import {
@@ -225,6 +226,34 @@ describe('GET /v1/public/lists/:slug', () => {
 
     expect(response.status).toBe(200)
     expect(body.list.items[0]?.itemStatus).toBe('reserved')
+  })
+
+  describe('inspiration flag', () => {
+    afterEach(() => {
+      env.INSPIRATION_OWNER_USER_ID = null
+    })
+
+    it('marks a list owned by the inspiration account as an inspiration list', async () => {
+      env.INSPIRATION_OWNER_USER_ID = OWNER_USER.id
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
+
+      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+      expect(response.status).toBe(200)
+      expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(true)
+    })
+
+    it.each([
+      { case: 'unset', inspirationOwnerUserId: null },
+      { case: 'another account', inspirationOwnerUserId: '00000000-0000-0000-0000-0000000000a1' },
+    ])('leaves the flag false when the inspiration account is $case', async ({ inspirationOwnerUserId }) => {
+      env.INSPIRATION_OWNER_USER_ID = inspirationOwnerUserId
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
+
+      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+      expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(false)
+    })
   })
 
   it('returns 404 when the slug does not match any list', async () => {

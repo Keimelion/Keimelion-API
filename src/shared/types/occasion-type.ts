@@ -2,8 +2,9 @@ import type {
   OccasionType,
   OccasionTypeTranslation,
 } from '../../db/entities/occasion-types/occasion-types.schema.js'
+import { DEFAULT_LOCALE } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
-import type { AdminOccasionTypeDetailParsed } from '@keimelion/sdk/schemas'
+import type { AdminOccasionTypeDetailParsed, OccasionTypeSummaryParsed } from '@keimelion/sdk/schemas'
 
 export type OccasionTypeDetail = Omit<AdminOccasionTypeDetailParsed, 'translations'>
 
@@ -34,4 +35,23 @@ export function toOccasionTypeDetail(row: OccasionType): OccasionTypeDetail {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
+}
+
+export function toOccasionTypeSummary(
+  row: OccasionTypeRowWithTranslations,
+  locale: Locale,
+): OccasionTypeSummaryParsed {
+  return {
+    id: row.id,
+    slug: row.slug,
+    label: resolveOccasionTypeLabel(row.translations, locale),
+    emoji: row.emoji ?? null,
+  }
+}
+
+function resolveOccasionTypeLabel(translations: readonly OccasionTypeTranslation[], locale: Locale): string {
+  const match = translations.find((translation) => translation.locale === locale)
+  if (match) return match.label
+  const fallback = translations.find((translation) => translation.locale === DEFAULT_LOCALE)
+  return fallback?.label ?? ''
 }

@@ -4,6 +4,8 @@ import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schem
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
+import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
+import { env } from '../../config/env.js'
 import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { toUserDetail } from './user.js'
@@ -46,6 +48,12 @@ export function findOwnerUser<TUser>(listUsers: readonly ListMembership<TUser | 
 
 export function isListOwner(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
+}
+
+export function isInspirationList(listUsers: readonly ListMembership<unknown>[]): boolean {
+  const inspirationOwnerUserId = env.INSPIRATION_OWNER_USER_ID
+  if (inspirationOwnerUserId === null) return false
+  return isListOwner(listUsers, inspirationOwnerUserId)
 }
 
 export function isListMember(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
@@ -127,6 +135,16 @@ export interface PublicListRow extends List {
   listItems: PublicListItemRow[]
 }
 
+interface InspirationListItemRow {
+  id: string
+  item: { id: string; image: Image | null }
+}
+
+export interface InspirationListRow extends List {
+  occasionType: OccasionTypeRowWithTranslations | null
+  listItems: InspirationListItemRow[]
+}
+
 export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicListDetail {
   const ownerUser = findOwnerUser(row.listUsers)
   return {
@@ -137,6 +155,7 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
     listStatus: row.listStatus,
     occasionTypeId: row.occasionTypeId ?? null,
     eventDate: row.eventDate,
+    isInspiration: isInspirationList(row.listUsers),
     owner: ownerUser ? toPublicUserDetail(ownerUser) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     items: row.listItems.map((listItem) => toPublicListItem(listItem, locale)),
