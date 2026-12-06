@@ -12,7 +12,7 @@ import type {
 import { serviceError } from '../../shared/utils/response.js'
 import { findPgConstraintName, isPgUniqueViolation } from '../../shared/db/pg-errors.js'
 import { resolveItemRelations, writeItemRelations } from '../../shared/db/item-relations.js'
-import { resolveSourceShop } from '../../shared/db/source-shops.js'
+import { resolveSubmittedUrl } from '../../shared/db/source-urls.js'
 import { recordItemContribution } from '../../shared/db/item-contributions.js'
 import {
   fillMissingItemFields,
@@ -36,19 +36,17 @@ import {
   updateListItem,
 } from '../../db/entities/list-items/list-items.repository.js'
 import { toItemDetail, toItemSourceDetail, toListItemDetail } from '../../shared/types/item.js'
-import { buildSourceUrlFields } from '../affiliate/affiliate.service.js'
 import { processOptionalImage, rollbackImage, runWithImageRollback } from '../uploads/images.service.js'
 import { isSupportedImage } from '../uploads/image.pipeline.js'
 import { downloadPublicImage } from '../../shared/utils/og-scraper.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { Item } from '../../db/entities/items/items.schema.js'
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
-import type { Shop } from '../../db/entities/shops/shops.schema.js'
 import type { MissingItemFields } from '../../db/entities/items/items.repository.js'
 import type { TrackedItemFields } from '../../shared/db/item-contributions.js'
 import type { ItemRelations } from '../../shared/db/item-relations.js'
+import type { ResolvedSourceUrl } from '../../shared/db/source-urls.js'
 import type { ItemRowWithImage, ItemSourceWithShop, ItemSourceWithShopAndItem } from '../../shared/types/item.js'
-import type { SubmittedSourceUrlFields } from '../affiliate/affiliate.service.js'
 import type { ListItemResponse } from './lists.types.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 
@@ -60,16 +58,6 @@ export interface AddItemToListInput {
 }
 
 export type AddItemResult = ServiceResult<{ listItem: ListItemResponse }>
-
-export interface ResolvedSourceUrl {
-  shop: Shop | null
-  urlFields: SubmittedSourceUrlFields
-}
-
-export interface SourceUrlLookup {
-  sourceUrl: ResolvedSourceUrl
-  urlHolder: ItemSourceWithShopAndItem | null
-}
 
 type ProductToListInput = AddItemToListInput & { request: ListsAddProductRequestParsed }
 
@@ -123,11 +111,6 @@ export function addItemToList(input: AddItemToListInput): Promise<AddItemResult>
   return addProduct(input, input.request)
 }
 
-export async function lookupSourceUrl(submittedUrl: string): Promise<SourceUrlLookup> {
-  const sourceUrl = await resolveSubmittedUrl(submittedUrl)
-  return { sourceUrl, urlHolder: await findUrlHolder(sourceUrl) }
-}
-
 async function addProductAtSourceUrl(
   input: ProductToListInput,
   sourceUrl: ResolvedSourceUrl | null,
@@ -147,11 +130,6 @@ async function addProductAtSourceUrl(
 async function resolveSourceUrl(submittedUrl: string | undefined): Promise<ResolvedSourceUrl | null> {
   if (submittedUrl === undefined) return null
   return resolveSubmittedUrl(submittedUrl)
-}
-
-async function resolveSubmittedUrl(submittedUrl: string): Promise<ResolvedSourceUrl> {
-  const shop = await resolveSourceShop({ shopId: null, sourceUrl: submittedUrl })
-  return { shop, urlFields: buildSourceUrlFields(submittedUrl, shop?.slug ?? null) }
 }
 
 async function findUrlHolder(sourceUrl: ResolvedSourceUrl | null): Promise<ItemSourceWithShopAndItem | null> {
