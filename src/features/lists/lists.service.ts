@@ -11,7 +11,7 @@ import type {
 } from '@keimelion/sdk/schemas'
 import { serviceError } from '../../shared/utils/response.js'
 import { runWrite } from '../../shared/utils/admin-write.js'
-import { buildSlugFromTitle, normalizeTagSlugs } from '../../shared/utils/slug.js'
+import { buildListShareCode, normalizeTagSlugs } from '../../shared/utils/slug.js'
 import { isPgForeignKeyViolation, isPgUniqueViolation } from '../../shared/db/pg-errors.js'
 import { logger } from '../../shared/utils/logger.js'
 import {
@@ -162,14 +162,14 @@ export interface NewListFields {
 
 export type FillNewList = (listId: string, tx: DbTransaction) => Promise<void>
 
-// Inserts a list owned by the user, retrying on a slug collision; fillList runs in the same transaction.
+// Inserts a list owned by the user under a short share code, retrying on a collision; fillList runs in the same transaction.
 export async function insertOwnedList(
   user: User,
   fields: NewListFields,
   fillList: FillNewList | null,
 ): Promise<{ row: ListRowWithOwner } | { errorCode: ErrorCode }> {
   for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt += 1) {
-    const slug = buildSlugFromTitle(fields.title)
+    const slug = buildListShareCode()
     const outcome = await tryInsertList(user, { ...fields, slug, listStatus: ListStatuses.ACTIVE }, fillList)
     if ('row' in outcome) return outcome
     if (outcome.retriable) continue
