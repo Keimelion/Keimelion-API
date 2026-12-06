@@ -103,6 +103,11 @@ const baseEnvSchema = z.object({
     .string()
     .regex(AMAZON_ASSOCIATE_TAG_REGEX, 'AMAZON_ASSOCIATE_TAG must only contain letters, digits, _ or -')
     .optional(),
+  INSPIRATION_OWNER_USER_ID: z
+    .guid('INSPIRATION_OWNER_USER_ID must be a user uuid')
+    .or(z.literal(''))
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? null : value)),
 })
 
 const envSchema = baseEnvSchema

@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { env } from '../../config/env.js'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
@@ -846,6 +847,82 @@ describe('POST /v1/reservations', () => {
       const response = await postReservation({ ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' }, token)
 
       reservationsCreateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(201)
+    })
+  })
+
+  describe('on an inspiration list', () => {
+    const ANONYMOUS_BODY = { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' }
+
+    beforeEach(() => {
+      env.INSPIRATION_OWNER_USER_ID = OWNER_USER_ID
+    })
+
+    afterEach(() => {
+      env.INSPIRATION_OWNER_USER_ID = null
+    })
+
+    it('returns 409 INSPIRATION_LIST_NOT_RESERVABLE to a guest and writes nothing', async () => {
+      mockListItemLookup()
+      mockListWithOwnerLookup()
+
+      const response = await postReservation(ANONYMOUS_BODY)
+
+      const body = await response.json() as { code: string }
+      expect(response.status).toBe(409)
+      expect(body.code).toBe(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+      expect(sendMail).not.toHaveBeenCalled()
+    })
+
+    it('returns 409 INSPIRATION_LIST_NOT_RESERVABLE to a signed-in user reserving for themselves', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuth()
+      mockListItemLookup()
+      mockListWithOwnerLookup()
+
+      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
+
+      const body = await response.json() as { code: string }
+      expect(response.status).toBe(409)
+      expect(body.code).toBe(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+    })
+
+    it('returns 409 INSPIRATION_LIST_NOT_RESERVABLE to the inspiration account itself', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      env.INSPIRATION_OWNER_USER_ID = AUTH_USER.id
+      mockAuth()
+      mockListItemLookup()
+      mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
+
+      const response = await postReservation({ ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' }, token)
+
+      expect(response.status).toBe(409)
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+    })
+
+    it('keeps the 404 of a private list for a guest: drafts of the inspiration account stay hidden', async () => {
+      mockListItemLookup()
+      mockListWithOwnerLookup({ visibility: ListVisibilities.PRIVATE })
+
+      const response = await postReservation(ANONYMOUS_BODY)
+
+      expect(response.status).toBe(404)
+    })
+
+    it('still lets guests reserve on the lists of any other account', async () => {
+      env.INSPIRATION_OWNER_USER_ID = OTHER_USER_ID
+      mockListItemLookup()
+      mockListWithOwnerLookup()
+      mockSelectForUpdateListItem()
+      mockFindExistingReservation(undefined)
+      mockInsertNamedReservation(ANONYMOUS_RESERVATION)
+      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
+
+      const response = await postReservation(ANONYMOUS_BODY)
+
       expect(response.status).toBe(201)
     })
   })
