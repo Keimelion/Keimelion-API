@@ -6,7 +6,7 @@ import { findListWithOwner } from '../../db/entities/lists/lists.repository.js'
 import { replaceListTags } from '../../db/entities/list-tags/list-tags.repository.js'
 import { serviceError } from '../../shared/utils/response.js'
 import {
-  findOwnerUser,
+  hasActiveOwner,
   isInspirationList,
   isListContributor,
   toListDetail,
@@ -66,8 +66,7 @@ function isDuplicableInspirationList(list: ListRowWithOwner): boolean {
   if (list.visibility !== ListVisibilities.PUBLIC || list.listStatus !== ListStatuses.ACTIVE)
     return false
   if (!isInspirationList(list.listUsers)) return false
-  const owner = findOwnerUser(list.listUsers)
-  return owner !== null && owner.deletedAt === null && owner.bannedAt === null
+  return hasActiveOwner(list.listUsers)
 }
 
 // A copy of the caller's own list gets a "(copy)" suffix; an inspiration list becomes theirs under its own title.

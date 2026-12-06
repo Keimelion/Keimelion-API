@@ -356,6 +356,26 @@ describe('POST /v1/reports', () => {
       (): void => { vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(buildListRow({ deletedAt: new Date() }) as never) },
     ],
     ['a deleted item', 'item', ITEM_ID, (): void => { vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(undefined) }],
+    [
+      'a banned user (shadow ban)',
+      'user',
+      TARGET_USER_ID,
+      (): void => {
+        vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...TARGET_USER, bannedAt: new Date(), avatarImage: null } as never)
+      },
+    ],
+    [
+      'a list whose owner is banned (shadow ban)',
+      'list',
+      LIST_ID,
+      (): void => {
+        const banned = buildListRow()
+        const [ownerMembership] = banned.listUsers as Record<string, unknown>[]
+        vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+          buildListRow({ listUsers: [{ ...ownerMembership, user: { ...TARGET_USER, bannedAt: new Date(), avatarImage: null } }] }) as never,
+        )
+      },
+    ],
   ])('returns 404 REPORT_TARGET_NOT_FOUND for %s', async (_label, targetType, targetId, mockTarget) => {
     const token = await authenticateReporter()
     mockTarget()

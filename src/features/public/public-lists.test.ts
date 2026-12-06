@@ -275,6 +275,32 @@ describe('GET /v1/public/lists/:slug', () => {
     expect(await privateResponse.json()).toEqual(await unknownResponse.json())
   })
 
+  it.each([
+    ['banned', { bannedAt: new Date('2026-12-01') }],
+    ['deleted', { deletedAt: new Date('2026-12-01') }],
+  ])('returns 404 when the owner account is %s, the exact response of an unknown slug', async (_state, ownerState) => {
+    const [ownerMembership] = PUBLIC_LIST_ROW.listUsers
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...PUBLIC_LIST_ROW,
+      listUsers: [{ ...ownerMembership, user: { ...OWNER_USER, ...ownerState } }],
+    } as never)
+    const hiddenResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
+    const unknownResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+    expect(hiddenResponse.status).toBe(404)
+    expect(await hiddenResponse.json()).toEqual(await unknownResponse.json())
+  })
+
+  it('returns 200 again once the owner is unbanned (nothing was deleted)', async () => {
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
+
+    const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+    expect(response.status).toBe(200)
+  })
+
   it('returns 404 when the list exists but is soft-deleted (findFirst filtered)', async () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 

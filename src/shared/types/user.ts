@@ -8,6 +8,13 @@ import { EMAIL_DEFAULT_LOCALE } from '../mail/mail.locale.js'
 
 export type UserDetail = UserDetailParsed
 
+export type AccountState = Pick<User, 'deletedAt' | 'bannedAt'>
+
+// Shadow ban (KEI-241): what a deleted or banned account owns stays hidden from everyone else.
+export function isActiveAccount(user: AccountState | null | undefined): boolean {
+  return user?.deletedAt === null && user.bannedAt === null
+}
+
 export interface UserWrite {
   username: string | null
   firstName: string | null

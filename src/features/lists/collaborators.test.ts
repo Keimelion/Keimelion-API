@@ -818,6 +818,30 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
     expect(JSON.stringify(body)).not.toContain('inviteTokenExpiresAt')
   })
 
+  it('hides a banned editor from the members and keeps the owner (shadow ban)', async () => {
+    const token = await generateTestToken(OWNER_USER.id)
+    mockOwnerAuth()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...MOCK_LIST,
+      listUsers: [
+        { userId: OWNER_USER.id, role: 'owner' as const, createdAt: new Date('2024-01-01'), user: OWNER_USER },
+        {
+          userId: INVITEE_USER.id,
+          role: 'editor' as const,
+          createdAt: new Date('2024-01-02'),
+          user: { ...INVITEE_USER, bannedAt: new Date('2026-12-01') },
+        },
+      ],
+      listTags: [],
+    } as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
+
+    const body = listsGetResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.list.collaborators.map((collaborator) => collaborator.user?.id)).toEqual([OWNER_USER.id])
+  })
+
   it.each([
     ['an expired invite', 'expired' as const],
     ['a pending invite past its expiry, before the cron job marks it', 'pending' as const],

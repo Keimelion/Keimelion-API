@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, lte, or, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, isNull, lte, notInArray, or, type SQL } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { InviteStatuses } from '@keimelion/sdk/enums'
@@ -7,6 +7,7 @@ import type { PaginationQueryParsed } from '@keimelion/sdk/schemas'
 import { listInvites } from './list-invites.schema.js'
 import type { ListInvite } from './list-invites.schema.js'
 import { lists } from '../lists/lists.schema.js'
+import { selectActiveAccountIds, selectBannedAccountEmails } from '../users/users.repository.js'
 import type { List } from '../lists/lists.schema.js'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
 import type { ReceivedInviteRow } from '../../../shared/types/collaborator.js'
@@ -24,21 +25,27 @@ export interface ListInviteWithRelationsRow extends ListInvite {
   acceptedByUser: UserRowWithAvatar | null
 }
 
+// The invitee-side lookups only see invitations whose inviter's account is active: an invitation
+// sent by a banned account stops working (shadow ban) and answers like an unknown one.
+function isSentByActiveAccount(): SQL {
+  return inArray(listInvites.invitedByUserId, selectActiveAccountIds())
+}
+
 export function findInviteByTokenHash(tokenHash: string): Promise<ListInvite | undefined> {
   return db.query.listInvites.findFirst({
-    where: eq(listInvites.inviteToken, tokenHash),
+    where: and(eq(listInvites.inviteToken, tokenHash), isSentByActiveAccount()),
   })
 }
 
 export function findInviteById(inviteId: string): Promise<ListInvite | undefined> {
-  return db.query.listInvites.findFirst({ where: eq(listInvites.id, inviteId) })
+  return db.query.listInvites.findFirst({ where: and(eq(listInvites.id, inviteId), isSentByActiveAccount()) })
 }
 
 export function findInviteByTokenHashWithListAndInviter(
   tokenHash: string,
 ): Promise<ReceivedInviteRow | undefined> {
   return db.query.listInvites.findFirst({
-    where: eq(listInvites.inviteToken, tokenHash),
+    where: and(eq(listInvites.inviteToken, tokenHash), isSentByActiveAccount()),
     with: RECEIVED_INVITE_RELATIONS,
   })
 }
@@ -69,11 +76,16 @@ export async function countActivePendingInvitesForEmail(invitedEmail: string, no
 
 const OPEN_INVITE_STATUSES = [InviteStatuses.PENDING, InviteStatuses.EXPIRED]
 
-// Pending and expired invitations: the ones the owner can still resend or revoke.
+// Pending and expired invitations: the ones the owner can still resend or revoke. An invitation
+// addressed to a banned account is hidden from the members (shadow ban).
 export function findOpenInvitesForLists(listIds: string[]): Promise<ListInvite[]> {
   if (listIds.length === 0) return Promise.resolve([])
   return db.query.listInvites.findMany({
-    where: and(inArray(listInvites.listId, listIds), inArray(listInvites.inviteStatus, OPEN_INVITE_STATUSES)),
+    where: and(
+      inArray(listInvites.listId, listIds),
+      inArray(listInvites.inviteStatus, OPEN_INVITE_STATUSES),
+      notInArray(listInvites.invitedEmail, selectBannedAccountEmails()),
+    ),
     orderBy: [asc(listInvites.createdAt)],
   })
 }
@@ -288,6 +300,7 @@ function buildActivePendingForEmailWhere(invitedEmail: string, now: Date): SQL |
     eq(listInvites.inviteStatus, InviteStatuses.PENDING),
     gt(listInvites.inviteTokenExpiresAt, now),
     inArray(listInvites.listId, db.select({ id: lists.id }).from(lists).where(isNull(lists.deletedAt))),
+    isSentByActiveAccount(),
   )
 }
 
