@@ -44,16 +44,20 @@ export function toMemberSummary(row: ListUserWithUser): CollaboratorSummary {
     invitedEmail: null,
     status: InviteStatuses.ACCEPTED,
     role: row.role,
+    expiresAt: null,
   }
 }
 
-export function toPendingInviteSummary(row: ListInvite): CollaboratorSummary {
+// A pending invitation past its expiry reads as expired before the cron job marks it.
+export function toInviteSummary(row: ListInvite, now: Date): CollaboratorSummary {
+  const isPastExpiry = row.inviteTokenExpiresAt.getTime() <= now.getTime()
   return {
     inviteId: row.id,
     user: null,
     invitedEmail: row.invitedEmail,
-    status: row.inviteStatus,
+    status: row.inviteStatus === InviteStatuses.PENDING && isPastExpiry ? InviteStatuses.EXPIRED : row.inviteStatus,
     role: row.role,
+    expiresAt: row.inviteTokenExpiresAt,
   }
 }
 

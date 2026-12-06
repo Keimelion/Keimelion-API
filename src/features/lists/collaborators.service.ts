@@ -21,14 +21,15 @@ import { findUserByIdWithAvatar } from '../../db/entities/users/users.repository
 import {
   countActivePendingInvitesForEmail,
   deleteAcceptedListInvitesForUser,
-  deleteExpiredPendingListInvites,
+  findExpiredInviteForEmail,
+  markExpiredPendingListInvites,
   findActivePendingInvitesForEmail,
   findInviteById,
   findInviteByIdForList,
   findInviteByTokenHash,
   findInviteByTokenHashWithListAndInviter,
   insertListInvite,
-  rotatePendingInviteToken,
+  rotateInviteToken,
   transitionPendingInvite,
 } from '../../db/entities/list-invites/list-invites.repository.js'
 import { findListById } from '../../db/entities/lists/lists.repository.js'
@@ -84,8 +85,11 @@ export async function createListInvite(
   const existingEditor = await findActiveEditorForList(list.id)
   if (existingEditor) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
 
-  // Frees the single pending slot if the previous invite expired since the last cron run.
-  await deleteExpiredPendingListInvites({ listId: list.id })
+  // An invitation past its expiry leaves the pending state (frees the single pending slot) even
+  // before the cron job runs. Inviting the same address again reissues its expired invitation.
+  await markExpiredPendingListInvites({ listId: list.id })
+  const expiredInvite = await findExpiredInviteForEmail(list.id, input.email)
+  if (expiredInvite) return reissueInvite(list, owner, expiredInvite.id, HttpStatus.CREATED)
 
   const { rawToken, tokenHash, expiresAt } = issueInviteToken()
 
@@ -119,19 +123,10 @@ export async function resendListInvite(
   owner: User,
   inviteId: string,
 ): Promise<ServiceResult<CreateInviteResponse>> {
-  const now = new Date()
-  const { rawToken, tokenHash, expiresAt } = issueInviteToken()
-  const rotated = await rotatePendingInviteToken(
-    inviteId,
-    list.id,
-    { inviteTokenHash: tokenHash, inviteTokenExpiresAt: expiresAt },
-    { now, lastSentBefore: new Date(now.getTime() - COLLAB_INVITE_RESEND_COOLDOWN_MS) },
-  )
-  if (!rotated) return explainRejectedResend(inviteId, list.id, now)
-
-  logInviteResent(owner.id, list.id, rotated.id)
-  sendListInvitationEmail({ list, owner, invitedEmail: rotated.invitedEmail, inviteToken: rawToken })
-  return { data: buildInviteResponse(rotated, rawToken), httpStatus: HttpStatus.OK }
+  // An expired invitation can only come back to pending while the list has no editor.
+  const existingEditor = await findActiveEditorForList(list.id)
+  if (existingEditor) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
+  return reissueInvite(list, owner, inviteId, HttpStatus.OK)
 }
 
 export async function previewListInvite(
@@ -207,7 +202,11 @@ export async function revokeListInvite(
   listId: string,
   inviteId: string,
 ): Promise<ServiceResult<null>> {
-  const revoked = await transitionPendingInvite(inviteId, { inviteStatus: InviteStatuses.REVOKED }, { listId })
+  const revoked = await transitionPendingInvite(
+    inviteId,
+    { inviteStatus: InviteStatuses.REVOKED },
+    { listId, includeExpired: true },
+  )
   if (!revoked) {
     const existingInvite = await findInviteByIdForList(inviteId, listId)
     if (!existingInvite) return serviceError(ErrorCode.COLLAB_INVITE_NOT_FOUND)
@@ -284,6 +283,44 @@ function buildInviteResponse(invite: ListInvite, rawToken: string): CreateInvite
   return response
 }
 
+async function reissueInvite(
+  list: ListRowWithOwner,
+  owner: User,
+  inviteId: string,
+  httpStatus: HttpStatus,
+): Promise<ServiceResult<CreateInviteResponse>> {
+  const now = new Date()
+  const { rawToken, tokenHash, expiresAt } = issueInviteToken()
+  const rotation = await rotateInviteTokenOrSlotTaken(inviteId, list.id, { tokenHash, expiresAt }, now)
+  if (rotation === 'slot-taken') return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
+  if (!rotation) return explainRejectedResend(inviteId, list.id, now)
+
+  logInviteResent(owner.id, list.id, rotation.id)
+  sendListInvitationEmail({ list, owner, invitedEmail: rotation.invitedEmail, inviteToken: rawToken })
+  return { data: buildInviteResponse(rotation, rawToken), httpStatus }
+}
+
+// The partial unique index allows one pending invitation per list: bringing an expired one back
+// while another is pending violates it.
+async function rotateInviteTokenOrSlotTaken(
+  inviteId: string,
+  listId: string,
+  token: { tokenHash: string; expiresAt: Date },
+  now: Date,
+): Promise<ListInvite | undefined | 'slot-taken'> {
+  try {
+    return await rotateInviteToken(
+      inviteId,
+      listId,
+      { inviteTokenHash: token.tokenHash, inviteTokenExpiresAt: token.expiresAt },
+      { now, lastSentBefore: new Date(now.getTime() - COLLAB_INVITE_RESEND_COOLDOWN_MS) },
+    )
+  } catch (error) {
+    if (isPgUniqueViolation(error)) return 'slot-taken'
+    throw error
+  }
+}
+
 async function explainRejectedResend(
   inviteId: string,
   listId: string,
@@ -291,8 +328,7 @@ async function explainRejectedResend(
 ): Promise<ServiceResult<CreateInviteResponse>> {
   const invite = await findInviteByIdForList(inviteId, listId)
   if (!invite) return serviceError(ErrorCode.COLLAB_INVITE_NOT_FOUND)
-  const rejection = findPendingInviteRejection(invite)
-  if (rejection) return serviceError(rejection)
+  if (invite.inviteStatus !== InviteStatuses.PENDING) return serviceError(ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED)
   const nextResendAt = invite.updatedAt.getTime() + COLLAB_INVITE_RESEND_COOLDOWN_MS
   const retryAfterSeconds = Math.max(1, Math.ceil((nextResendAt - now.getTime()) / ONE_SECOND_MS))
   return serviceError(ErrorCode.COLLAB_INVITE_RESEND_TOO_SOON, { retryAfterSeconds })
@@ -322,6 +358,7 @@ async function findPendingInviteByToken(token: string): Promise<PendingInviteLoo
 }
 
 function findPendingInviteRejection(invite: ListInvite): ErrorCode | null {
+  if (invite.inviteStatus === InviteStatuses.EXPIRED) return ErrorCode.COLLAB_INVITE_EXPIRED
   if (invite.inviteStatus !== InviteStatuses.PENDING) return ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED
   if (invite.inviteTokenExpiresAt.getTime() <= Date.now()) return ErrorCode.COLLAB_INVITE_EXPIRED
   return null
