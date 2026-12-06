@@ -12,8 +12,8 @@ import type {
   ListsAddProductRequestParsed,
   SupportedCurrencyParsed,
 } from '@keimelion/sdk/schemas'
-import { scrapeProductPage } from '../../shared/utils/og-scraper.js'
-import type { ScrapedProductPage } from '../../shared/utils/og-scraper.js'
+import { scrapeProduct } from './scrapers/scraper.dispatcher.js'
+import type { ScrapedProduct } from './scrapers/scraper.types.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type { ItemSourceWithShopAndItem } from '../../shared/types/item.js'
 import { buildImageUrls } from '../uploads/images.mapper.js'
@@ -42,7 +42,7 @@ export async function previewItemFromUrl(
   const { urlHolder } = await lookupSourceUrl(request.sourceUrl)
   const draft =
     urlHolder === null
-      ? buildScrapedProduct(request.sourceUrl, await scrapeProductPage(new URL(request.sourceUrl)))
+      ? buildScrapedProduct(request.sourceUrl, await scrapeProduct(new URL(request.sourceUrl)))
       : buildKnownProduct(request.sourceUrl, urlHolder)
   return { data: { draft }, httpStatus: HttpStatus.OK }
 }
@@ -65,7 +65,7 @@ function buildKnownProduct(
 
 function buildScrapedProduct(
   sourceUrl: string,
-  page: ScrapedProductPage,
+  page: ScrapedProduct,
 ): ListsAddProductRequestParsed {
   const offer = parseScrapedOffer(page)
   return {
@@ -92,7 +92,7 @@ function resolveScrapedName(title: string | null, sourceUrl: string): string {
     .join('')
 }
 
-function parseScrapedOffer(page: ScrapedProductPage): ScrapedOffer | null {
+function parseScrapedOffer(page: ScrapedProduct): ScrapedOffer | null {
   if (page.priceAmount === null || page.priceCurrency === null) return null
   const price = itemSourcePriceSchema.safeParse(normalizeScrapedPrice(page.priceAmount))
   const currency = supportedCurrencyEnum.safeParse(page.priceCurrency.trim().toUpperCase())

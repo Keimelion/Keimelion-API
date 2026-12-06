@@ -38,7 +38,7 @@ import {
 import { toItemDetail, toItemSourceDetail, toListItemDetail } from '../../shared/types/item.js'
 import { processOptionalImage, rollbackImage, runWithImageRollback } from '../uploads/images.service.js'
 import { isSupportedImage } from '../uploads/image.pipeline.js'
-import { downloadPublicImage } from '../../shared/utils/og-scraper.js'
+import { downloadPublicImage } from '../../shared/utils/public-image.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { Item } from '../../db/entities/items/items.schema.js'
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'

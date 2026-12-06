@@ -39,7 +39,7 @@ vi.mock('../uploads/image.pipeline.js', () => ({
   isSupportedImage: mockIsSupportedImage,
   processImage: mockProcessImage,
 }))
-vi.mock('../../shared/utils/og-scraper.js', () => ({
+vi.mock('../../shared/utils/public-image.js', () => ({
   downloadPublicImage: mockDownloadPublicImage,
 }))
 

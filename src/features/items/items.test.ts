@@ -17,14 +17,16 @@ import {
   listsAddItemRequestSchema,
 } from '@keimelion/sdk/schemas'
 
-const { mockDownloadPublicImage, mockScrapeProductPage } = vi.hoisted(() => ({
+const { mockDownloadPublicImage, mockScrapeProduct } = vi.hoisted(() => ({
   mockDownloadPublicImage: vi.fn(),
-  mockScrapeProductPage: vi.fn(),
+  mockScrapeProduct: vi.fn(),
 }))
 
-vi.mock('../../shared/utils/og-scraper.js', () => ({
+vi.mock('../../shared/utils/public-image.js', () => ({
   downloadPublicImage: mockDownloadPublicImage,
-  scrapeProductPage: mockScrapeProductPage,
+}))
+vi.mock('./scrapers/scraper.dispatcher.js', () => ({
+  scrapeProduct: mockScrapeProduct,
 }))
 
 const ITEM_ROW = {
@@ -632,12 +634,12 @@ describe('POST /v1/items/from-url', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockScrapeProductPage.mockResolvedValue(EMPTY_PAGE)
+    mockScrapeProduct.mockResolvedValue(EMPTY_PAGE)
   })
 
-  it('returns 200 with a draft from the Open Graph title, image and price, and writes nothing', async () => {
+  it('returns 200 with a draft from the scraped title, image and price, and writes nothing', async () => {
     mockAuthChain()
-    mockScrapeProductPage.mockResolvedValueOnce({
+    mockScrapeProduct.mockResolvedValueOnce({
       title: '  Wireless\n  headphones ',
       priceAmount: '129,9',
       priceCurrency: 'usd',
@@ -654,7 +656,7 @@ describe('POST /v1/items/from-url', () => {
       currency: 'USD',
       imageUrl: SCRAPED_IMAGE_URL,
     })
-    expect(mockScrapeProductPage).toHaveBeenCalledWith(new URL(SCRAPED_URL))
+    expect(mockScrapeProduct).toHaveBeenCalledWith(new URL(SCRAPED_URL))
     expectNothingWritten()
   })
 
@@ -669,7 +671,7 @@ describe('POST /v1/items/from-url', () => {
 
   it('answers a draft that POST /v1/lists/:id/items accepts unchanged', async () => {
     mockAuthChain()
-    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: SCRAPED_IMAGE_URL })
+    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: SCRAPED_IMAGE_URL })
 
     const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
@@ -689,7 +691,7 @@ describe('POST /v1/items/from-url', () => {
   it('leaves out a scraped image URL that is not a valid https image URL', async () => {
     mockAuthChain()
     const overlong = `https://cdn.tiny-shop.example/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`
-    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: overlong })
+    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: overlong })
 
     expect(await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).not.toHaveProperty('imageUrl')
   })
@@ -701,7 +703,7 @@ describe('POST /v1/items/from-url', () => {
     { case: 'an ambiguous dotted thousands amount', priceAmount: '1.299', priceCurrency: 'EUR' },
   ])('leaves out a scraped price with $case', async ({ priceAmount, priceCurrency }) => {
     mockAuthChain()
-    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency })
+    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency })
 
     const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
@@ -719,14 +721,14 @@ describe('POST /v1/items/from-url', () => {
     { priceAmount: '1,299', expected: '1299' },
   ])('normalizes the scraped price $priceAmount to $expected', async ({ priceAmount, expected }) => {
     mockAuthChain()
-    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
+    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
 
     expect((await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).price).toBe(expected)
   })
 
   it('truncates a scraped title to the maximum item name length', async () => {
     mockAuthChain()
-    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: '🎧'.repeat(MAX_ITEM_NAME_LENGTH + 10) })
+    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, title: '🎧'.repeat(MAX_ITEM_NAME_LENGTH + 10) })
 
     const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
@@ -746,7 +748,7 @@ describe('POST /v1/items/from-url', () => {
       price: '19.90',
       currency: 'GBP',
     })
-    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
     expectNothingWritten()
   })
 
@@ -776,7 +778,7 @@ describe('POST /v1/items/from-url', () => {
     const body = await response.json() as ErrorBody
     expect(response.status).toBe(422)
     expect(body.metadata.issues?.[0]?.path).toBe('sourceUrl')
-    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
   it('returns 422 when the URL is missing or extra keys are sent', async () => {
@@ -788,7 +790,7 @@ describe('POST /v1/items/from-url', () => {
 
     expect(missing.status).toBe(422)
     expect(extra.status).toBe(422)
-    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
   it('returns 500 when the source URL lookup fails', async () => {
@@ -798,14 +800,14 @@ describe('POST /v1/items/from-url', () => {
     const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
     expect(response.status).toBe(500)
-    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
   it('returns 401 when not authenticated', async () => {
     const response = await apiRequest('/v1/items/from-url', { method: 'POST', body: { sourceUrl: SCRAPED_URL } })
 
     expect(response.status).toBe(401)
-    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
   it('no longer serves the list-scoped route POST /v1/lists/:id/items/from-url', async () => {
@@ -820,6 +822,6 @@ describe('POST /v1/items/from-url', () => {
     })
 
     expect(response.status).toBe(404)
-    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 })
