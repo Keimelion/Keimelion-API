@@ -3,13 +3,29 @@ import { mapColumnsInSQLToAlias } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { db } from '../../db/client.js'
+import { env } from '../../config/env.js'
 import { apiRequest } from '../../shared/test/api-request.js'
-import { generateTestToken } from '../../shared/test/auth.js'
+import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
+import { makeAdminUser } from '../../shared/test/fixtures/users.js'
 import {
+  MAX_ITEM_NAME_LENGTH,
   MAX_ITEM_SEARCH_QUERY_LENGTH,
+  MAX_SOURCE_URL_LENGTH,
   itemsGetResponseSchema,
   itemsListResponseSchema,
+  itemsPreviewFromUrlResponseSchema,
+  listsAddItemRequestSchema,
 } from '@keimelion/sdk/schemas'
+
+const { mockDownloadPublicImage, mockScrapeProductPage } = vi.hoisted(() => ({
+  mockDownloadPublicImage: vi.fn(),
+  mockScrapeProductPage: vi.fn(),
+}))
+
+vi.mock('../../shared/utils/og-scraper.js', () => ({
+  downloadPublicImage: mockDownloadPublicImage,
+  scrapeProductPage: mockScrapeProductPage,
+}))
 
 const ITEM_ROW = {
   id: '00000000-0000-0000-0000-000000000010',
@@ -551,5 +567,259 @@ describe('items mapper hydrates tags', () => {
     const body = await response.json() as { items: { tags: { slug: string }[] }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.tags[0]?.slug).toBe('reading')
+  })
+})
+
+describe('POST /v1/items/from-url', () => {
+  const AUTH_USER = makeAdminUser({ id: '00000000-0000-0000-0000-000000000060', role: 'user' })
+  const SCRAPED_URL = 'https://tiny-shop.example/product/42'
+  const SCRAPED_HOST = 'tiny-shop.example'
+  const SCRAPED_IMAGE_URL = 'https://cdn.tiny-shop.example/42.jpg'
+  const SUBMITTED_URL = 'https://amazon.fr/Casque-Audio/dp/B08N5WRWNW/ref=sr_1_1?tag=other-21&utm_source=news'
+  const CANONICAL_URL = 'https://www.amazon.fr/dp/B08N5WRWNW'
+  const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, imageUrl: null }
+  const AMAZON_FR_SHOP_ROW = { ...SHOP_ROW, domain: 'amazon.fr' }
+
+  const IMAGE_ROW = {
+    id: '00000000-0000-0000-0000-00000000b001',
+    hash: 'b'.repeat(64),
+    fileKey: 'bb/bb/' + 'b'.repeat(64),
+    mime: 'image/png',
+    sizeBytes: 4,
+    width: 640,
+    height: 480,
+    uploadedBy: AUTH_USER.id,
+    createdAt: new Date('2024-05-01'),
+    updatedAt: new Date('2024-05-01'),
+  }
+
+  interface ErrorBody {
+    code: string
+    metadata: { issues?: { path: string }[] }
+  }
+
+  function mockAuthChain(): void {
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(AUTH_USER.id))
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(AUTH_USER)
+  }
+
+  function mockUrlHolder(source: object, item: object = { ...ITEM_ROW, image: null }): void {
+    vi.mocked(db.query.shops.findMany).mockResolvedValueOnce([AMAZON_FR_SHOP_ROW] as never)
+    vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce({
+      ...SOURCE_ROW,
+      shopId: AMAZON_FR_SHOP_ROW.id,
+      sourceUrl: CANONICAL_URL,
+      shop: AMAZON_FR_SHOP_ROW,
+      item,
+      ...source,
+    } as never)
+  }
+
+  async function postFromUrl(body: unknown): Promise<Response> {
+    const token = await generateTestToken(AUTH_USER.id)
+    return apiRequest('/v1/items/from-url', { method: 'POST', token, body })
+  }
+
+  async function draftOf(response: Response): Promise<Record<string, unknown>> {
+    return itemsPreviewFromUrlResponseSchema.parse(await response.json()).draft
+  }
+
+  function expectNothingWritten(): void {
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+    expect(mockDownloadPublicImage).not.toHaveBeenCalled()
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockScrapeProductPage.mockResolvedValue(EMPTY_PAGE)
+  })
+
+  it('returns 200 with a draft from the Open Graph title, image and price, and writes nothing', async () => {
+    mockAuthChain()
+    mockScrapeProductPage.mockResolvedValueOnce({
+      title: '  Wireless\n  headphones ',
+      priceAmount: '129,9',
+      priceCurrency: 'usd',
+      imageUrl: SCRAPED_IMAGE_URL,
+    })
+
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+
+    expect(response.status).toBe(200)
+    expect(await draftOf(response)).toEqual({
+      name: 'Wireless headphones',
+      sourceUrl: SCRAPED_URL,
+      price: '129.9',
+      currency: 'USD',
+      imageUrl: SCRAPED_IMAGE_URL,
+    })
+    expect(mockScrapeProductPage).toHaveBeenCalledWith(new URL(SCRAPED_URL))
+    expectNothingWritten()
+  })
+
+  it('does not depend on any list and checks no list access', async () => {
+    mockAuthChain()
+
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.query.lists.findFirst)).not.toHaveBeenCalled()
+  })
+
+  it('answers a draft that POST /v1/lists/:id/items accepts unchanged', async () => {
+    mockAuthChain()
+    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: SCRAPED_IMAGE_URL })
+
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
+
+    expect(listsAddItemRequestSchema.safeParse(draft).success).toBe(true)
+  })
+
+  it('returns a minimal draft named after the shop host when the page cannot be scraped', async () => {
+    mockAuthChain()
+
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+
+    expect(response.status).toBe(200)
+    expect(await draftOf(response)).toEqual({ name: SCRAPED_HOST, sourceUrl: SCRAPED_URL, currency: 'EUR' })
+    expectNothingWritten()
+  })
+
+  it('leaves out a scraped image URL that is not a valid https image URL', async () => {
+    mockAuthChain()
+    const overlong = `https://cdn.tiny-shop.example/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`
+    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: overlong })
+
+    expect(await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).not.toHaveProperty('imageUrl')
+  })
+
+  it.each([
+    { case: 'no currency', priceAmount: '19.99', priceCurrency: null },
+    { case: 'an unsupported currency', priceAmount: '19.99', priceCurrency: 'XYZ' },
+    { case: 'a malformed amount', priceAmount: '12,345.678', priceCurrency: 'EUR' },
+    { case: 'an ambiguous dotted thousands amount', priceAmount: '1.299', priceCurrency: 'EUR' },
+  ])('leaves out a scraped price with $case', async ({ priceAmount, priceCurrency }) => {
+    mockAuthChain()
+    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency })
+
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
+
+    expect(draft).not.toHaveProperty('price')
+    expect(draft.currency).toBe('EUR')
+  })
+
+  it.each([
+    { priceAmount: '1299.99', expected: '1299.99' },
+    { priceAmount: ' 19,9 ', expected: '19.9' },
+    { priceAmount: '1 299,99', expected: '1299.99' },
+    { priceAmount: '1 299,99', expected: '1299.99' },
+    { priceAmount: '1.299,99', expected: '1299.99' },
+    { priceAmount: '1,299.99', expected: '1299.99' },
+    { priceAmount: '1,299', expected: '1299' },
+  ])('normalizes the scraped price $priceAmount to $expected', async ({ priceAmount, expected }) => {
+    mockAuthChain()
+    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
+
+    expect((await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).price).toBe(expected)
+  })
+
+  it('truncates a scraped title to the maximum item name length', async () => {
+    mockAuthChain()
+    mockScrapeProductPage.mockResolvedValueOnce({ ...EMPTY_PAGE, title: '🎧'.repeat(MAX_ITEM_NAME_LENGTH + 10) })
+
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
+
+    expect(draft.name).toBe('🎧'.repeat(MAX_ITEM_NAME_LENGTH))
+  })
+
+  it('drafts the item already known by the normalized URL without scraping the page', async () => {
+    mockAuthChain()
+    mockUrlHolder({ price: '19.90', currency: 'GBP' })
+
+    const response = await postFromUrl({ sourceUrl: SUBMITTED_URL })
+
+    expect(response.status).toBe(200)
+    expect(await draftOf(response)).toEqual({
+      name: ITEM_ROW.name,
+      sourceUrl: SUBMITTED_URL,
+      price: '19.90',
+      currency: 'GBP',
+    })
+    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+    expectNothingWritten()
+  })
+
+  it('drafts a known item with the https URL of its stored image', async () => {
+    const uploadsBaseUrl = env.UPLOADS_PUBLIC_BASE_URL
+    env.UPLOADS_PUBLIC_BASE_URL = 'https://cdn.keimelion.test/uploads'
+    mockAuthChain()
+    mockUrlHolder({}, { ...ITEM_ROW, imageId: IMAGE_ROW.id, image: IMAGE_ROW })
+
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SUBMITTED_URL }))
+    env.UPLOADS_PUBLIC_BASE_URL = uploadsBaseUrl
+
+    expect(draft.imageUrl).toBe(`https://cdn.keimelion.test/uploads/${IMAGE_ROW.fileKey}-1600.webp`)
+  })
+
+  it.each([
+    'not a url',
+    'http://tiny-shop.example/product/42',
+    'ftp://tiny-shop.example/product/42',
+    'javascript:alert(1)',
+    'data:text/html,hello',
+  ])('returns 422 without scraping for the URL %s', async (sourceUrl) => {
+    mockAuthChain()
+
+    const response = await postFromUrl({ sourceUrl })
+
+    const body = await response.json() as ErrorBody
+    expect(response.status).toBe(422)
+    expect(body.metadata.issues?.[0]?.path).toBe('sourceUrl')
+    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+  })
+
+  it('returns 422 when the URL is missing or extra keys are sent', async () => {
+    mockAuthChain()
+    mockAuthChain()
+
+    const missing = await postFromUrl({})
+    const extra = await postFromUrl({ sourceUrl: SCRAPED_URL, name: 'x' })
+
+    expect(missing.status).toBe(422)
+    expect(extra.status).toBe(422)
+    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when the source URL lookup fails', async () => {
+    mockAuthChain()
+    vi.mocked(db.query.itemSources.findFirst).mockRejectedValueOnce(new Error('connection lost'))
+
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+
+    expect(response.status).toBe(500)
+    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+  })
+
+  it('returns 401 when not authenticated', async () => {
+    const response = await apiRequest('/v1/items/from-url', { method: 'POST', body: { sourceUrl: SCRAPED_URL } })
+
+    expect(response.status).toBe(401)
+    expect(mockScrapeProductPage).not.toHaveBeenCalled()
+  })
+
+  it('no longer serves the list-scoped route POST /v1/lists/:id/items/from-url', async () => {
+    mockAuthChain()
+
+    const token = await generateTestToken(AUTH_USER.id)
+
+    const response = await apiRequest('/v1/lists/00000000-0000-0000-0000-000000000010/items/from-url', {
+      method: 'POST',
+      token,
+      body: { sourceUrl: SCRAPED_URL },
+    })
+
+    expect(response.status).toBe(404)
+    expect(mockScrapeProductPage).not.toHaveBeenCalled()
   })
 })

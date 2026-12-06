@@ -7,8 +7,8 @@ import {
   supportedCurrencyEnum,
 } from '@keimelion/sdk/schemas'
 import type {
-  ListsAddItemFromUrlRequestParsed,
-  ListsAddItemFromUrlResponseParsed,
+  ItemsPreviewFromUrlRequestParsed,
+  ItemsPreviewFromUrlResponseParsed,
   ListsAddProductRequestParsed,
   SupportedCurrencyParsed,
 } from '@keimelion/sdk/schemas'
@@ -17,9 +17,9 @@ import type { ScrapedProductPage } from '../../shared/utils/og-scraper.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type { ItemSourceWithShopAndItem } from '../../shared/types/item.js'
 import { buildImageUrls } from '../uploads/images.mapper.js'
-import { lookupSourceUrl } from './add-item.service.js'
+import { lookupSourceUrl } from '../../shared/db/source-urls.js'
 
-export type ItemDraftResult = ServiceResult<ListsAddItemFromUrlResponseParsed>
+export type ItemDraftResult = ServiceResult<ItemsPreviewFromUrlResponseParsed>
 
 interface ScrapedOffer {
   price: string
@@ -37,7 +37,7 @@ const COMMA_REGEX = /,/g
 // Read only: nothing is written. The draft is a valid add-product request the client edits, then sends
 // to POST /v1/lists/:id/items, which creates the item (and downloads imageUrl) exactly as before.
 export async function previewItemFromUrl(
-  request: ListsAddItemFromUrlRequestParsed,
+  request: ItemsPreviewFromUrlRequestParsed,
 ): Promise<ItemDraftResult> {
   const { urlHolder } = await lookupSourceUrl(request.sourceUrl)
   const draft =
