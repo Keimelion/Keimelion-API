@@ -1,12 +1,16 @@
-import { and, count, desc, eq, ilike, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { alias, QueryBuilder } from 'drizzle-orm/pg-core'
-import type { ItemsListQueryParsed } from '@keimelion/sdk/schemas'
+import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
+import type { ItemsListQueryParsed, TagSummaryParsed } from '@keimelion/sdk/schemas'
 import { db } from '../../db/client.js'
 import { categories } from '../../db/entities/categories/categories.schema.js'
 import { itemCategories } from '../../db/entities/item-categories/item-categories.schema.js'
 import { itemSources } from '../../db/entities/item-sources/item-sources.schema.js'
 import { itemTags } from '../../db/entities/item-tags/item-tags.schema.js'
+import { listItems } from '../../db/entities/list-items/list-items.schema.js'
+import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
+import { lists } from '../../db/entities/lists/lists.schema.js'
 import { items } from '../../db/entities/items/items.schema.js'
 import { ITEM_WITH_SOURCES_WITH } from '../../db/entities/items/items.repository.js'
 import { shops } from '../../db/entities/shops/shops.schema.js'
@@ -38,11 +42,56 @@ export async function countCatalogItems(query: ItemsListQueryParsed): Promise<nu
   return row?.total ?? 0
 }
 
-function buildCatalogWhere({ query, category }: ItemsListQueryParsed): SQL | undefined {
+export function findCatalogTags(limit: number): Promise<TagSummaryParsed[]> {
+  const usage = count(itemTags.itemId)
+  return db
+    .select({ id: tags.id, name: tags.name, slug: tags.slug })
+    .from(tags)
+    .innerJoin(itemTags, eq(itemTags.tagId, tags.id))
+    .groupBy(tags.id)
+    .orderBy(desc(usage), asc(tags.name))
+    .limit(limit)
+}
+
+export interface ItemListMembership {
+  itemId: string
+  listId: string
+}
+
+export function findListsHoldingItems(
+  userId: string,
+  itemIds: string[],
+): Promise<ItemListMembership[]> {
+  return db
+    .select({ itemId: listItems.itemId, listId: listItems.listId })
+    .from(listItems)
+    .innerJoin(
+      listUsers,
+      and(
+        eq(listUsers.listId, listItems.listId),
+        eq(listUsers.userId, userId),
+        inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
+      ),
+    )
+    .innerJoin(lists, and(eq(lists.id, listItems.listId), isNull(lists.deletedAt)))
+    .where(inArray(listItems.itemId, itemIds))
+}
+
+function buildCatalogWhere({ query, category, tag }: ItemsListQueryParsed): SQL | undefined {
   return and(
     query === undefined ? undefined : matchesSearchQuery(query),
     category === undefined ? undefined : isInCategoryTree(category),
+    tag === undefined ? undefined : hasTag(tag),
   )
+}
+
+function hasTag(tag: string): SQL {
+  const itemIdsWithTag = subqueryBuilder
+    .select({ itemId: itemTags.itemId })
+    .from(itemTags)
+    .innerJoin(tags, eq(tags.id, itemTags.tagId))
+    .where(or(eq(sql`${tags.id}::text`, tag), eq(tags.slug, tag)))
+  return inArray(items.id, itemIdsWithTag)
 }
 
 // One indexable branch per searched column (trigram GIN on immutable_unaccent), merged by UNION:
