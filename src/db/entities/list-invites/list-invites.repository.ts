@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, lte, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, isNull, lte, or, type SQL } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { InviteStatuses } from '@keimelion/sdk/enums'
@@ -67,18 +67,25 @@ export async function countActivePendingInvitesForEmail(invitedEmail: string, no
   return row?.count ?? 0
 }
 
-export function findActivePendingInvitesForLists(
-  listIds: string[],
-  now: Date,
-): Promise<ListInvite[]> {
+const OPEN_INVITE_STATUSES = [InviteStatuses.PENDING, InviteStatuses.EXPIRED]
+
+// Pending and expired invitations: the ones the owner can still resend or revoke.
+export function findOpenInvitesForLists(listIds: string[]): Promise<ListInvite[]> {
   if (listIds.length === 0) return Promise.resolve([])
   return db.query.listInvites.findMany({
-    where: and(
-      inArray(listInvites.listId, listIds),
-      eq(listInvites.inviteStatus, InviteStatuses.PENDING),
-      gt(listInvites.inviteTokenExpiresAt, now),
-    ),
+    where: and(inArray(listInvites.listId, listIds), inArray(listInvites.inviteStatus, OPEN_INVITE_STATUSES)),
     orderBy: [asc(listInvites.createdAt)],
+  })
+}
+
+export function findExpiredInviteForEmail(listId: string, invitedEmail: string): Promise<ListInvite | undefined> {
+  return db.query.listInvites.findFirst({
+    where: and(
+      eq(listInvites.listId, listId),
+      eq(listInvites.invitedEmail, invitedEmail),
+      eq(listInvites.inviteStatus, InviteStatuses.EXPIRED),
+    ),
+    orderBy: [desc(listInvites.updatedAt)],
   })
 }
 
@@ -122,7 +129,9 @@ interface InviteTokenRotation {
 
 // Atomic resend: the WHERE narrows to "still pending, unexpired at `now` and last sent (updatedAt)
 // before `lastSentBefore`", so a concurrent resend, accept, decline or revoke returns undefined.
-export async function rotatePendingInviteToken(
+// Atomic: a pending invitation is rotated only outside the resend cooldown; an expired one (by
+// status, or still pending past its expiry) has no cooldown and goes back to pending.
+export async function rotateInviteToken(
   inviteId: string,
   listId: string,
   rotation: InviteTokenRotation,
@@ -130,14 +139,23 @@ export async function rotatePendingInviteToken(
 ): Promise<ListInvite | undefined> {
   const [row] = await db
     .update(listInvites)
-    .set({ inviteToken: rotation.inviteTokenHash, inviteTokenExpiresAt: rotation.inviteTokenExpiresAt })
+    .set({
+      inviteToken: rotation.inviteTokenHash,
+      inviteTokenExpiresAt: rotation.inviteTokenExpiresAt,
+      inviteStatus: InviteStatuses.PENDING,
+    })
     .where(
       and(
         eq(listInvites.id, inviteId),
         eq(listInvites.listId, listId),
-        eq(listInvites.inviteStatus, InviteStatuses.PENDING),
-        gt(listInvites.inviteTokenExpiresAt, window.now),
-        lte(listInvites.updatedAt, window.lastSentBefore),
+        or(
+          eq(listInvites.inviteStatus, InviteStatuses.EXPIRED),
+          and(eq(listInvites.inviteStatus, InviteStatuses.PENDING), lte(listInvites.inviteTokenExpiresAt, window.now)),
+          and(
+            eq(listInvites.inviteStatus, InviteStatuses.PENDING),
+            lte(listInvites.updatedAt, window.lastSentBefore),
+          ),
+        ),
       ),
     )
     .returning()
@@ -151,6 +169,7 @@ type PendingInviteTransition = Partial<
 interface PendingInviteTransitionOptions {
   listId?: string
   unexpiredAt?: Date
+  includeExpired?: boolean
   tx?: DbOrTx
 }
 
@@ -169,7 +188,9 @@ export async function transitionPendingInvite(
     .where(
       and(
         eq(listInvites.id, inviteId),
-        eq(listInvites.inviteStatus, InviteStatuses.PENDING),
+        options.includeExpired === true
+          ? inArray(listInvites.inviteStatus, OPEN_INVITE_STATUSES)
+          : eq(listInvites.inviteStatus, InviteStatuses.PENDING),
         options.listId === undefined ? undefined : eq(listInvites.listId, options.listId),
         options.unexpiredAt === undefined ? undefined : gt(listInvites.inviteTokenExpiresAt, options.unexpiredAt),
       ),
@@ -208,14 +229,13 @@ export async function countListInvites(filters: ListInviteFilters): Promise<numb
   return row?.count ?? 0
 }
 
-// Expired invites stay `pending` in DB, and the partial unique index allows a single pending
-// invite per list — so they must be purged (cron + before each new invite on that list).
-export async function deleteExpiredPendingListInvites(
-  options: { listId?: string; now?: Date } = {},
-): Promise<number> {
+// An invitation past its expiry keeps its row (product owner decision, KEI-240) and leaves the
+// pending state, which frees the single pending slot of its list.
+export async function markExpiredPendingListInvites(options: { listId?: string; now?: Date } = {}): Promise<number> {
   const now = options.now ?? new Date()
-  const deleted = await db
-    .delete(listInvites)
+  const expired = await db
+    .update(listInvites)
+    .set({ inviteStatus: InviteStatuses.EXPIRED })
     .where(
       and(
         eq(listInvites.inviteStatus, InviteStatuses.PENDING),
@@ -224,7 +244,7 @@ export async function deleteExpiredPendingListInvites(
       ),
     )
     .returning({ id: listInvites.id })
-  return deleted.length
+  return expired.length
 }
 
 // Declined and revoked rows carry the invitee's email with no further purpose: purged once

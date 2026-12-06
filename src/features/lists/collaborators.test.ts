@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createHash } from 'crypto'
+import type { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { db } from '../../db/client.js'
 import { env } from '../../config/env.js'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
@@ -111,6 +113,17 @@ function rowWithOwner(row: object, owner: unknown): object {
   return { ...row, listUsers: [{ userId: ownerId, role: "owner" as const, user: owner }], listTags: [] }
 }
 
+const dialect = new PgDialect()
+
+interface MockedUpdateBuilder {
+  set: { mock: { results: { value: { where: ReturnType<typeof vi.fn> } }[] } }
+}
+
+function firstUpdateWhere(): SQL {
+  const builder = vi.mocked(db.update).mock.results[0]?.value as MockedUpdateBuilder
+  return builder.set.mock.results[0]?.value.where.mock.calls[0]?.[0] as SQL
+}
+
 function mockOwnerAuth(): void {
   vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(OWNER_ACCESS_TOKEN_ENTRY)
   vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(OWNER_USER)
@@ -133,12 +146,8 @@ function mockInsertInvite(returnRow: unknown): void {
   } as never)
 }
 
-function mockPurgeExpiredInvites(): void {
-  vi.mocked(db.delete).mockReturnValueOnce({
-    where: vi.fn().mockReturnValueOnce({
-      returning: vi.fn().mockResolvedValueOnce([]),
-    }),
-  } as never)
+function mockMarkExpiredInvites(): ReturnType<typeof vi.fn> {
+  return mockInviteUpdate([])
 }
 
 function mockInviteListExists(): void {
@@ -220,7 +229,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(owner)
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(list, owner) as never)
     vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce(undefined)
-    mockPurgeExpiredInvites()
+    mockMarkExpiredInvites()
     return apiRequest(`/v1/lists/${LIST_ID}/collaborators/invites`, {
       method: 'POST',
       token,
@@ -316,7 +325,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     mockOwnerAuth()
     mockListWithOwner()
     vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce(undefined)
-    mockPurgeExpiredInvites()
+    mockMarkExpiredInvites()
     mockInsertInvite(BASE_INVITE_ROW)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/invites`, {
@@ -339,12 +348,12 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     expect(body.invite).not.toHaveProperty('inviteTokenExpiresAt')
   })
 
-  it('purges an expired pending invite on the list before inserting the new one', async () => {
+  it('marks the expired pending invite of the list as expired, never deleting it, before inserting the new one', async () => {
     const token = await generateTestToken(OWNER_USER.id)
     mockOwnerAuth()
     mockListWithOwner()
     vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce(undefined)
-    mockPurgeExpiredInvites()
+    const markSpy = mockMarkExpiredInvites()
     mockInsertInvite(BASE_INVITE_ROW)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/invites`, {
@@ -354,10 +363,36 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     })
 
     expect(response.status).toBe(201)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledOnce()
-    const deleteOrder = vi.mocked(db.delete).mock.invocationCallOrder[0] ?? Infinity
+    expect(markSpy).toHaveBeenCalledExactlyOnceWith({ inviteStatus: 'expired' })
+    expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
+    const markOrder = vi.mocked(db.update).mock.invocationCallOrder[0] ?? Infinity
     const insertOrder = vi.mocked(db.insert).mock.invocationCallOrder[0] ?? -Infinity
-    expect(deleteOrder).toBeLessThan(insertOrder)
+    expect(markOrder).toBeLessThan(insertOrder)
+  })
+
+  it('reissues the expired invitation of the same address instead of inserting a new one', async () => {
+    const token = await generateTestToken(OWNER_USER.id)
+    mockOwnerAuth()
+    mockListWithOwner()
+    vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce(undefined)
+    mockMarkExpiredInvites()
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...EXPIRED_INVITE_ROW, inviteStatus: 'expired' })
+    const rotateSpy = mockInviteUpdate([{ ...BASE_INVITE_ROW, updatedAt: new Date() }])
+    vi.mocked(sendMail).mockResolvedValue({ isSuccess: true, messageId: 'message-1' })
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/invites`, {
+      method: 'POST',
+      token,
+      body: { email: 'invitee@example.com' },
+    })
+
+    const body = collaboratorsCreateInviteResponseSchema.parse(await response.json())
+    const rotation = rotateSpy.mock.calls[0]?.[0] as { inviteStatus: string }
+    expect(response.status).toBe(201)
+    expect(body.invite.id).toBe(BASE_INVITE_ROW.id)
+    expect(rotation.inviteStatus).toBe('pending')
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+    expect((await waitForSentMail()).to).toBe('invitee@example.com')
   })
 
   it('returns 422 COLLAB_SELF_INVITE when the invited email matches the owner', async () => {
@@ -381,7 +416,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     mockOwnerAuth()
     mockListWithOwner()
     vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce(undefined)
-    mockPurgeExpiredInvites()
+    mockMarkExpiredInvites()
     vi.mocked(db.insert).mockReturnValueOnce({
       values: vi.fn().mockReturnValueOnce({
         returning: vi.fn().mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
@@ -783,6 +818,30 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
     expect(JSON.stringify(body)).not.toContain('inviteTokenExpiresAt')
   })
 
+  it.each([
+    ['an expired invite', 'expired' as const],
+    ['a pending invite past its expiry, before the cron job marks it', 'pending' as const],
+  ])('shows %s as expired with its expiry date', async (_label, inviteStatus) => {
+    const token = await generateTestToken(OWNER_USER.id)
+    mockOwnerAuth()
+    mockListWithOwner()
+    vi.mocked(db.query.listInvites.findMany).mockResolvedValueOnce([
+      { ...EXPIRED_INVITE_ROW, inviteStatus },
+    ] as never)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
+
+    const body = listsGetResponseSchema.parse(await response.json())
+    const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0] as { where: SQL }
+    expect(body.list.collaborators[1]).toMatchObject({
+      inviteId: EXPIRED_INVITE_ROW.id,
+      status: 'expired',
+      expiresAt: EXPIRED_INVITE_ROW.inviteTokenExpiresAt,
+    })
+    expect(body.list.collaborators[0]?.expiresAt).toBeNull()
+    expect(dialect.sqlToQuery(findManyArgs.where).params).toEqual(expect.arrayContaining(['pending', 'expired']))
+  })
+
   it('lets the editor read the list but only exposes a narrow identity of the owner', async () => {
     const token = await generateTestToken(INVITEE_USER.id)
     mockInviteeAuth()
@@ -962,6 +1021,19 @@ describe('DELETE /v1/lists/:id/collaborators/invites/:inviteId', () => {
       { ownerId: OWNER_USER.id, listId: LIST_ID, inviteId: BASE_INVITE_ROW.id },
       'Collaborator invite revoked',
     )
+  })
+
+  it('returns 204 and revokes an expired invite too', async () => {
+    const token = await generateTestToken(OWNER_USER.id)
+    mockOwnerAuth()
+    mockListWithOwner()
+    mockInviteUpdate([{ ...BASE_INVITE_ROW, inviteStatus: 'revoked' }])
+
+    const response = await apiRequest(REVOKE_PATH, { method: 'DELETE', token })
+
+    const whereSql = firstUpdateWhere()
+    expect(response.status).toBe(204)
+    expect(dialect.sqlToQuery(whereSql).params).toEqual(expect.arrayContaining(['pending', 'expired']))
   })
 
   it('returns 404 COLLAB_INVITE_NOT_FOUND when the invite does not exist on this list', async () => {
@@ -1659,15 +1731,64 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     },
   )
 
-  it('returns 410 COLLAB_INVITE_EXPIRED when the invite TTL has passed', async () => {
-    mockInviteUpdate([])
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce(EXPIRED_INVITE_ROW)
+  it.each([
+    ['expired', { ...EXPIRED_INVITE_ROW, inviteStatus: 'expired' as const }],
+    ['still pending past its expiry', EXPIRED_INVITE_ROW],
+  ])('returns 200 for an invite %s: back to pending with a new token and a new 7-day expiry', async (_label, row) => {
+    const setSpy = mockInviteUpdate([{ ...row, inviteStatus: 'pending', updatedAt: new Date() }])
+
+    const before = Date.now()
+    const response = await postResend()
+
+    const json = await response.json() as { inviteToken: string }
+    const body = collaboratorsResendInviteResponseSchema.parse(json)
+    const rotation = setSpy.mock.calls[0]?.[0] as { inviteToken: string; inviteTokenExpiresAt: Date; inviteStatus: string }
+    expect(response.status).toBe(200)
+    expect(body.invite.inviteStatus).toBe('pending')
+    expect(rotation.inviteStatus).toBe('pending')
+    expect(rotation.inviteToken).toBe(sha256Hex(json.inviteToken))
+    expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
+    expect((await waitForSentMail()).html).toContain(`#token=${json.inviteToken}`)
+  })
+
+  it('lets an expired invite skip the cooldown and keeps the cooldown for a live pending one', async () => {
+    mockInviteUpdate([{ ...BASE_INVITE_ROW, updatedAt: new Date() }])
+
+    await postResend()
+
+    const { sql } = dialect.sqlToQuery(firstUpdateWhere())
+    expect(sql).toContain('"invite_status" = $')
+    expect(sql).toMatch(/"invite_token_expires_at" <= \$\d+\)/)
+    expect(sql).toMatch(/"updated_at" <= \$\d+\)/)
+  })
+
+  it('returns 409 COLLAB_ALREADY_MEMBER when the list has an editor, without rotating the token', async () => {
+    vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce(EDITOR_MEMBERSHIP)
 
     const response = await postResend()
 
     const body = await response.json() as { code: string }
-    expect(response.status).toBe(410)
-    expect(body.code).toBe('COLLAB_INVITE_EXPIRED')
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
+  it('returns 409 COLLAB_ALREADY_MEMBER when another invitation is pending on the list', async () => {
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValueOnce({
+        where: vi.fn().mockReturnValueOnce({
+          returning: vi.fn().mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
+        }),
+      }),
+    } as never)
+
+    const response = await postResend()
+
+    const body = await response.json() as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
+    expect(sendMail).not.toHaveBeenCalled()
   })
 
   it('returns 403 when the editor calls resend', async () => {

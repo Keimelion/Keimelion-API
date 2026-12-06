@@ -1,5 +1,5 @@
-import { findActivePendingInvitesForLists } from '../../db/entities/list-invites/list-invites.repository.js'
-import { toMemberSummary, toPendingInviteSummary } from '../../shared/types/collaborator.js'
+import { findOpenInvitesForLists } from '../../db/entities/list-invites/list-invites.repository.js'
+import { toInviteSummary, toMemberSummary } from '../../shared/types/collaborator.js'
 import { InviteStatuses, ListUserRoles } from '@keimelion/sdk/enums'
 import type { CollaboratorSummary } from '../../shared/types/collaborator.js'
 import type { ListRowWithOwner } from '../../shared/types/list.js'
@@ -9,12 +9,12 @@ interface CollaboratorSortable {
   createdAt: Date
 }
 
-// Members come from the already-hydrated `row.listUsers`; only pending invites need a query.
+// Members come from the already-hydrated `row.listUsers`; only open (pending or expired) invites need a query.
 export async function buildCollaboratorsByListId(
   rows: ListRowWithOwner[],
   now: Date = new Date(),
 ): Promise<Map<string, CollaboratorSummary[]>> {
-  const pendingInvites = await findActivePendingInvitesForLists(rows.map((row) => row.id), now)
+  const openInvites = await findOpenInvitesForLists(rows.map((row) => row.id))
 
   const buckets = new Map<string, CollaboratorSortable[]>()
   for (const row of rows) {
@@ -23,9 +23,9 @@ export async function buildCollaboratorsByListId(
       row.listUsers.map((member) => ({ summary: toMemberSummary(member), createdAt: member.createdAt })),
     )
   }
-  for (const invite of pendingInvites) {
+  for (const invite of openInvites) {
     buckets.get(invite.listId)?.push({
-      summary: toPendingInviteSummary(invite),
+      summary: toInviteSummary(invite, now),
       createdAt: invite.createdAt,
     })
   }
