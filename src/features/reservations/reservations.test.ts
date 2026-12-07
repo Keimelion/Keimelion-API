@@ -171,9 +171,17 @@ function mockListItemLookup(listItem: typeof MOCK_LIST_ITEM = MOCK_LIST_ITEM): v
 }
 
 function mockListWithOwnerLookup(
-  options: { deleted?: boolean; ownerUserId?: string; editorUserId?: string; visibility?: ListVisibility } = {},
+  options: {
+    deleted?: boolean
+    ownerUserId?: string
+    editorUserId?: string
+    visibility?: ListVisibility
+    ownerBannedAt?: Date
+  } = {},
 ): void {
-  const owner = { ...OWNER_COLLABORATOR, userId: options.ownerUserId ?? OWNER_USER_ID }
+  const ownerUserId = options.ownerUserId ?? OWNER_USER_ID
+  const ownerUser = { ...OWNER_USER, id: ownerUserId, bannedAt: options.ownerBannedAt ?? null, avatarImage: null }
+  const owner = { ...OWNER_COLLABORATOR, userId: ownerUserId, user: ownerUser }
   const editor = options.editorUserId === undefined
     ? []
     : [{ ...OWNER_COLLABORATOR, role: 'editor' as const, userId: options.editorUserId }]
@@ -255,6 +263,7 @@ function mockOwnerLookup(ownerUserId: string = OWNER_USER_ID): void {
 function mockHydratedReservation(
   reservation: Reservation,
   visibility: ListVisibility = MOCK_LIST.visibility,
+  ownerBannedAt: Date | null = null,
 ): void {
   vi.mocked(db.query.reservations.findFirst).mockResolvedValueOnce({
     ...reservation,
@@ -273,7 +282,7 @@ function mockHydratedReservation(
       list: {
         ...MOCK_LIST,
         visibility,
-        listUsers: [{ ...OWNER_COLLABORATOR, user: { ...OWNER_USER, avatarImage: null } }],
+        listUsers: [{ ...OWNER_COLLABORATOR, user: { ...OWNER_USER, bannedAt: ownerBannedAt, avatarImage: null } }],
       },
     },
   } as never)
@@ -927,6 +936,33 @@ describe('POST /v1/reservations', () => {
     })
   })
 
+  describe('shadow ban', () => {
+    it('returns 404 to a guest when the list owner is banned, like an unknown list, and writes nothing', async () => {
+      mockListItemLookup()
+      mockListWithOwnerLookup({ ownerBannedAt: new Date('2026-12-01') })
+
+      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' })
+
+      const body = await response.json() as ApiErrorBody
+      expect(response.status).toBe(404)
+      expect(body.code).toBe(ErrorCode.NOT_FOUND)
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+      expect(sendMail).not.toHaveBeenCalled()
+    })
+
+    it('returns 404 to a signed-in visitor when the list owner is banned', async () => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuth()
+      mockListItemLookup()
+      mockListWithOwnerLookup({ ownerBannedAt: new Date('2026-12-01') })
+
+      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
+
+      expect(response.status).toBe(404)
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+    })
+  })
+
   describe('validation', () => {
     it('returns 422 when quantityBooked exceeds quantityDesired', async () => {
       const token = await generateTestToken(AUTH_USER.id)
@@ -1021,6 +1057,16 @@ describe('GET /v1/reservations/:id', () => {
     expect(rawBody).not.toContain(ANONYMOUS_TOKEN_HASH)
     expect(rawBody).not.toContain('anonymousTokenHash')
     expect(rawBody).not.toContain('"token"')
+  })
+
+  it('returns 200 to the anonymous holder when the list owner is banned, so the guest can still manage it', async () => {
+    mockHydratedReservation(ANONYMOUS_RESERVATION, MOCK_LIST.visibility, new Date('2026-12-01'))
+
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+
+    const body = reservationsGetResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.reservation.id).toBe(RESERVATION_ID)
   })
 
   it('returns 200 to the anonymous holder after the list went private', async () => {

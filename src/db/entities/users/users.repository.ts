@@ -1,6 +1,6 @@
 import type { DbTransaction } from '../../client.js'
 import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
+import type { SQL, SQLWrapper } from 'drizzle-orm'
 import { db } from '../../../db/client.js'
 import { users } from './users.schema.js'
 import type { User } from './users.schema.js'
@@ -28,6 +28,19 @@ interface InsertDeletionAuditInput {
   reason: DeletionReason
 }
 
+
+
+// Shadow ban (KEI-241): what a deleted or banned account owns or sends stays hidden from everyone else.
+export function selectActiveAccountIds(): SQLWrapper {
+  return db.select({ id: users.id }).from(users).where(and(isNull(users.deletedAt), isNull(users.bannedAt)))
+}
+
+export function selectBannedAccountEmails(): SQLWrapper {
+  return db
+    .select({ email: sql<string>`lower(${users.email})` })
+    .from(users)
+    .where(isNotNull(users.bannedAt))
+}
 
 export function findUserById(id: string): Promise<User | undefined> {
   return db.query.users.findFirst({ where: eq(users.id, id) })

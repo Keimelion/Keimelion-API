@@ -8,12 +8,12 @@ import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
 import { env } from '../../config/env.js'
 import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
-import { toUserDetail } from './user.js'
+import { isActiveAccount, toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
 import { resolveListItemName, toItemCategoriesPublic, toItemSourceDetail } from './item.js'
 import type { ItemRowWithSources } from './item.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
-import type { UserDetail, UserRowWithAvatar } from './user.js'
+import type { AccountState, UserDetail, UserRowWithAvatar } from './user.js'
 import { toListMemberUser } from './collaborator.js'
 import type { CollaboratorSummary } from './collaborator.js'
 import type {
@@ -60,13 +60,18 @@ export function isListMember(listUsers: readonly ListMembership<unknown>[], user
   return listUsers.some((member) => member.userId === userId)
 }
 
-// A private list exists only for its members: anyone else gets the same 404 as an unknown list.
+// Members always see their list. Anyone else sees it only while it is public and its owner's
+// account is active (shadow ban); otherwise they get the same 404 as an unknown list.
 export function isListVisibleTo(
-  list: Pick<List, 'visibility'> & { listUsers: readonly ListMembership<unknown>[] },
+  list: Pick<List, 'visibility'> & { listUsers: readonly ListMembership<AccountState | null>[] },
   userId: string | null,
 ): boolean {
-  if (list.visibility === ListVisibilities.PUBLIC) return true
-  return userId !== null && isListMember(list.listUsers, userId)
+  if (userId !== null && isListMember(list.listUsers, userId)) return true
+  return list.visibility === ListVisibilities.PUBLIC && hasActiveOwner(list.listUsers)
+}
+
+export function hasActiveOwner(listUsers: readonly ListMembership<AccountState | null>[]): boolean {
+  return isActiveAccount(findOwnerUser(listUsers))
 }
 
 export function isListContributor(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {

@@ -1,9 +1,11 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
+import type { SQLWrapper } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { ListUserRole } from '@keimelion/sdk/enums'
 import { listUsers } from './list-users.schema.js'
 import type { ListUser } from './list-users.schema.js'
+import { selectActiveAccountIds } from '../users/users.repository.js'
 
 type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -41,4 +43,11 @@ export async function deleteListEditor(
     )
     .returning()
   return row
+}
+
+export function selectListIdsWithActiveOwner(): SQLWrapper {
+  return db
+    .select({ listId: listUsers.listId })
+    .from(listUsers)
+    .where(and(eq(listUsers.role, ListUserRoles.OWNER), inArray(listUsers.userId, selectActiveAccountIds())))
 }
