@@ -150,7 +150,7 @@ describe('refreshFxRates — happy path', () => {
     )
   })
 
-  it('emits a success log line with updatedCount, asOf, and provider', async () => {
+  it('emits a success log line with updatedCount and asOf, never the provider URL', async () => {
     mockFetchResponse(ECB_SAMPLE_XML)
 
     await refreshFxRates()
@@ -160,10 +160,10 @@ describe('refreshFxRates — happy path', () => {
         job: 'FX rates refresh',
         updatedCount: NON_USD_CODES.length,
         asOf: '2026-10-20T00:00:00.000Z',
-        provider: env.FX_PROVIDER_URL,
       }),
       'FX refresh: rates updated',
     )
+    expect(JSON.stringify(vi.mocked(logger.info).mock.calls)).not.toContain(env.FX_PROVIDER_URL)
   })
 })
 

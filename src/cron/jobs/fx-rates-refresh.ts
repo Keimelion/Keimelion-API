@@ -11,6 +11,7 @@ import { createCronJob } from '../create-cron-job.js'
 const FX_REFRESH_SCHEDULE = '45 3 * * *'
 const USD_RATE_DECIMALS = 8
 const JOB_NAME = 'FX rates refresh'
+// FX_PROVIDER_URL is never logged: a paid provider may carry its API key in the URL query string.
 
 interface EcbSnapshot {
   asOf: Date
@@ -46,7 +47,6 @@ export async function refreshFxRates(): Promise<number> {
       job: JOB_NAME,
       updatedCount: updates.length,
       asOf: snapshot.asOf.toISOString(),
-      provider: env.FX_PROVIDER_URL,
     },
     'FX refresh: rates updated',
   )
@@ -58,7 +58,7 @@ async function fetchEcbSnapshot(): Promise<EcbSnapshot | null> {
     const response = await fetch(env.FX_PROVIDER_URL)
     if (!response.ok) {
       logger.error(
-        { job: JOB_NAME, status: response.status, provider: env.FX_PROVIDER_URL },
+        { job: JOB_NAME, status: response.status },
         'FX provider returned non-2xx; keeping previous rates',
       )
       return null
@@ -66,10 +66,7 @@ async function fetchEcbSnapshot(): Promise<EcbSnapshot | null> {
     const xml = await response.text()
     return parseEcbXml(xml)
   } catch (error) {
-    logger.error(
-      { job: JOB_NAME, error, provider: env.FX_PROVIDER_URL },
-      'FX provider fetch failed; keeping previous rates',
-    )
+    logger.error({ job: JOB_NAME, error }, 'FX provider fetch failed; keeping previous rates')
     return null
   }
 }
