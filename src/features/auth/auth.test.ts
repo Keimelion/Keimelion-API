@@ -6,6 +6,7 @@ import { db } from '../../db/client.js'
 import { env } from '../../config/env.js'
 import { ErrorCode } from '@keimelion/sdk/enums'
 import {
+  EMAIL_MAX_LENGTH,
   RESEND_VERIFICATION_COOLDOWN_SECONDS,
   apiErrorBodySchema,
   forgotPasswordResponseSchema,
@@ -473,6 +474,21 @@ describe('POST /v1/auth/register', () => {
     })
 
     expect(response.status).toBe(422)
+  })
+
+  it('returns 422 without touching the DB when the email is longer than the email columns', async () => {
+    const domain = '@example.com'
+    const response = await apiRequest('/v1/auth/register', {
+      method: 'POST',
+      body: {
+        email: `${'a'.repeat(EMAIL_MAX_LENGTH + 1 - domain.length)}${domain}`,
+        password: 'securepassword123',
+        isCgvAccepted: true,
+      },
+    })
+
+    expect(response.status).toBe(422)
+    expect(db.insert).not.toHaveBeenCalled()
   })
 })
 

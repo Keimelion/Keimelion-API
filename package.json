@@ -32,7 +32,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
-    "@keimelion/sdk": "0.2.0-dev.43",
+    "@keimelion/sdk": "0.2.0-dev.44",
     "archiver": "^8.0.0",
     "bcryptjs": "^3.0.3",
     "croner": "^11.1.0",
