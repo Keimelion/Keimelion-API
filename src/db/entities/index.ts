@@ -24,6 +24,7 @@ export * from './reservation-digests/reservation-digests.schema.js'
 export * from './reports/reports.schema.js'
 export * from './waitlist/waitlist.schema.js'
 export * from './affiliate-clicks/affiliate-clicks.schema.js'
+export * from './daily-stats/daily-stats.schema.js'
 
 export * from './users/users.relations.js'
 export * from './items/items.relations.js'

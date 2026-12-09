@@ -19,6 +19,7 @@
     "db:seed": "tsx src/db/seed/index.ts",
     "db:reset": "tsx src/db/seed/reset.ts",
     "fx:refresh": "tsx src/cron/jobs/fx-rates-refresh.cli.ts",
+    "stats:compute": "tsx src/cron/jobs/compute-daily-stats.cli.ts",
     "mail:dev": "tsx watch src/dev/mail/preview-server.ts",
     "mail:test": "NODE_ENV=production tsx src/dev/mail/send-test-email.ts",
     "mail:assets": "tsx src/dev/mail/render-mail-assets.ts",
@@ -27,7 +28,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
-    "@keimelion/sdk": "0.2.0-dev.40",
+    "@keimelion/sdk": "0.2.0-dev.41",
     "archiver": "^8.0.0",
     "bcryptjs": "^3.0.3",
     "csv-stringify": "^6.8.3",
