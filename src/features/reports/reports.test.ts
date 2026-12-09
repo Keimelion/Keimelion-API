@@ -25,8 +25,8 @@ const REPORT_ID = '00000000-0000-0000-0000-000000000600'
 const SENSITIVE_SNAPSHOT_KEYS = [
   'email',
   'passwordHash',
-  'emailVerifyToken',
-  'passwordResetToken',
+  'emailVerifyTokenHash',
+  'passwordResetTokenHash',
   'refreshToken',
   'accessToken',
   'banReason',
@@ -52,8 +52,8 @@ const TARGET_USER = makeAdminUser({
   username: 'target',
   role: 'user',
   passwordHash: 'secret-hash',
-  emailVerifyToken: 'verify-token',
-  passwordResetToken: 'reset-token',
+  emailVerifyTokenHash: 'verify-token',
+  passwordResetTokenHash: 'reset-token',
   avatarImageId: IMAGE_ID,
 })
 

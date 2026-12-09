@@ -46,7 +46,7 @@ export async function seedListInvites(db: typeof Db): Promise<void> {
         invitedByUserId,
         invitedEmail: fixture.invitedEmail,
         role: ListUserRoles.EDITOR,
-        inviteToken: hashSha256Hex(fixture.rawToken),
+        inviteTokenHash: hashSha256Hex(fixture.rawToken),
         inviteTokenExpiresAt: new Date(now.getTime() + COLLAB_INVITE_TTL_MS),
         inviteStatus: InviteStatuses.PENDING,
       },

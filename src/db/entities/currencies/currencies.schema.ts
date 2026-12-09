@@ -1,4 +1,4 @@
-import { char, numeric, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { char, check, numeric, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { timestamps } from '../../../shared/db/columns.js'
 import { nonNegativeCheck, nonNegativeSmallInt } from '../../../shared/db/checks.js'
@@ -25,7 +25,10 @@ export const currencies = pgTable(
       .default(sql`now()`),
     ...timestamps(),
   },
-  (table) => [nonNegativeCheck(table.decimals)],
+  (table) => [
+    nonNegativeCheck(table.decimals),
+    check('usd_rate_positive_check', sql`${table.usdRate} > 0`),
+  ],
 )
 
 export type Currency = typeof currencies.$inferSelect

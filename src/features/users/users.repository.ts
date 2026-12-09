@@ -22,11 +22,11 @@ import type { ReservationProfileRow } from '../reservations/reservations.types.j
 import { buildStatusOnAction } from '../../db/entities/users/users.status.js'
 
 type SetPasswordResetTokenFields = Partial<
-  Pick<typeof users.$inferInsert, 'passwordResetToken' | 'passwordResetTokenExpiresAt'>
+  Pick<typeof users.$inferInsert, 'passwordResetTokenHash' | 'passwordResetTokenExpiresAt'>
 >
 type ResetPasswordFields = Pick<
   typeof users.$inferInsert,
-  'passwordHash' | 'passwordResetToken' | 'passwordResetTokenExpiresAt'
+  'passwordHash' | 'passwordResetTokenHash' | 'passwordResetTokenExpiresAt'
 >
 
 type UpdateUserProfileFields = Partial<
@@ -48,7 +48,7 @@ export function findUserByEmail(email: string): Promise<UserRowWithAvatar | unde
 }
 
 export function findUserByEmailVerifyToken(token: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.emailVerifyToken, hashSha256Hex(token)) })
+  return db.query.users.findFirst({ where: eq(users.emailVerifyTokenHash, hashSha256Hex(token)) })
 }
 
 export interface NewUserInput extends RegisterRequestParsed {
@@ -70,12 +70,11 @@ export async function insertUser(
       username: input.username,
       passwordHash,
       authProvider: 'email',
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date(),
       isMarketingOptedIn: input.isMarketingOptedIn,
       locale: input.locale,
       ...(input.defaultCurrency !== undefined && { defaultCurrencyCode: input.defaultCurrency }),
-      emailVerifyToken: hashSha256Hex(emailVerifyToken),
+      emailVerifyTokenHash: hashSha256Hex(emailVerifyToken),
       emailVerifyTokenExpiresAt: computeEmailVerifyTokenExpiresAt(now),
       activatedAt: now,
       userStatus: UserStatuses.UNVERIFIED,
@@ -97,7 +96,7 @@ export async function renewEmailVerifyToken(
   const renewedRows = await db
     .update(users)
     .set({
-      emailVerifyToken: hashSha256Hex(emailVerifyToken),
+      emailVerifyTokenHash: hashSha256Hex(emailVerifyToken),
       emailVerifyTokenExpiresAt: computeEmailVerifyTokenExpiresAt(now),
     })
     .where(
@@ -152,7 +151,7 @@ export async function updateUserProfile(
 }
 
 export function findUserByPasswordResetToken(tokenHash: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.passwordResetToken, tokenHash) })
+  return db.query.users.findFirst({ where: eq(users.passwordResetTokenHash, tokenHash) })
 }
 
 export async function setPasswordResetToken(

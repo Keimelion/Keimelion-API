@@ -302,7 +302,7 @@ export async function resetPassword(
 
   await resetUserPassword(user.id, {
     passwordHash: newPasswordHash,
-    passwordResetToken: null,
+    passwordResetTokenHash: null,
     passwordResetTokenExpiresAt: null,
   })
 
@@ -367,7 +367,7 @@ function resolveSessionDenial(user: User): ErrorCode | null {
 async function issuePasswordReset(user: User, rawToken: string, locale: Locale): Promise<void> {
   try {
     await setPasswordResetToken(user.id, {
-      passwordResetToken: hashSha256Hex(rawToken),
+      passwordResetTokenHash: hashSha256Hex(rawToken),
       passwordResetTokenExpiresAt: new Date(
         Date.now() + PASSWORD_RESET_TOKEN_TTL_HOURS * ONE_HOUR_MS,
       ),

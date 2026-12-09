@@ -3,7 +3,7 @@ import { db } from '../../db/client.js'
 import {
   findUsersEligibleForHardDelete,
   hardDeleteUser,
-  insertDeletionAudit,
+  recordHardDeletionAudit,
 } from '../../db/entities/users/users.repository.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { DeletionReason } from '@keimelion/sdk/enums'
@@ -27,7 +27,7 @@ async function runHardDelete(): Promise<number> {
 async function processUser(user: User, reason: DeletionReason): Promise<boolean> {
   try {
     await db.transaction(async (tx) => {
-      await insertDeletionAudit(tx, {
+      await recordHardDeletionAudit(tx, {
         userId: user.id,
         email: user.email,
         deletedAt: user.deletedAt,

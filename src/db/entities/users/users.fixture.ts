@@ -28,13 +28,12 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'user' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2025-06-01T09:15:00Z'),
       activatedAt: new Date('2025-06-01T09:15:00Z'),
       isMarketingOptedIn: true,
       emailVerifiedAt: new Date('2025-06-01T09:20:00Z'),
       lastActiveAt: new Date('2026-04-01T14:20:00Z'),
-      passwordResetToken: hashSha256Hex(DEV_RESET_TOKENS.USER_VALID),
+      passwordResetTokenHash: hashSha256Hex(DEV_RESET_TOKENS.USER_VALID),
       passwordResetTokenExpiresAt: new Date('2099-12-31T23:59:59Z'),
     },
     {
@@ -43,7 +42,6 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'moderator' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2025-03-01T10:00:00Z'),
       activatedAt: new Date('2025-03-01T10:00:00Z'),
       isMarketingOptedIn: false,
@@ -56,7 +54,6 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'admin' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2024-11-01T00:00:00Z'),
       activatedAt: new Date('2024-11-01T00:00:00Z'),
       isMarketingOptedIn: false,
@@ -69,7 +66,6 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: null,
       authProvider: 'google' as const,
       role: 'user' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2025-09-20T16:30:00Z'),
       activatedAt: new Date('2025-09-20T16:30:00Z'),
       isMarketingOptedIn: true,
@@ -82,11 +78,10 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'user' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2026-04-10T08:00:00Z'),
       activatedAt: new Date('2026-04-10T08:00:00Z'),
       isMarketingOptedIn: false,
-      passwordResetToken: hashSha256Hex(DEV_RESET_TOKENS.USER_EXPIRED),
+      passwordResetTokenHash: hashSha256Hex(DEV_RESET_TOKENS.USER_EXPIRED),
       passwordResetTokenExpiresAt: new Date('2024-01-01T00:00:00Z'),
     },
     {
@@ -95,7 +90,6 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'user' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2025-12-10T11:00:00Z'),
       activatedAt: new Date('2025-12-10T11:00:00Z'),
       isMarketingOptedIn: false,
@@ -109,7 +103,6 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'user' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2025-07-04T14:00:00Z'),
       activatedAt: new Date('2025-07-04T14:00:00Z'),
       isMarketingOptedIn: false,
@@ -124,12 +117,11 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'moderator' as const,
-      isCgvAccepted: false,
       cgvAcceptedAt: null,
       activatedAt: null,
       isMarketingOptedIn: false,
       emailVerifiedAt: new Date('2026-11-01T10:00:00Z'),
-      passwordResetToken: hashSha256Hex(DEV_RESET_TOKENS.STAFF_INVITATION),
+      passwordResetTokenHash: hashSha256Hex(DEV_RESET_TOKENS.STAFF_INVITATION),
       passwordResetTokenExpiresAt: new Date('2099-12-31T23:59:59Z'),
     },
     // Invitation link expired before use: the case POST /admin/users/:id/resend-invitation exists for
@@ -139,12 +131,11 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'admin' as const,
-      isCgvAccepted: false,
       cgvAcceptedAt: null,
       activatedAt: null,
       isMarketingOptedIn: false,
       emailVerifiedAt: new Date('2026-10-01T09:00:00Z'),
-      passwordResetToken: hashSha256Hex(DEV_RESET_TOKENS.STAFF_INVITATION_EXPIRED),
+      passwordResetTokenHash: hashSha256Hex(DEV_RESET_TOKENS.STAFF_INVITATION_EXPIRED),
       passwordResetTokenExpiresAt: new Date('2026-10-02T09:00:00Z'),
       createdAt: new Date('2026-10-01T09:00:00Z'),
     },
@@ -154,7 +145,6 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
       role: 'user' as const,
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date('2024-09-01T08:00:00Z'),
       activatedAt: new Date('2024-09-01T08:00:00Z'),
       isMarketingOptedIn: false,
@@ -183,7 +173,7 @@ export async function seedUsers(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(users)
     .values(rows)
-    .onConflictDoNothing({ target: users.email })
+    .onConflictDoNothing()
     .returning({ id: users.id, email: users.email })
   console.log(`  users        ${String(inserted.length)} rows`)
 }

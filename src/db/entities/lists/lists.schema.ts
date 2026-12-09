@@ -1,4 +1,4 @@
-import { date, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
+import { date, index, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import {
   dateRangeCheck,
@@ -28,6 +28,7 @@ export const lists = pgTable(
     ...timestamps(),
   },
   (table) => [
+    index('lists_occasion_type_id_idx').on(table.occasionTypeId),
     nonEmptyCheck(table.title),
     slugCheck(table.slug),
     dateRangeCheck(table.eventDate, { min: MIN_LIST_EVENT_DATE, max: MAX_LIST_EVENT_DATE }),

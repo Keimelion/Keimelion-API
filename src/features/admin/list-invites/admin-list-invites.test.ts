@@ -40,7 +40,7 @@ const PENDING_INVITE_ROW = {
   invitedByUserId: ADMIN_USER.id,
   invitedEmail: 'invitee@example.com',
   role: 'editor' as const,
-  inviteToken: 'a'.repeat(64),
+  inviteTokenHash: 'a'.repeat(64),
   inviteTokenExpiresAt: new Date(Date.now() + 60_000),
   inviteStatus: 'pending' as const,
   acceptedAt: null,

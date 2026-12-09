@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Mock } from 'vitest'
-import { PgDialect } from 'drizzle-orm/pg-core'
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import type { SQL } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import { env } from '../../config/env.js'
 import { images } from '../../db/entities/images/images.schema.js'
 import { lists } from '../../db/entities/lists/lists.schema.js'
+import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import { ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX } from '../../db/entities/item-sources/item-sources.schema.js'
 import { ITEMS_GTIN_UNIQUE_INDEX } from '../../db/entities/items/items.schema.js'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
@@ -54,16 +55,15 @@ const AUTH_USER = {
   authProvider: 'email' as const,
   role: 'user' as const,
   avatarImageId: null,
-  isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
   isGiftReservedEmailOptedIn: false,
   locale: 'fr' as const,
   defaultCurrencyCode: 'USD',
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetToken: null,
+  passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
@@ -2880,5 +2880,22 @@ describe('PUT /v1/lists/:id/items/order', () => {
     })
 
     expect(response.status).toBe(500)
+  })
+})
+
+describe('list_users table integrity guarantees', () => {
+  const { indexes } = getTableConfig(listUsers)
+
+  it('allows a single owner per list', () => {
+    const ownerIndex = indexes.find((index) => index.config.name === 'uniq_list_users_owner')
+    const ownerRowsOnly = ownerIndex?.config.where
+
+    expect(ownerIndex?.config.unique).toBe(true)
+    expect(ownerIndex?.config.columns.map((column) => 'name' in column && column.name)).toEqual([
+      'list_id',
+    ])
+    expect(ownerRowsOnly && new PgDialect().sqlToQuery(ownerRowsOnly).sql).toBe(
+      `"list_users"."role" = '${ListUserRoles.OWNER}'`,
+    )
   })
 })

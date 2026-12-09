@@ -10,6 +10,7 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import {
   AUTH_PROVIDER_VALUES,
@@ -18,7 +19,7 @@ import {
   USER_STATUS_VALUES,
 } from '@keimelion/sdk/enums'
 import { MAX_FIRST_NAME_LENGTH, MAX_LAST_NAME_LENGTH } from '@keimelion/sdk/schemas'
-import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
+import { emailVarchar, timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { localeEnum } from '../../../shared/db/translations.js'
 import { currencies } from '../currencies/currencies.schema.js'
 import { images } from '../images/images.schema.js'
@@ -31,7 +32,7 @@ export const users = pgTable(
   'users',
   {
     id: uuidPrimaryKey(),
-    email: text('email').notNull().unique(),
+    email: emailVarchar('email').notNull(),
     username: varchar('username', { length: 100 }).unique(),
     firstName: varchar('first_name', { length: MAX_FIRST_NAME_LENGTH }),
     lastName: varchar('last_name', { length: MAX_LAST_NAME_LENGTH }),
@@ -42,7 +43,6 @@ export const users = pgTable(
     avatarImageId: uuid('avatar_image_id').references((): AnyPgColumn => images.id, {
       onDelete: 'set null',
     }),
-    isCgvAccepted: boolean('is_cgv_accepted').notNull().default(false),
     cgvAcceptedAt: timestamp('cgv_accepted_at', { withTimezone: true }),
     isMarketingOptedIn: boolean('is_marketing_opted_in').notNull().default(false),
     isGiftReservedEmailOptedIn: boolean('is_gift_reserved_email_opted_in').notNull().default(false),
@@ -52,10 +52,10 @@ export const users = pgTable(
       .notNull()
       .default(SupportedCurrencies.EUR)
       .references(() => currencies.code, { onDelete: 'restrict', onUpdate: 'cascade' }),
-    emailVerifyToken: text('email_verify_token').unique(),
+    emailVerifyTokenHash: text('email_verify_token_hash').unique(),
     emailVerifyTokenExpiresAt: timestamp('email_verify_token_expires_at', { withTimezone: true }),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
-    passwordResetToken: text('password_reset_token'),
+    passwordResetTokenHash: text('password_reset_token_hash'),
     passwordResetTokenExpiresAt: timestamp('password_reset_token_expires_at', {
       withTimezone: true,
     }),
@@ -67,7 +67,10 @@ export const users = pgTable(
     ...timestamps(),
   },
   (table) => [
-    uniqueIndex('users_password_reset_token_idx').on(table.passwordResetToken),
+    uniqueIndex('users_email_lower_unique').on(sql`lower(${table.email})`),
+    index('users_email_idx').on(table.email),
+    index('users_avatar_image_id_idx').on(table.avatarImageId),
+    uniqueIndex('users_password_reset_token_hash_idx').on(table.passwordResetTokenHash),
     index('users_user_status_idx').on(table.userStatus),
   ],
 )

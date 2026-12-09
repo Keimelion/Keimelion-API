@@ -10,6 +10,8 @@ import { createEntityStringifier } from './export/csv-archive-writer.js'
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
 import { reservationDigests } from '../../db/entities/reservation-digests/reservation-digests.schema.js'
+import { users } from '../../db/entities/users/users.schema.js'
+import { userDeletionAudit } from '../../db/entities/user-deletion-audit/user-deletion-audit.schema.js'
 import { reservedTotalExtras } from '../../db/entities/list-items/list-items.repository.js'
 import { ItemStatuses } from '@keimelion/sdk/enums'
 import type { SQL } from 'drizzle-orm'
@@ -32,16 +34,15 @@ const SAFE_USER = {
   authProvider: 'email' as const,
   role: 'user' as const,
   avatarImageId: null,
-  isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
   isGiftReservedEmailOptedIn: false,
   locale: 'fr' as const,
   defaultCurrencyCode: 'USD',
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetToken: null,
+  passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
@@ -73,6 +74,28 @@ describe('GET /v1/users/me', () => {
     usersGetProfileResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.user.email).toBe('user@example.com')
+  })
+
+  it('derives isCgvAccepted from cgvAcceptedAt', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    const userWithoutCgv = { ...SAFE_USER, cgvAcceptedAt: null }
+    vi.mocked(db.query.users.findFirst)
+      .mockResolvedValueOnce(SAFE_USER)
+      .mockResolvedValueOnce(SAFE_USER)
+      .mockResolvedValueOnce(userWithoutCgv)
+      .mockResolvedValueOnce(userWithoutCgv)
+
+    const accepted = usersGetProfileResponseSchema.parse(
+      await (await apiRequest('/v1/users/me', { token })).json(),
+    )
+    const notAccepted = usersGetProfileResponseSchema.parse(
+      await (await apiRequest('/v1/users/me', { token })).json(),
+    )
+
+    expect(accepted.user.isCgvAccepted).toBe(true)
+    expect(accepted.user.cgvAcceptedAt).toEqual(SAFE_USER.cgvAcceptedAt)
+    expect(notAccepted.user.isCgvAccepted).toBe(false)
+    expect(notAccepted.user.cgvAcceptedAt).toBeNull()
   })
 
   it('exposes the email verification deadline: createdAt + grace period while unverified, null once verified', async () => {
@@ -569,7 +592,7 @@ describe('DELETE /v1/users/me', () => {
     expect(setArgs.lastName).toBeNull()
     expect(setArgs.avatarImageId).toBeNull()
     expect(setArgs.passwordHash).toBeNull()
-    expect(setArgs.emailVerifyToken).toBeNull()
+    expect(setArgs.emailVerifyTokenHash).toBeNull()
     expect(setArgs.emailVerifyTokenExpiresAt).toBeNull()
     expect(setArgs.deletedAt).toBeInstanceOf(Date)
     expect(setArgs.userStatus).toBe('pending_deletion')
@@ -581,6 +604,8 @@ describe('DELETE /v1/users/me', () => {
 
     expect(auditArgs.email).toBe(SAFE_USER.email)
     expect(auditArgs.reason).toBe('user_request')
+    expect(auditArgs.deletedAt).toBeInstanceOf(Date)
+    expect(auditArgs).not.toHaveProperty('hardDeletedAt')
   })
 
   it('revokes all access tokens and refresh tokens within the transaction', async () => {
@@ -624,6 +649,32 @@ describe('GET /v1/users/me/export', () => {
     const body = (await response.json()) as { profile: { email: string; passwordHash?: string } }
     expect(body.profile.email).toBe(SAFE_USER.email)
     expect(body.profile).not.toHaveProperty('passwordHash')
+  })
+
+  it('exports isCgvAccepted derived from cgvAcceptedAt in the profile', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    const userWithoutCgv = { ...SAFE_USER, cgvAcceptedAt: null }
+    vi.mocked(db.query.users.findFirst)
+      .mockResolvedValueOnce(SAFE_USER)
+      .mockResolvedValueOnce(SAFE_USER)
+      .mockResolvedValueOnce(userWithoutCgv)
+      .mockResolvedValueOnce(userWithoutCgv)
+    const profileDescriptor = EXPORT_ENTITY_REGISTRY.find(
+      (descriptor) => descriptor.filename === 'profile.csv',
+    )
+
+    const accepted = (await (
+      await apiRequest('/v1/users/me/export?format=json', { token })
+    ).json()) as { profile: { isCgvAccepted: boolean; cgvAcceptedAt: string | null } }
+    const notAccepted = (await (
+      await apiRequest('/v1/users/me/export?format=json', { token })
+    ).json()) as { profile: { isCgvAccepted: boolean; cgvAcceptedAt: string | null } }
+
+    expect(accepted.profile.isCgvAccepted).toBe(true)
+    expect(accepted.profile.cgvAcceptedAt).toBe(SAFE_USER.cgvAcceptedAt.toISOString())
+    expect(notAccepted.profile.isCgvAccepted).toBe(false)
+    expect(notAccepted.profile.cgvAcceptedAt).toBeNull()
+    expect(profileDescriptor?.columns).toContain('isCgvAccepted')
   })
 
   it('returns JSON export by default when format param is absent', async () => {
@@ -767,7 +818,7 @@ describe('GET /v1/users/me/export', () => {
     const keptTokenHash = 'f'.repeat(64)
     const verifiedUserWithKeptToken = {
       ...SAFE_USER,
-      emailVerifyToken: keptTokenHash,
+      emailVerifyTokenHash: keptTokenHash,
       emailVerifyTokenExpiresAt: new Date(Date.now() + ONE_HOUR_MS),
     }
     const token = await generateTestToken(SAFE_USER.id)
@@ -784,7 +835,7 @@ describe('GET /v1/users/me/export', () => {
     expect(rawBody).toContain(SAFE_USER.email)
     expect(rawBody).not.toContain(keptTokenHash)
     expect(rawBody).not.toContain('emailVerifyToken')
-    expect(profileDescriptor?.columns).not.toContain('emailVerifyToken')
+    expect(profileDescriptor?.columns).not.toContain('emailVerifyTokenHash')
     expect(profileDescriptor?.columns).not.toContain('emailVerifyTokenExpiresAt')
   })
 
@@ -1181,7 +1232,7 @@ describe('GET /v1/users/me/export', () => {
       'acceptedAt',
       'createdAt',
     ])
-    expect(descriptor?.columns).not.toContain('inviteToken')
+    expect(descriptor?.columns).not.toContain('inviteTokenHash')
     expect(descriptor?.columns).not.toContain('inviteTokenExpiresAt')
   })
 
@@ -1209,7 +1260,7 @@ describe('GET /v1/users/me/export', () => {
     expect(rows[0]).not.toHaveProperty('id')
   })
 
-  it('fetches list_invites for RGPD and omits inviteToken / inviteTokenExpiresAt from rows', async () => {
+  it('fetches list_invites for RGPD and omits inviteTokenHash / inviteTokenExpiresAt from rows', async () => {
     const descriptor = EXPORT_ENTITY_REGISTRY.find((d) => d.filename === 'list-invites.csv')
     const ownedListId = '00000000-0000-0000-0000-00000000e003'
     const inviteRow = {
@@ -1218,7 +1269,7 @@ describe('GET /v1/users/me/export', () => {
       invitedByUserId: SAFE_USER.id,
       invitedEmail: 'invitee@example.com',
       role: 'editor' as const,
-      inviteToken: 'a'.repeat(64),
+      inviteTokenHash: 'a'.repeat(64),
       inviteTokenExpiresAt: new Date(Date.now() + 60_000),
       inviteStatus: 'pending' as const,
       acceptedAt: null,
@@ -1240,7 +1291,7 @@ describe('GET /v1/users/me/export', () => {
       role: 'editor',
       inviteStatus: 'pending',
     })
-    expect(rows[0]).not.toHaveProperty('inviteToken')
+    expect(rows[0]).not.toHaveProperty('inviteTokenHash')
     expect(rows[0]).not.toHaveProperty('inviteTokenExpiresAt')
     expect(rows[0]).not.toHaveProperty('invitedByUserId')
     expect(rows[0]).not.toHaveProperty('id')
@@ -1283,7 +1334,7 @@ describe('GET /v1/users/me/export', () => {
         invitedByUserId: '00000000-0000-0000-0000-00000000e042',
         invitedEmail: SAFE_USER.email,
         role: 'editor' as const,
-        inviteToken: 'c'.repeat(64),
+        inviteTokenHash: 'c'.repeat(64),
         inviteTokenExpiresAt: new Date('2024-10-01'),
         inviteStatus: 'accepted' as const,
         acceptedAt: new Date('2024-03-02'),
@@ -1324,7 +1375,7 @@ describe('GET /v1/users/me/export', () => {
         invitedByUserId: SAFE_USER.id,
         invitedEmail: 'later@example.com',
         role: 'editor' as const,
-        inviteToken: 'b'.repeat(64),
+        inviteTokenHash: 'b'.repeat(64),
         inviteTokenExpiresAt: new Date('2024-10-01'),
         inviteStatus: 'pending' as const,
         acceptedAt: null,
@@ -2608,6 +2659,40 @@ describe('item_contributions table lifecycle guarantees', () => {
 
   it('deletes the contributions with their item', () => {
     expect(foreignKeyByColumn.get('item_id')).toBe('cascade')
+  })
+})
+
+describe('users table integrity guarantees', () => {
+  const { indexes } = getTableConfig(users)
+
+  it('enforces email uniqueness ignoring case', () => {
+    const emailIndex = indexes.find((index) => index.config.name === 'users_email_lower_unique')
+    const [expression] = emailIndex?.config.columns ?? []
+
+    expect(emailIndex?.config.unique).toBe(true)
+    expect(new PgDialect().sqlToQuery(expression as SQL).sql).toBe('lower("users"."email")')
+  })
+})
+
+describe('user_deletion_audit table integrity guarantees', () => {
+  const { columns, indexes } = getTableConfig(userDeletionAudit)
+
+  it('keeps one audit row per deleted account', () => {
+    const userIdIndex = indexes.find(
+      (index) => index.config.name === 'user_deletion_audit_user_id_unique',
+    )
+
+    expect(userIdIndex?.config.unique).toBe(true)
+    expect(userIdIndex?.config.columns.map((column) => 'name' in column && column.name)).toEqual([
+      'user_id',
+    ])
+  })
+
+  it('leaves hard_deleted_at empty until the account is hard-deleted', () => {
+    const hardDeletedAt = columns.find((column) => column.name === 'hard_deleted_at')
+
+    expect(hardDeletedAt?.notNull).toBe(false)
+    expect(hardDeletedAt?.hasDefault).toBe(false)
   })
 })
 
