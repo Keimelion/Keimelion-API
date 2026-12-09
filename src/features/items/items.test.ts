@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mapColumnsInSQLToAlias } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
+import { drizzle } from 'drizzle-orm/postgres-js'
 import { db } from '../../db/client.js'
+import * as schema from '../../db/entities/index.js'
 import { env } from '../../config/env.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
@@ -93,8 +95,9 @@ function itemWith(sources: SourceRow[]): typeof ITEM_ROW & {
   sources: SourceRow[]
   itemCategories: never[]
   itemTags: never[]
+  trendingScore: number
 } {
-  return { ...ITEM_ROW, sources, itemCategories: [], itemTags: [] }
+  return { ...ITEM_ROW, sources, itemCategories: [], itemTags: [], trendingScore: 0 }
 }
 
 function mockCountChain(total: number): ReturnType<typeof vi.fn> {
@@ -111,7 +114,7 @@ describe('GET /v1/items', () => {
   it('returns 200 with paginated items and embedded sources', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
       itemWith([SOURCE_ROW]),
-      { ...OTHER_ITEM_ROW, sources: [], itemCategories: [], itemTags: [] },
+      { ...OTHER_ITEM_ROW, sources: [], itemCategories: [], itemTags: [], trendingScore: 0 },
     ] as never)
     mockCountChain(2)
 
@@ -195,15 +198,19 @@ describe('GET /v1/items', () => {
   })
 })
 
+const dialect = new PgDialect()
+const renderingDb = drizzle.mock({ schema })
+const TRENDING_SCORE =
+  'coalesce((select "score" from "item_trending_scores" where "item_trending_scores"."item_id" = "items"."id"), 0)'
+
+interface ValidationErrorBody {
+  code: string
+  metadata: { issues: { path: string; message: string }[] }
+}
+
 describe('GET /v1/items search and category filters', () => {
   const CATEGORY_ID = 'abcdef12-3456-4789-8abc-def123456789'
-  const dialect = new PgDialect()
   const ITEMS_QUERY_ALIAS = 'items'
-
-  interface ValidationErrorBody {
-    code: string
-    metadata: { issues: { path: string; message: string }[] }
-  }
 
   function findManyWhere(): SQL | undefined {
     return vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]?.where as SQL | undefined
@@ -389,6 +396,117 @@ describe('GET /v1/items search and category filters', () => {
   })
 })
 
+describe('GET /v1/items trending sort', () => {
+  function renderCatalogQuery(): string {
+    const config = vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]
+    return renderingDb.query.items.findMany(config).toSQL().sql
+  }
+
+  function orderByClause(query: string): string {
+    return query.slice(query.lastIndexOf(' order by '), query.lastIndexOf(' limit '))
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('orders by score desc, then newest first, then id, counting an item without a score as 0', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      { ...itemWith([]), trendingScore: 12 },
+      { ...OTHER_ITEM_ROW, sources: [], itemCategories: [], itemTags: [], trendingScore: 0 },
+    ] as never)
+    mockCountChain(2)
+
+    const response = await apiRequest('/v1/items?sort=trending:desc')
+
+    const body = itemsListResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items.map((item) => [item.id, item.trendingScore])).toEqual([
+      [ITEM_ROW.id, 12],
+      [OTHER_ITEM_ROW.id, 0],
+    ])
+    expect(orderByClause(renderCatalogQuery())).toBe(
+      ` order by ${TRENDING_SCORE} desc, "items"."created_at" desc, "items"."id" asc`,
+    )
+  })
+
+  it('orders trending:asc by score asc with the same tie-breakers', async () => {
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?sort=trending:asc')
+
+    expect(response.status).toBe(200)
+    expect(orderByClause(renderCatalogQuery())).toBe(
+      ` order by ${TRENDING_SCORE} asc, "items"."created_at" desc, "items"."id" asc`,
+    )
+  })
+
+  it('keeps the newest-first order without a sort, and still returns each trending score', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      { ...itemWith([]), trendingScore: 4 },
+    ] as never)
+    mockCountChain(1)
+
+    const response = await apiRequest('/v1/items')
+
+    const body = itemsListResponseSchema.parse(await response.json())
+    expect(body.items[0]?.trendingScore).toBe(4)
+    const query = renderCatalogQuery()
+    expect(orderByClause(query)).toBe(' order by "items"."created_at" desc')
+    expect(query).toContain(`${TRENDING_SCORE} as "trending_score"`)
+  })
+
+  it('paginates the trending order', async () => {
+    mockCountChain(30)
+
+    const response = await apiRequest('/v1/items?sort=trending:desc&page=3&limit=5')
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]).toMatchObject({
+      limit: 5,
+      offset: 10,
+    })
+  })
+
+  it('combines the sort with the query, category and tag filters, on the list and the total', async () => {
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest(
+      '/v1/items?sort=trending:desc&query=lego&category=toys&tag=gaming',
+    )
+
+    expect(response.status).toBe(200)
+    const query = renderCatalogQuery()
+    expect(query).toMatch(
+      /ilike.+with recursive "category_tree".+"tags"\."slug" = \$\d+\)+ order by coalesce/s,
+    )
+    expect(dialect.sqlToQuery(countWhere.mock.calls[0]?.[0] as SQL).params).toEqual([
+      ...Array<string>(4).fill('%lego%'),
+      'toys',
+      'toys',
+      'gaming',
+      'gaming',
+    ])
+  })
+
+  it.each([
+    ['an unknown field', 'popularity:desc'],
+    ['a field the catalog does not sort on', 'createdAt:desc'],
+    ['an unknown direction', 'trending:down'],
+    ['no direction', 'trending'],
+    ['an extra segment', 'trending:desc:asc'],
+    ['an empty value', ''],
+  ])('returns 422 for %s', async (_label, sort) => {
+    const response = await apiRequest(`/v1/items?sort=${sort}`)
+
+    const body = (await response.json()) as ValidationErrorBody
+    expect(response.status).toBe(422)
+    expect(body.code).toBe('UNPROCESSABLE_ENTITY')
+    expect(body.metadata.issues[0]?.path).toMatch(/^sort/)
+    expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
+  })
+})
+
 describe('GET /v1/items/:id', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -438,6 +556,22 @@ describe('GET /v1/items/:id', () => {
     expect(body.item.sources[0]?.sourceUrl).toBe(source.sourceUrl)
     expect(body.item.sources[0]).not.toHaveProperty('originalUrl')
     expect(body.item.sources[0]).not.toHaveProperty('affiliateUrl')
+  })
+
+  it('returns the stored trending score of the item', async () => {
+    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
+      ...itemWith([]),
+      trendingScore: 9,
+    } as never)
+
+    const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
+
+    expect(response.status).toBe(200)
+    expect(itemsGetResponseSchema.parse(await response.json()).item.trendingScore).toBe(9)
+    const config = vi.mocked(db.query.items.findFirst).mock.calls[0]?.[0]
+    expect(renderingDb.query.items.findFirst(config).toSQL().sql).toContain(
+      `${TRENDING_SCORE} as "trending_score"`,
+    )
   })
 
   it('returns 404 when item does not exist', async () => {
@@ -554,6 +688,7 @@ describe('items mapper hydrates tags', () => {
       ...ITEM_ROW,
       sources: [],
       itemCategories: [],
+      trendingScore: 0,
       itemTags: [
         {
           itemId: ITEM_ROW.id,
@@ -581,6 +716,7 @@ describe('items mapper hydrates tags', () => {
         ...ITEM_ROW,
         sources: [],
         itemCategories: [],
+        trendingScore: 0,
         itemTags: [
           {
             itemId: ITEM_ROW.id,

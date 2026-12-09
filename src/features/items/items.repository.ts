@@ -12,6 +12,10 @@ import { listItems } from '../../db/entities/list-items/list-items.schema.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import { items } from '../../db/entities/items/items.schema.js'
 import { ITEM_WITH_SOURCES_WITH } from '../../db/entities/items/items.repository.js'
+import {
+  trendingScoreExtras,
+  trendingScoreOf,
+} from '../../db/entities/item-trending-scores/item-trending-scores.repository.js'
 import { shops } from '../../db/entities/shops/shops.schema.js'
 import { tags } from '../../db/entities/tags/tags.schema.js'
 import { escapeIlikePattern } from '../../shared/db/filter-where.js'
@@ -19,20 +23,31 @@ import { unaccent } from '../../shared/db/unaccent.js'
 import type { ItemRowWithSources } from '../../shared/types/item.js'
 import { getOffset } from '../../shared/utils/pagination.js'
 
-export { findItemByIdWithSources } from '../../db/entities/items/items.repository.js'
-
 const subqueryBuilder = new QueryBuilder()
 const categoryTree = sql.identifier('category_tree')
 const CHILD_CATEGORIES_ALIAS = 'child_categories'
 const childCategories = alias(categories, CHILD_CATEGORIES_ALIAS)
 
-export function findCatalogItems(query: ItemsListQueryParsed): Promise<ItemRowWithSources[]> {
+export interface CatalogItemRow extends ItemRowWithSources {
+  trendingScore: number
+}
+
+export function findCatalogItems(query: ItemsListQueryParsed): Promise<CatalogItemRow[]> {
   return db.query.items.findMany({
     where: buildCatalogWhere(query),
-    orderBy: [desc(items.createdAt)],
+    orderBy: (item) => buildCatalogOrder(item, query.sort),
     limit: query.limit,
     offset: getOffset(query),
     with: ITEM_WITH_SOURCES_WITH,
+    extras: trendingScoreExtras,
+  })
+}
+
+export function findCatalogItemById(id: string): Promise<CatalogItemRow | undefined> {
+  return db.query.items.findFirst({
+    where: eq(items.id, id),
+    with: ITEM_WITH_SOURCES_WITH,
+    extras: trendingScoreExtras,
   })
 }
 
@@ -73,6 +88,18 @@ export function findListsHoldingItems(
       ),
     )
     .where(inArray(listItems.itemId, itemIds))
+}
+
+// Ties on the score (every item without recent activity scores 0) fall back to the newest first,
+// then to the id, so that pages never overlap.
+function buildCatalogOrder(
+  item: typeof items._.columns,
+  sort: ItemsListQueryParsed['sort'],
+): SQL[] {
+  if (sort === undefined) return [desc(item.createdAt)]
+
+  const byScore = sort.direction === 'asc' ? asc : desc
+  return [byScore(trendingScoreOf(item.id)), desc(item.createdAt), asc(item.id)]
 }
 
 function buildCatalogWhere({ query, category, tag }: ItemsListQueryParsed): SQL | undefined {

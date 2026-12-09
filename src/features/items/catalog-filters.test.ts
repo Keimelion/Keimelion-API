@@ -34,6 +34,7 @@ const ITEM_ROW = {
   sources: [],
   itemCategories: [],
   itemTags: [],
+  trendingScore: 0,
 }
 
 const OTHER_ITEM_ROW = {

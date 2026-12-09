@@ -386,6 +386,13 @@
       "when": 1796828559063,
       "tag": "0054_db-schema-hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796834756221,
+      "tag": "0055_item-trending-scores",
+      "breakpoints": true
     }
   ]
 }

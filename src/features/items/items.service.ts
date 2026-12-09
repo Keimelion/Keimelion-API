@@ -11,13 +11,13 @@ import type {
 import { serviceError } from '../../shared/utils/response.js'
 import {
   countCatalogItems,
+  findCatalogItemById,
   findCatalogItems,
   findCatalogTags,
-  findItemByIdWithSources,
   findListsHoldingItems,
 } from './items.repository.js'
+import type { CatalogItemRow } from './items.repository.js'
 import { toItemWithSources } from '../../shared/types/item.js'
-import type { ItemRowWithSources } from '../../shared/types/item.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 
 export async function listItems(
@@ -43,7 +43,7 @@ export async function getItemById(
   locale: Locale,
   userId: string | null,
 ): Promise<ServiceResult<{ item: CatalogItemDetailParsed }>> {
-  const row = await findItemByIdWithSources(id)
+  const row = await findCatalogItemById(id)
   if (!row) return serviceError(ErrorCode.NOT_FOUND)
 
   const listIdsByItemId = await findListIdsByItemId(userId, [row])
@@ -59,7 +59,7 @@ export async function listCatalogTags(): Promise<ServiceResult<{ tags: TagSummar
 
 async function findListIdsByItemId(
   userId: string | null,
-  rows: readonly ItemRowWithSources[],
+  rows: readonly CatalogItemRow[],
 ): Promise<Map<string, string[]>> {
   const listIdsByItemId = new Map<string, string[]>()
   if (userId === null || rows.length === 0) return listIdsByItemId
@@ -75,9 +75,13 @@ async function findListIdsByItemId(
 }
 
 function toCatalogItem(
-  row: ItemRowWithSources,
+  row: CatalogItemRow,
   locale: Locale,
   listIdsByItemId: Map<string, string[]>,
 ): CatalogItemDetailParsed {
-  return { ...toItemWithSources(row, locale), inMyListIds: listIdsByItemId.get(row.id) ?? [] }
+  return {
+    ...toItemWithSources(row, locale),
+    inMyListIds: listIdsByItemId.get(row.id) ?? [],
+    trendingScore: row.trendingScore,
+  }
 }
