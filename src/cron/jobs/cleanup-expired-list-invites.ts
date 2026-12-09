@@ -1,10 +1,11 @@
-import { env } from '../../config/env.js'
 import {
   markExpiredPendingListInvites,
   deleteResolvedListInvitesOlderThan,
 } from '../../db/entities/list-invites/list-invites.repository.js'
 import { ONE_DAY_MS } from '../../shared/utils/time.js'
 import { createCronJob } from '../create-cron-job.js'
+
+const LIST_INVITE_CLEANUP_SCHEDULE = '25 * * * *'
 
 // Pending invites past their expiry become `expired` and are kept until resent, revoked or the
 // list is deleted (product owner decision, KEI-240). GDPR data minimisation: a declined or revoked
@@ -23,6 +24,6 @@ async function runListInviteCleanup(): Promise<number> {
 
 export const cleanupExpiredListInvites = createCronJob({
   name: 'Expired list invite cleanup',
-  intervalMs: env.LIST_INVITE_CLEANUP_INTERVAL_MS,
+  schedule: LIST_INVITE_CLEANUP_SCHEDULE,
   run: runListInviteCleanup,
 })

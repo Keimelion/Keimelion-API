@@ -1,10 +1,11 @@
-import { env } from '../../config/env.js'
 import {
   deleteExpiredUnconfirmedWaitlistEntries,
   deleteWaitlistEntriesLaunchEmailedBefore,
 } from '../../db/entities/waitlist/waitlist.repository.js'
 import { subtractMonths } from '../../shared/utils/time.js'
 import { createCronJob } from '../create-cron-job.js'
+
+const WAITLIST_PURGE_SCHEDULE = '50 * * * *'
 
 // Compliance: the privacy policy promises deletion 12 months after the launch email.
 const LAUNCH_EMAIL_RETENTION_MONTHS = 12
@@ -22,6 +23,6 @@ async function runWaitlistPurge(): Promise<number> {
 
 export const purgeWaitlistEntries = createCronJob({
   name: 'Waitlist entries purge',
-  intervalMs: env.WAITLIST_PURGE_INTERVAL_MS,
+  schedule: WAITLIST_PURGE_SCHEDULE,
   run: runWaitlistPurge,
 })

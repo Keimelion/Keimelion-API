@@ -1,4 +1,3 @@
-import { env } from '../../config/env.js'
 import {
   claimReservationDigests,
   findDueReservationDigests,
@@ -13,8 +12,9 @@ import { ONE_DAY_MS } from '../../shared/utils/time.js'
 import { createCronJob } from '../create-cron-job.js'
 
 // Product rule: an owner or editor gets at most one "a gift was reserved" email a day per list.
-// The job runs every RESERVATION_DIGEST_INTERVAL_MS, so a digest goes out within one interval of
-// its day being over, whatever the process restarts.
+// The job runs every hour, so a digest goes out within an hour of its day being over, whatever the
+// process restarts.
+const RESERVATION_DIGEST_SCHEDULE = '0 * * * *'
 const DIGEST_PERIOD_MS = ONE_DAY_MS
 
 // At most once: digests are claimed before sending, so a provider failure skips that digest
@@ -56,6 +56,6 @@ async function sendReservationDigests(digests: DueReservationDigest[]): Promise<
 
 export const sendReservationDigestsJob = createCronJob({
   name: 'Reservation digest emails',
-  intervalMs: env.RESERVATION_DIGEST_INTERVAL_MS,
+  schedule: RESERVATION_DIGEST_SCHEDULE,
   run: runReservationDigests,
 })

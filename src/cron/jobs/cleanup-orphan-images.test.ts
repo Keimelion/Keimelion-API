@@ -26,16 +26,18 @@ import {
 } from '../../db/entities/images/images.repository.js'
 import { deleteStoredImageFiles, listStoredImageHashes } from '../../features/uploads/image.storage.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_DAY_MS, ONE_HOUR_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { cleanupOrphanImages } from './cleanup-orphan-images.js'
 
-const INTERVAL_MS = env.IMAGE_ORPHAN_CLEANUP_INTERVAL_MS
-const ONE_HOUR_MS = 60 * 60 * 1000
+const START = new Date('2026-12-09T00:00:00.000Z')
+const FIRST_RUN_AT = new Date('2026-12-09T03:15:00.000Z')
 const REFERENCED_HASH = 'a'.repeat(64)
 const ORPHAN_HASH = 'b'.repeat(64)
 
 describe('cleanup-orphan-images cron job', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.setSystemTime(START)
     vi.clearAllMocks()
     vi.mocked(deleteUnreferencedImages).mockResolvedValue(0)
     vi.mocked(listStoredImageHashes).mockResolvedValue([])
@@ -47,20 +49,25 @@ describe('cleanup-orphan-images cron job', () => {
     vi.useRealTimers()
   })
 
-  it('does not run at startup', () => {
+  it('runs daily at 03:15 UTC, not at startup', async () => {
     cleanupOrphanImages.start()
+    await vi.advanceTimersByTimeAsync(FIRST_RUN_AT.getTime() - START.getTime() - ONE_SECOND_MS)
 
     expect(vi.mocked(deleteUnreferencedImages)).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(ONE_SECOND_MS)
+
+    expect(vi.mocked(deleteUnreferencedImages)).toHaveBeenCalledOnce()
   })
 
   it('deletes unreferenced rows older than the grace period', async () => {
     vi.mocked(deleteUnreferencedImages).mockResolvedValueOnce(2)
 
     cleanupOrphanImages.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_DAY_MS)
 
     const createdBefore = vi.mocked(deleteUnreferencedImages).mock.calls[0]?.[0]
-    expect(createdBefore?.getTime()).toBe(Date.now() - env.IMAGE_ORPHAN_GRACE_HOURS * ONE_HOUR_MS)
+    expect(createdBefore?.getTime()).toBe(FIRST_RUN_AT.getTime() - env.IMAGE_ORPHAN_GRACE_HOURS * ONE_HOUR_MS)
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 2 }, 'Orphan image cleanup completed')
   })
 
@@ -71,7 +78,7 @@ describe('cleanup-orphan-images cron job', () => {
       .mockResolvedValueOnce(new Set())
 
     cleanupOrphanImages.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_DAY_MS)
 
     expect(vi.mocked(lockImageHash)).toHaveBeenCalledExactlyOnceWith(ORPHAN_HASH, expect.anything())
     expect(vi.mocked(deleteStoredImageFiles)).toHaveBeenCalledExactlyOnceWith(ORPHAN_HASH)
@@ -88,7 +95,7 @@ describe('cleanup-orphan-images cron job', () => {
       .mockResolvedValueOnce(new Set([ORPHAN_HASH]))
 
     cleanupOrphanImages.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_DAY_MS)
 
     expect(vi.mocked(deleteStoredImageFiles)).not.toHaveBeenCalled()
   })
@@ -99,7 +106,7 @@ describe('cleanup-orphan-images cron job', () => {
     vi.mocked(deleteStoredImageFiles).mockRejectedValueOnce(new Error('EACCES'))
 
     cleanupOrphanImages.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_DAY_MS)
 
     expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
       expect.objectContaining({ hash: ORPHAN_HASH }),

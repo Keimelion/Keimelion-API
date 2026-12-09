@@ -4,13 +4,13 @@ import {
   upsertDailyStats,
 } from '../../db/entities/daily-stats/daily-stats.repository.js'
 import type { UtcDayWindow } from '../../db/entities/daily-stats/daily-stats.repository.js'
-import { ONE_DAY_MS, ONE_MINUTE_MS, subtractDays, toUtcIsoDate } from '../../shared/utils/time.js'
+import { ONE_DAY_MS, subtractDays, toUtcIsoDate } from '../../shared/utils/time.js'
 import { createCronJob } from '../create-cron-job.js'
 
-// The cron runner only knows intervals, not a time of day: the job polls, the first tick after
-// midnight UTC stores the day that just ended and the next ticks of the day find its row and skip.
-// Polling also catches up a day missed while the server was down at midnight.
-const COMPUTE_DAILY_STATS_INTERVAL_MS = 10 * ONE_MINUTE_MS
+// Hourly rather than once at 00:10 UTC: the first run after midnight UTC stores the day that just
+// ended and the next runs of the day find its row and skip, so a run missed while the server was
+// down is caught up within the hour after it restarts.
+const COMPUTE_DAILY_STATS_SCHEDULE = '10 * * * *'
 
 export async function computeDailyStats(date: string): Promise<void> {
   const computedAt = new Date()
@@ -37,6 +37,6 @@ function buildUtcDayWindow(date: string): UtcDayWindow {
 
 export const computeDailyStatsJob = createCronJob({
   name: 'Compute daily stats',
-  intervalMs: COMPUTE_DAILY_STATS_INTERVAL_MS,
+  schedule: COMPUTE_DAILY_STATS_SCHEDULE,
   run: computePreviousDayStatsOnce,
 })

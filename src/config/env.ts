@@ -70,19 +70,12 @@ const baseEnvSchema = z.object({
   EMAIL_FROM: z.string().optional(),
   EMAIL_PROVIDER: z.enum(MAIL_PROVIDER_NAMES).default(DEFAULT_MAIL_PROVIDER),
   MAIL_TEST_TO: z.email().or(z.literal('')).optional(),
-  JWT_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
-  REFRESH_TOKEN_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
-  LIST_INVITE_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
-  EMAIL_VERIFY_TOKEN_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
-  USER_HARD_DELETE_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
-  USER_INACTIVITY_STATUS_INTERVAL_MS: z.coerce.number().int().min(60_000).default(86_400_000),
   USER_HARD_DELETE_GRACE_DAYS: z.coerce.number().int().min(1).default(30),
   REFRESH_TOKEN_EXPIRES_IN: z.coerce.number().int().positive().min(3600).default(2592000),
   FX_REFRESH_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
-  FX_REFRESH_INTERVAL_MS: z.coerce.number().int().min(60_000).default(86_400_000),
   FX_PROVIDER_URL: z
     .url()
     .default('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'),
@@ -91,14 +84,9 @@ const baseEnvSchema = z.object({
   UPLOADS_DIR: z.string().min(1).default('./uploads'),
   UPLOADS_MAX_SIZE_BYTES: z.coerce.number().int().positive().default(10_000_000),
   UPLOADS_PUBLIC_BASE_URL: z.url().default('http://localhost:3000/uploads'),
-  IMAGE_ORPHAN_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(60_000).default(86_400_000),
   IMAGE_ORPHAN_GRACE_HOURS: z.coerce.number().int().min(1).default(24),
   WAITLIST_CONFIRMATION_VALIDITY_DAYS: z.coerce.number().int().min(1).default(7),
-  WAITLIST_PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
-  RESERVATION_DIGEST_INTERVAL_MS: z.coerce.number().int().min(60_000).default(3_600_000),
-  GUEST_RESERVATION_PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).default(86_400_000),
   GUEST_RESERVATION_RETENTION_MONTHS: z.coerce.number().int().min(1).default(6),
-  AFFILIATE_URL_GENERATION_INTERVAL_MS: z.coerce.number().int().min(60_000).default(900_000),
   AMAZON_ASSOCIATE_TAG: z
     .string()
     .regex(AMAZON_ASSOCIATE_TAG_REGEX, 'AMAZON_ASSOCIATE_TAG must only contain letters, digits, _ or -')

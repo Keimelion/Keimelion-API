@@ -19,9 +19,11 @@ import {
   updateCurrencyRate,
 } from '../../db/entities/currencies/currencies.repository.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_DAY_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { fxRatesRefresh, parseEcbXml, refreshFxRates } from './fx-rates-refresh.js'
 
-const INTERVAL_MS = env.FX_REFRESH_INTERVAL_MS
+const START = new Date('2026-12-09T00:00:00.000Z')
+const FIRST_RUN_AT = new Date('2026-12-09T03:45:00.000Z')
 
 const ECB_SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
@@ -237,6 +239,7 @@ describe('refreshFxRates — failure modes leave the DB untouched', () => {
 describe('fxRatesRefresh cron wrapper', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.setSystemTime(START)
     vi.clearAllMocks()
     vi.mocked(findAllNonUsdCurrencyCodes).mockResolvedValue([])
   })
@@ -247,16 +250,15 @@ describe('fxRatesRefresh cron wrapper', () => {
     vi.unstubAllGlobals()
   })
 
-  it('does not run at startup', () => {
-    fxRatesRefresh.start()
-    expect(vi.mocked(findAllNonUsdCurrencyCodes)).not.toHaveBeenCalled()
-  })
-
-  it('runs after the interval elapses', async () => {
+  it('runs daily at 03:45 UTC, not at startup', async () => {
     mockFetchResponse(ECB_SAMPLE_XML)
 
     fxRatesRefresh.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(FIRST_RUN_AT.getTime() - START.getTime() - ONE_SECOND_MS)
+
+    expect(vi.mocked(findAllNonUsdCurrencyCodes)).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(ONE_SECOND_MS)
 
     expect(vi.mocked(findAllNonUsdCurrencyCodes)).toHaveBeenCalledOnce()
   })
@@ -264,7 +266,7 @@ describe('fxRatesRefresh cron wrapper', () => {
   it('stop cancels scheduled runs', async () => {
     fxRatesRefresh.start()
     fxRatesRefresh.stop()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3)
+    await vi.advanceTimersByTimeAsync(ONE_DAY_MS * 3)
 
     expect(vi.mocked(findAllNonUsdCurrencyCodes)).not.toHaveBeenCalled()
   })

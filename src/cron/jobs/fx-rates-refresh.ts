@@ -8,6 +8,7 @@ import { SupportedCurrencies } from '@keimelion/sdk/enums'
 import { logger } from '../../shared/utils/logger.js'
 import { createCronJob } from '../create-cron-job.js'
 
+const FX_REFRESH_SCHEDULE = '45 3 * * *'
 const USD_RATE_DECIMALS = 8
 const JOB_NAME = 'FX rates refresh'
 
@@ -115,6 +116,6 @@ function computeUsdRate(code: string, snapshot: EcbSnapshot, usdPerEur: number):
 
 export const fxRatesRefresh = createCronJob({
   name: JOB_NAME,
-  intervalMs: env.FX_REFRESH_INTERVAL_MS,
+  schedule: FX_REFRESH_SCHEDULE,
   run: refreshFxRates,
 })
