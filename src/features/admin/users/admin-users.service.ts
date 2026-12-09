@@ -82,7 +82,7 @@ export async function createUser(
         username: input.username,
         passwordHash,
         role: input.role,
-        passwordResetToken: invitationToken.hashedToken,
+        passwordResetTokenHash: invitationToken.hashedToken,
         passwordResetTokenExpiresAt: invitationToken.expiresAt,
       }),
     { fallbackErrorCode: ErrorCode.USER_CREATION_FAILED },
@@ -113,7 +113,7 @@ export async function resendStaffInvitation(
 
   const invitationToken = generateStaffInvitationToken()
   const renewedUser = await renewStaffInvitationToken(targetUserId, {
-    passwordResetToken: invitationToken.hashedToken,
+    passwordResetTokenHash: invitationToken.hashedToken,
     passwordResetTokenExpiresAt: invitationToken.expiresAt,
   })
 

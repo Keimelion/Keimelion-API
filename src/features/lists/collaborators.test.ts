@@ -59,16 +59,15 @@ const OWNER_USER = {
   authProvider: 'email' as const,
   role: 'user' as const,
   avatarImageId: null,
-  isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
   isGiftReservedEmailOptedIn: false,
   locale: 'fr' as const,
   defaultCurrencyCode: 'USD',
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02') as Date | null,
-  passwordResetToken: null,
+  passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
@@ -234,7 +233,7 @@ const BASE_INVITE_ROW = {
   invitedByUserId: OWNER_USER.id as string | null,
   invitedEmail: 'invitee@example.com',
   role: 'editor' as const,
-  inviteToken: RAW_TOKEN_HASH,
+  inviteTokenHash: RAW_TOKEN_HASH,
   inviteTokenExpiresAt: new Date(Date.now() + 60_000),
   inviteStatus: 'pending' as const,
   acceptedAt: null as Date | null,
@@ -278,7 +277,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     const mail = await waitForSentMail()
     const acceptUrl = `${WEB_APP_URL}/invites/accept#token=${body.inviteToken}`
     const inserted = valuesSpy.mock.calls[0]?.[0] as {
-      inviteToken: string
+      inviteTokenHash: string
       inviteTokenExpiresAt: Date
     }
     expect(response.status).toBe(201)
@@ -290,7 +289,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     expect(mail.html).toContain('banner-invitation.png')
     expect(mail.text).toContain(`Rejoindre la liste :\n${acceptUrl}`)
     expect(mail.text).toContain("L'invitation est valable 7 jours.")
-    expect(inserted.inviteToken).toBe(sha256Hex(body.inviteToken))
+    expect(inserted.inviteTokenHash).toBe(sha256Hex(body.inviteToken))
     expect(inserted.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
     expect(inserted.inviteTokenExpiresAt.getTime() - before).toBeLessThan(
       SEVEN_DAYS_MS + ONE_MINUTE_MS,
@@ -376,7 +375,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     expect(body.invite.role).toBe('editor')
     expect(body.invite.inviteStatus).toBe('pending')
     expect(body.inviteToken).toMatch(/^[a-f0-9]{64}$/)
-    expect(body.invite).not.toHaveProperty('inviteToken')
+    expect(body.invite).not.toHaveProperty('inviteTokenHash')
     expect(body.invite).not.toHaveProperty('inviteTokenExpiresAt')
   })
 
@@ -835,7 +834,7 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
         invitedByUserId: OWNER_USER.id,
         invitedEmail: 'pending@example.com',
         role: 'editor' as const,
-        inviteToken: RAW_TOKEN_HASH,
+        inviteTokenHash: RAW_TOKEN_HASH,
         inviteTokenExpiresAt: new Date(Date.now() + 60_000),
         inviteStatus: 'pending' as const,
         acceptedAt: null,
@@ -1813,7 +1812,7 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     const json = (await response.json()) as { inviteToken: string }
     const body = collaboratorsResendInviteResponseSchema.parse(json)
     const rotation = setSpy.mock.calls[0]?.[0] as {
-      inviteToken: string
+      inviteTokenHash: string
       inviteTokenExpiresAt: Date
     }
     const mail = await waitForSentMail()
@@ -1821,7 +1820,7 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     expect(body.invite.id).toBe(BASE_INVITE_ROW.id)
     expect(body.invite.inviteStatus).toBe('pending')
     expect(json.inviteToken).not.toBe(RAW_TOKEN)
-    expect(rotation.inviteToken).toBe(sha256Hex(json.inviteToken))
+    expect(rotation.inviteTokenHash).toBe(sha256Hex(json.inviteToken))
     expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
     expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeLessThan(
       SEVEN_DAYS_MS + ONE_MINUTE_MS,
@@ -1893,13 +1892,13 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     const json = (await response.json()) as { inviteToken: string }
     const body = collaboratorsResendInviteResponseSchema.parse(json)
     const rotation = setSpy.mock.calls[0]?.[0] as {
-      inviteToken: string
+      inviteTokenHash: string
       inviteTokenExpiresAt: Date
     }
     expect(response.status).toBe(200)
     expect(body.invite.inviteStatus).toBe('pending')
-    expect(Object.keys(rotation).sort()).toEqual(['inviteToken', 'inviteTokenExpiresAt'])
-    expect(rotation.inviteToken).toBe(sha256Hex(json.inviteToken))
+    expect(Object.keys(rotation).sort()).toEqual(['inviteTokenExpiresAt', 'inviteTokenHash'])
+    expect(rotation.inviteTokenHash).toBe(sha256Hex(json.inviteToken))
     expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
     expect((await waitForSentMail()).html).toContain(`#token=${json.inviteToken}`)
   })

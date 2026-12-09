@@ -21,6 +21,6 @@ export function isEmailVerificationOverdue(user: EmailVerificationFields, now: D
 // expiry cleanup, account deletion / anonymisation, and any future write clearing emailVerifiedAt,
 // otherwise the kept link silently re-verifies the account.
 export const CLEARED_EMAIL_VERIFY_TOKEN = {
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
-} as const satisfies Pick<User, 'emailVerifyToken' | 'emailVerifyTokenExpiresAt'>
+} as const satisfies Pick<User, 'emailVerifyTokenHash' | 'emailVerifyTokenExpiresAt'>

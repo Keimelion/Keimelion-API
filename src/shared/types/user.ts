@@ -41,7 +41,7 @@ export function toUserDetail(user: UserRowWithAvatar): UserDetailParsed {
     role: user.role,
     avatarImageId: user.avatarImageId ?? null,
     avatar: avatarImage ? toImageDetail(avatarImage) : null,
-    isCgvAccepted: user.isCgvAccepted,
+    isCgvAccepted: user.cgvAcceptedAt !== null,
     cgvAcceptedAt: user.cgvAcceptedAt ?? null,
     isMarketingOptedIn: user.isMarketingOptedIn,
     emailPreferences: {

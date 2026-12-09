@@ -342,9 +342,9 @@ describe('GET /v1/admin/users', () => {
     expect(response.status).toBe(200)
     const item = body.items[0]
     expect(item).not.toHaveProperty('passwordHash')
-    expect(item).not.toHaveProperty('emailVerifyToken')
+    expect(item).not.toHaveProperty('emailVerifyTokenHash')
     expect(item).not.toHaveProperty('emailVerifyTokenExpiresAt')
-    expect(item).not.toHaveProperty('passwordResetToken')
+    expect(item).not.toHaveProperty('passwordResetTokenHash')
     expect(item).not.toHaveProperty('passwordResetTokenExpiresAt')
   })
 
@@ -986,7 +986,7 @@ describe('DELETE /v1/admin/users/:id', () => {
     const stored = setSpy.mock.calls[0]?.[0] as {
       deletedAt: Date
       userStatus: string
-      emailVerifyToken: null
+      emailVerifyTokenHash: null
       emailVerifyTokenExpiresAt: null
     }
     messageResponseSchema.parse(body)
@@ -994,7 +994,7 @@ describe('DELETE /v1/admin/users/:id', () => {
     expect(body.message).toBe('User deleted successfully')
     expect(stored.deletedAt).toBeInstanceOf(Date)
     expect(stored.userStatus).toBe('pending_deletion')
-    expect(stored.emailVerifyToken).toBeNull()
+    expect(stored.emailVerifyTokenHash).toBeNull()
     expect(stored.emailVerifyTokenExpiresAt).toBeNull()
   })
 
@@ -1196,8 +1196,8 @@ describe('POST /v1/admin/users', () => {
     const body = (await response.json()) as { user: Record<string, unknown> }
     expect(response.status).toBe(201)
     expect(body.user).not.toHaveProperty('passwordHash')
-    expect(body.user).not.toHaveProperty('passwordResetToken')
-    expect(body.user).not.toHaveProperty('emailVerifyToken')
+    expect(body.user).not.toHaveProperty('passwordResetTokenHash')
+    expect(body.user).not.toHaveProperty('emailVerifyTokenHash')
   })
 
   it('logs at warn level for privileged role (moderator)', async () => {
@@ -1302,10 +1302,10 @@ describe('POST /v1/admin/users', () => {
 
     const emailedToken = /\?token=([a-f0-9]+)/.exec((await waitForSentMail()).text)?.[1] ?? ''
     const inserted = valuesMock.mock.calls[0]?.[0] as {
-      passwordResetToken: string
+      passwordResetTokenHash: string
       passwordResetTokenExpiresAt: Date
     }
-    expect(inserted.passwordResetToken).toBe(
+    expect(inserted.passwordResetTokenHash).toBe(
       createHash('sha256').update(emailedToken).digest('hex'),
     )
     expect(inserted.passwordResetTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(
@@ -1384,14 +1384,13 @@ describe('POST /v1/admin/users', () => {
 
     expect(valuesMock).toHaveBeenCalledOnce()
     const insertedFields = valuesMock.mock.calls[0]?.[0] as Record<string, unknown>
-    expect(insertedFields.isCgvAccepted).toBe(false)
     expect(insertedFields.isMarketingOptedIn).toBe(false)
     expect(insertedFields.cgvAcceptedAt).toBeNull()
-    expect(insertedFields.emailVerifyToken).toBeNull()
+    expect(insertedFields.emailVerifyTokenHash).toBeNull()
     expect(insertedFields.emailVerifyTokenExpiresAt).toBeNull()
     expect(insertedFields.emailVerifiedAt).toBeInstanceOf(Date)
     expect(insertedFields.authProvider).toBe('email')
-    expect(insertedFields.passwordResetToken).toBeDefined()
+    expect(insertedFields.passwordResetTokenHash).toBeDefined()
     expect(insertedFields.passwordResetTokenExpiresAt).toBeInstanceOf(Date)
     expect(insertedFields.activatedAt).toBeNull()
     expect(insertedFields.userStatus).toBe('invited')
@@ -1531,7 +1530,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
       role: 'moderator',
       activatedAt: null,
       userStatus: 'invited',
-      passwordResetToken: 'previous-token-hash',
+      passwordResetTokenHash: 'previous-token-hash',
       passwordResetTokenExpiresAt: new Date('2024-01-02'),
     }),
     avatarImage: null,
@@ -1566,7 +1565,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     where: ReturnType<typeof vi.fn>
   } {
     mockTargetUser(PENDING_STAFF)
-    return mockTokenRenewal([{ ...PENDING_STAFF, passwordResetToken: 'new-token-hash' }])
+    return mockTokenRenewal([{ ...PENDING_STAFF, passwordResetTokenHash: 'new-token-hash' }])
   }
 
   async function postResend(path = RESEND_PATH): Promise<Response> {
@@ -1602,11 +1601,13 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
 
     const emailedToken = /\?token=([a-f0-9]+)/.exec((await waitForSentMail()).text)?.[1] ?? ''
     const stored = set.mock.calls[0]?.[0] as {
-      passwordResetToken: string
+      passwordResetTokenHash: string
       passwordResetTokenExpiresAt: Date
     }
-    expect(stored.passwordResetToken).toBe(createHash('sha256').update(emailedToken).digest('hex'))
-    expect(stored.passwordResetToken).not.toBe(PENDING_STAFF.passwordResetToken)
+    expect(stored.passwordResetTokenHash).toBe(
+      createHash('sha256').update(emailedToken).digest('hex'),
+    )
+    expect(stored.passwordResetTokenHash).not.toBe(PENDING_STAFF.passwordResetTokenHash)
     expect(stored.passwordResetTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(
       TWENTY_FOUR_HOURS_MS,
     )

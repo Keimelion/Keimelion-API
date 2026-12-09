@@ -46,7 +46,7 @@ function isSentByActiveAccount(): SQL {
 
 export function findInviteByTokenHash(tokenHash: string): Promise<ListInvite | undefined> {
   return db.query.listInvites.findFirst({
-    where: and(eq(listInvites.inviteToken, tokenHash), isSentByActiveAccount()),
+    where: and(eq(listInvites.inviteTokenHash, tokenHash), isSentByActiveAccount()),
   })
 }
 
@@ -60,7 +60,7 @@ export function findInviteByTokenHashWithListAndInviter(
   tokenHash: string,
 ): Promise<ReceivedInviteRow | undefined> {
   return db.query.listInvites.findFirst({
-    where: and(eq(listInvites.inviteToken, tokenHash), isSentByActiveAccount()),
+    where: and(eq(listInvites.inviteTokenHash, tokenHash), isSentByActiveAccount()),
     with: RECEIVED_INVITE_RELATIONS,
   })
 }
@@ -153,7 +153,7 @@ export async function insertListInvite(
       listId: input.listId,
       invitedByUserId: input.invitedByUserId,
       invitedEmail: input.invitedEmail,
-      inviteToken: input.inviteTokenHash,
+      inviteTokenHash: input.inviteTokenHash,
       inviteTokenExpiresAt: input.inviteTokenExpiresAt,
     })
     .returning()
@@ -187,7 +187,7 @@ export async function rotateInviteToken(
   const [row] = await tx
     .update(listInvites)
     .set({
-      inviteToken: rotation.inviteTokenHash,
+      inviteTokenHash: rotation.inviteTokenHash,
       inviteTokenExpiresAt: rotation.inviteTokenExpiresAt,
     })
     .where(

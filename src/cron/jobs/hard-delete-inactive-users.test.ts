@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 vi.mock('../../db/entities/users/users.repository.js', () => ({
   findUsersEligibleForHardDelete: vi.fn(),
   hardDeleteUser: vi.fn(),
-  insertDeletionAudit: vi.fn(),
+  recordHardDeletionAudit: vi.fn(),
 }))
 
 vi.mock('../../shared/utils/logger.js', () => ({
@@ -17,7 +17,7 @@ vi.mock('../../shared/utils/logger.js', () => ({
 import {
   findUsersEligibleForHardDelete,
   hardDeleteUser,
-  insertDeletionAudit,
+  recordHardDeletionAudit,
 } from '../../db/entities/users/users.repository.js'
 import { db } from '../../db/client.js'
 import { logger } from '../../shared/utils/logger.js'
@@ -39,16 +39,15 @@ function makeUser(overrides: Partial<User> = {}): User {
     authProvider: 'email',
     role: 'user',
     avatarImageId: null,
-    isCgvAccepted: false,
     cgvAcceptedAt: null,
     isMarketingOptedIn: false,
     isGiftReservedEmailOptedIn: false,
     locale: 'fr' as const,
     defaultCurrencyCode: 'USD',
-    emailVerifyToken: null,
+    emailVerifyTokenHash: null,
     emailVerifyTokenExpiresAt: null,
     emailVerifiedAt: null,
-    passwordResetToken: null,
+    passwordResetTokenHash: null,
     passwordResetTokenExpiresAt: null,
     lastActiveAt: null,
     activatedAt: new Date('2024-01-01'),
@@ -125,16 +124,16 @@ describe('hard-delete-inactive-users cron job', () => {
     )
   })
 
-  it('inserts audit row in same transaction as delete', async () => {
+  it('records the hard deletion in the audit in the same transaction as the delete', async () => {
     const user = makeUser({ deletedAt: new Date('2020-01-01') })
     vi.mocked(findUsersEligibleForHardDelete).mockResolvedValueOnce([
       { user, reason: 'soft_delete_grace' },
     ])
     hardDeleteInactiveUsers.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
-    expect(vi.mocked(insertDeletionAudit)).toHaveBeenCalledOnce()
+    expect(vi.mocked(recordHardDeletionAudit)).toHaveBeenCalledOnce()
     expect(vi.mocked(hardDeleteUser)).toHaveBeenCalledOnce()
-    const insertCall = vi.mocked(insertDeletionAudit).mock.calls[0]
+    const insertCall = vi.mocked(recordHardDeletionAudit).mock.calls[0]
     const deleteCall = vi.mocked(hardDeleteUser).mock.calls[0]
     expect(insertCall).toBeDefined()
     expect(deleteCall).toBeDefined()

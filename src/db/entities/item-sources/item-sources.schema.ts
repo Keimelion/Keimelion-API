@@ -3,6 +3,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { isNotNull, isNull, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
+import { nonNegativeCheck } from '../../../shared/db/checks.js'
 import { currencies } from '../currencies/currencies.schema.js'
 import { items } from '../items/items.schema.js'
 import { shops } from '../shops/shops.schema.js'
@@ -36,6 +37,7 @@ export const itemSources = pgTable(
     ...timestamps(),
   },
   (table) => [
+    index('item_sources_item_id_idx').on(table.itemId),
     index('item_sources_shop_id_idx').on(table.shopId),
     index('item_sources_created_by_user_id_idx').on(table.createdByUserId),
     index('item_sources_pending_affiliate_url_idx')
@@ -47,6 +49,7 @@ export const itemSources = pgTable(
     uniqueIndex(ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX)
       .on(sourceUrlHash(table.sourceUrl))
       .where(isNotNull(table.sourceUrl)),
+    nonNegativeCheck(table.price, { nullable: true }),
   ],
 )
 

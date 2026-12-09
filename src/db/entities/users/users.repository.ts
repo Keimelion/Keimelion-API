@@ -21,7 +21,7 @@ interface EligibleUser {
   reason: DeletionReason
 }
 
-interface InsertDeletionAuditInput {
+interface DeletionAuditInput {
   userId: string
   email: string
   deletedAt: Date | null
@@ -133,14 +133,21 @@ export async function hardDeleteUser(userId: string, tx: DbTransaction): Promise
 
 export async function insertDeletionAudit(
   tx: DbTransaction,
-  input: InsertDeletionAuditInput,
+  input: DeletionAuditInput,
 ): Promise<void> {
-  await tx.insert(userDeletionAudit).values({
-    userId: input.userId,
-    email: input.email,
-    deletedAt: input.deletedAt,
-    reason: input.reason,
-  })
+  await tx.insert(userDeletionAudit).values(input)
+}
+
+// Completes the row written by the deletion request; only accounts without one get a new row.
+export async function recordHardDeletionAudit(
+  tx: DbTransaction,
+  input: DeletionAuditInput,
+): Promise<void> {
+  const hardDeletedAt = new Date()
+  await tx
+    .insert(userDeletionAudit)
+    .values({ ...input, hardDeletedAt })
+    .onConflictDoUpdate({ target: userDeletionAudit.userId, set: { hardDeletedAt } })
 }
 
 export async function updateLastActiveAt(userId: string): Promise<void> {

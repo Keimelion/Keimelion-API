@@ -379,6 +379,13 @@
       "when": 1796826363461,
       "tag": "0053_derive-expired-invite-status",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796828559063,
+      "tag": "0054_db-schema-hardening",
+      "breakpoints": true
     }
   ]
 }

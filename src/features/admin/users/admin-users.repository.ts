@@ -48,7 +48,7 @@ export interface ListUsersFilters {
 }
 
 interface StaffInvitationTokenFields {
-  passwordResetToken: string
+  passwordResetTokenHash: string
   passwordResetTokenExpiresAt: Date
 }
 
@@ -57,7 +57,7 @@ interface AdminInsertUserFields {
   username: string | null
   passwordHash: string
   role: UserRole
-  passwordResetToken: string
+  passwordResetTokenHash: string
   passwordResetTokenExpiresAt: Date
 }
 
@@ -112,12 +112,11 @@ export async function adminInsertUser(fields: AdminInsertUserFields): Promise<Us
       passwordHash: fields.passwordHash,
       role: fields.role,
       authProvider: 'email',
-      isCgvAccepted: false,
       cgvAcceptedAt: null,
       isMarketingOptedIn: false,
       emailVerifiedAt: new Date(),
       ...CLEARED_EMAIL_VERIFY_TOKEN,
-      passwordResetToken: fields.passwordResetToken,
+      passwordResetTokenHash: fields.passwordResetTokenHash,
       passwordResetTokenExpiresAt: fields.passwordResetTokenExpiresAt,
       activatedAt: null,
       userStatus: UserStatuses.INVITED,

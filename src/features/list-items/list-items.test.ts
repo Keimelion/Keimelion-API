@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import { db } from '../../db/client.js'
+import { listItems } from '../../db/entities/list-items/list-items.schema.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
 import { ItemStatuses } from '@keimelion/sdk/enums'
 import {
   listItemsUpdateResponseSchema,
   MAX_CUSTOM_NAME_LENGTH,
+  MAX_QUANTITY_DESIRED,
   MAX_SOURCE_URL_LENGTH,
   messageResponseSchema,
 } from '@keimelion/sdk/schemas'
@@ -20,16 +23,15 @@ const AUTH_USER = {
   authProvider: 'email' as const,
   role: 'user' as const,
   avatarImageId: null,
-  isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
   isGiftReservedEmailOptedIn: false,
   locale: 'fr' as const,
   defaultCurrencyCode: 'USD',
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetToken: null,
+  passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
@@ -560,5 +562,17 @@ describe('DELETE /v1/list-items/:id', () => {
     })
 
     expect(response.status).toBe(401)
+  })
+})
+
+describe('list_items table integrity guarantees', () => {
+  const { checks } = getTableConfig(listItems)
+
+  it('bounds quantity_desired between 1 and the SDK maximum', () => {
+    const quantityCheck = checks.find((check) => check.name === 'quantity_desired_range_check')
+
+    expect(quantityCheck && new PgDialect().sqlToQuery(quantityCheck.value).sql).toBe(
+      `"list_items"."quantity_desired" BETWEEN 1 AND ${String(MAX_QUANTITY_DESIRED)}`,
+    )
   })
 })

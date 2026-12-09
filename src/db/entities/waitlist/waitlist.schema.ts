@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { index, pgTable, text, timestamp, unique, varchar } from 'drizzle-orm/pg-core'
-import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
+import { index, pgTable, timestamp, unique, varchar } from 'drizzle-orm/pg-core'
+import { emailVarchar, timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { localeEnum } from '../../../shared/db/translations.js'
 import { SHA256_HEX_LENGTH } from '../../../shared/utils/hash.js'
 
@@ -8,7 +8,7 @@ export const waitlistEntries = pgTable(
   'waitlist_entries',
   {
     id: uuidPrimaryKey(),
-    email: text('email').notNull(),
+    email: emailVarchar('email').notNull(),
     locale: localeEnum('locale').notNull(),
     consentGivenAt: timestamp('consent_given_at', { withTimezone: true }).notNull(),
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
