@@ -95,7 +95,7 @@ export async function seedFeedback(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(feedback)
     .values(values)
-    .onConflictDoNothing({ target: feedback.id })
+    .onConflictDoNothing()
     .returning({ id: feedback.id })
 
   console.log(`  feedback         ${String(inserted.length)} rows`)

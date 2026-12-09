@@ -96,7 +96,7 @@ export async function seedReservations(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(reservations)
     .values(values)
-    .onConflictDoNothing({ target: reservations.id })
+    .onConflictDoNothing()
     .returning({ id: reservations.id })
 
   console.log(`  reservations     ${String(inserted.length)} rows`)

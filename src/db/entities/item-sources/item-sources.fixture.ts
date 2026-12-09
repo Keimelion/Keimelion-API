@@ -141,7 +141,7 @@ export async function seedItemSources(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(itemSources)
     .values(values)
-    .onConflictDoNothing({ target: itemSources.id })
+    .onConflictDoNothing()
     .returning({ id: itemSources.id })
 
   console.log(`  item_sources     ${String(inserted.length)} rows`)
