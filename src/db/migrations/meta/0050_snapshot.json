@@ -1,5 +1,5 @@
 {
-  "id": "6486baac-039c-42dc-94bf-460771b46452",
+  "id": "876f5b83-cf0a-4602-b1c0-39b238611a85",
   "prevId": "5aabe6db-c891-4038-95d0-f37bf942ecb2",
   "version": "7",
   "dialect": "postgresql",
@@ -434,12 +434,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "active_users": {
-          "name": "active_users",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
         "items_created": {
           "name": "items_created",
           "type": "integer",
@@ -494,10 +488,6 @@
         "new_users_non_negative_check": {
           "name": "new_users_non_negative_check",
           "value": "\"daily_stats\".\"new_users\" >= 0"
-        },
-        "active_users_non_negative_check": {
-          "name": "active_users_non_negative_check",
-          "value": "\"daily_stats\".\"active_users\" >= 0"
         },
         "items_created_non_negative_check": {
           "name": "items_created_non_negative_check",

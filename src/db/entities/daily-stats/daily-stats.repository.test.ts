@@ -15,7 +15,6 @@ const WINDOW = {
 }
 const COUNTS = {
   newUsers: 1,
-  activeUsers: 2,
   itemsCreated: 3,
   reservationsCreated: 4,
   listsCreated: 5,
@@ -47,7 +46,6 @@ describe('countDailyActivity', () => {
     expect(counts).toEqual(COUNTS)
     expect(chains.map((chain) => renderCondition(chain.where).sql)).toEqual([
       '("users"."created_at" >= $1 and "users"."created_at" < $2)',
-      '("users"."last_active_at" >= $1 and "users"."last_active_at" < $2)',
       '("items"."created_at" >= $1 and "items"."created_at" < $2)',
       '("reservations"."created_at" >= $1 and "reservations"."created_at" < $2)',
       '("lists"."created_at" >= $1 and "lists"."created_at" < $2)',
@@ -80,7 +78,7 @@ describe('countDailyActivity', () => {
 
     const counts = await countDailyActivity(WINDOW)
 
-    expect(Object.values(counts)).toEqual([0, 0, 0, 0, 0, 0])
+    expect(Object.values(counts)).toEqual([0, 0, 0, 0, 0])
   })
 })
 

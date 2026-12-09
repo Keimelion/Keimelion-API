@@ -31,7 +31,6 @@ const JUST_BEFORE_MIDNIGHT = new Date('2026-12-08T23:55:00.000Z')
 const FIRST_TICK_AT = new Date('2026-12-09T00:05:00.000Z')
 const COUNTS = {
   newUsers: 12,
-  activeUsers: 48,
   itemsCreated: 30,
   reservationsCreated: 7,
   listsCreated: 5,
@@ -122,7 +121,7 @@ describe('computeDailyStats', () => {
   })
 
   it('upserts the same day key on every re-run, so a re-run overwrites instead of duplicating', async () => {
-    const recounted = { ...COUNTS, activeUsers: 47 }
+    const recounted = { ...COUNTS, itemsCreated: 31 }
     vi.mocked(countDailyActivity).mockResolvedValueOnce(COUNTS).mockResolvedValueOnce(recounted)
 
     await computeDailyStats('2026-12-08')

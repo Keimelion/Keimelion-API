@@ -4,7 +4,6 @@ import { toUtcIsoDate } from '../../shared/utils/time.js'
 import { computeDailyStats, toPreviousUtcIsoDate } from './compute-daily-stats.js'
 
 // Re-computes one UTC day that is over, yesterday by default: `npm run stats:compute -- 2026-12-01`.
-// For an older day, active users only counts the users whose last activity is still on that day.
 const pastIsoDateSchema = isoDateSchema.refine((date) => date < toUtcIsoDate(new Date()), {
   error: 'The day must be over: pass a date before today (UTC)',
 })

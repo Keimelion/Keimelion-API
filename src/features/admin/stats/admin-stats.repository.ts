@@ -8,7 +8,6 @@ export function findDailyStatsBetween(fromDate: string, toDate: string): Promise
     .select({
       date: dailyStats.date,
       newUsers: dailyStats.newUsers,
-      activeUsers: dailyStats.activeUsers,
       itemsCreated: dailyStats.itemsCreated,
       reservationsCreated: dailyStats.reservationsCreated,
       listsCreated: dailyStats.listsCreated,

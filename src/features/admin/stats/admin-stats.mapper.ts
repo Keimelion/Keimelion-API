@@ -9,7 +9,6 @@ export function toAdminDailyStats(row: DailyStatsRow): AdminDailyStats {
   return {
     date: row.date,
     newUsers: row.newUsers,
-    activeUsers: row.activeUsers,
     itemsCreated: row.itemsCreated,
     reservationsCreated: row.reservationsCreated,
     listsCreated: row.listsCreated,

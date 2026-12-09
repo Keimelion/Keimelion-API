@@ -212,7 +212,7 @@ The job keeps `currencies.usd_rate` + `currencies.usd_rate_as_of` current for ev
 
 ### Daily stats
 
-`daily_stats` holds one row per UTC day (new users, active users, items, reservations, lists and list items created that day), read by `GET /v1/admin/stats`. It is a snapshot: rows deleted later (purges, cancellations) do not rewrite past days. Active users are users whose `last_active_at` falls in the day; that column is overwritten on each activity, which is why the job stores a day right after it ends.
+`daily_stats` holds one row per UTC day (new users, items, reservations, lists and list items created that day), read by `GET /v1/admin/stats`. It is a snapshot: rows deleted later (purges, cancellations) do not rewrite past days.
 
 To compute (or re-compute) one past day by hand, e.g. after downtime over midnight:
 
@@ -221,7 +221,7 @@ npm run stats:compute               # yesterday (UTC)
 npm run stats:compute -- 2026-12-01 # a given day that is over
 ```
 
-Re-running a day overwrites its row (upsert on the date). For an older day the active users figure only counts users whose last activity is still on that day.
+Re-running a day overwrites its row (upsert on the date).
 
 ---
 

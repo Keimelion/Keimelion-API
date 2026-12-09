@@ -11,7 +11,6 @@ export const dailyStats = pgTable(
   {
     date: date('date', { mode: 'string' }).primaryKey(),
     newUsers: nonNegativeInt('new_users').notNull(),
-    activeUsers: nonNegativeInt('active_users').notNull(),
     itemsCreated: nonNegativeInt('items_created').notNull(),
     reservationsCreated: nonNegativeInt('reservations_created').notNull(),
     listsCreated: nonNegativeInt('lists_created').notNull(),
@@ -21,7 +20,6 @@ export const dailyStats = pgTable(
   },
   (table) => [
     nonNegativeCheck(table.newUsers),
-    nonNegativeCheck(table.activeUsers),
     nonNegativeCheck(table.itemsCreated),
     nonNegativeCheck(table.reservationsCreated),
     nonNegativeCheck(table.listsCreated),

@@ -15,7 +15,6 @@ export interface UtcDayWindow {
 
 export interface DailyActivityCounts {
   newUsers: number
-  activeUsers: number
   itemsCreated: number
   reservationsCreated: number
   listsCreated: number
@@ -24,16 +23,15 @@ export interface DailyActivityCounts {
 
 // Soft-deleted users and lists are counted on purpose: they were still created that day.
 export async function countDailyActivity(window: UtcDayWindow): Promise<DailyActivityCounts> {
-  const [newUsers, activeUsers, itemsCreated, reservationsCreated, listsCreated, listItemsAdded] =
+  const [newUsers, itemsCreated, reservationsCreated, listsCreated, listItemsAdded] =
     await Promise.all([
       countRowsWithin(users, users.createdAt, window),
-      countRowsWithin(users, users.lastActiveAt, window),
       countRowsWithin(items, items.createdAt, window),
       countRowsWithin(reservations, reservations.createdAt, window),
       countRowsWithin(lists, lists.createdAt, window),
       countRowsWithin(listItems, listItems.createdAt, window),
     ])
-  return { newUsers, activeUsers, itemsCreated, reservationsCreated, listsCreated, listItemsAdded }
+  return { newUsers, itemsCreated, reservationsCreated, listsCreated, listItemsAdded }
 }
 
 export async function hasDailyStatsForDate(date: string): Promise<boolean> {

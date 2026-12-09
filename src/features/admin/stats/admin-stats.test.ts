@@ -36,7 +36,6 @@ function buildDailyStatsRow(overrides: Partial<DailyStatsRow> = {}): DailyStatsR
   return {
     date: '2026-12-08',
     newUsers: 12,
-    activeUsers: 48,
     itemsCreated: 30,
     reservationsCreated: 7,
     listsCreated: 5,
@@ -99,7 +98,6 @@ describe('GET /v1/admin/stats', () => {
     expect(body.items[0]).toEqual({
       date: '2026-12-08',
       newUsers: 12,
-      activeUsers: 48,
       itemsCreated: 30,
       reservationsCreated: 7,
       listsCreated: 5,
