@@ -173,17 +173,23 @@ overwriting the existing files.
 
 ## Background jobs
 
-The API bootstraps a small in-process scheduler (`src/cron/`) that runs lightweight maintenance jobs via `setInterval` from the main server process. Each job's cadence is driven by its own env var so operators can tune it per environment.
+The API bootstraps a small in-process scheduler (`src/cron/`) that runs lightweight maintenance jobs from the main server process. Each job runs on a cron expression evaluated in **UTC**, declared as a constant in its own job file (`src/cron/jobs/`) and registered in `src/cron/index.ts`. A restart or deploy does not shift a job: it runs at its next scheduled time whatever the boot time, and logs that time at boot (`<job> scheduled`, `nextRunAt`). Every job processes whatever is due, so a run missed while the server was down is caught up by the next one. Hourly jobs are spread over the hour and daily jobs over 03:00–03:45 UTC so they do not fire together.
 
-| Job | Env flag(s) | Default cadence | Purpose |
+| Job | Schedule (UTC) | Related env vars | Purpose |
 |---|---|---|---|
-| Expired JWT cleanup | `JWT_CLEANUP_INTERVAL_MS` | 1 h | Deletes expired access-token rows |
-| Expired refresh token cleanup | `REFRESH_TOKEN_CLEANUP_INTERVAL_MS` | 1 h | Deletes expired refresh-token rows |
-| Hard-delete inactive users | `USER_HARD_DELETE_INTERVAL_MS`, `USER_HARD_DELETE_GRACE_DAYS` | 1 h / 30 d | Purges soft-deleted and 24-month-inactive users |
-| Waitlist entries purge | `WAITLIST_PURGE_INTERVAL_MS`, `WAITLIST_CONFIRMATION_VALIDITY_DAYS` | 1 h / 7 d | Deletes unconfirmed signups once their link lapses, and entries 12 months after the launch email |
-| Affiliate URL generation | `AFFILIATE_URL_GENERATION_INTERVAL_MS`, `AMAZON_ASSOCIATE_TAG` | 15 min | Fills `item_sources.affiliate_url` for sources of affiliated shops whose strategy builds links; without `AMAZON_ASSOCIATE_TAG` no Amazon link is generated |
-| **FX rates refresh** | `FX_REFRESH_ENABLED`, `FX_REFRESH_INTERVAL_MS`, `FX_PROVIDER_URL` | 24 h | Refreshes `currencies.usd_rate` from an FX provider |
-| Daily stats | none (constant in the job file) | 10 min | Stores the previous UTC day's activity counters in `daily_stats` on the first tick after midnight UTC; later ticks find the row and skip |
+| Reservation digest emails | `0 * * * *` — hourly at :00 | — | Sends the "a gift was reserved" digest (at most one a day per list), within an hour of its day being over |
+| Expired JWT cleanup | `5 * * * *` — hourly at :05 | — | Deletes expired access-token rows |
+| Daily stats | `10 * * * *` — hourly at :10 | — | Stores the previous UTC day's activity counters in `daily_stats` on the first run after midnight UTC; later runs find the row and skip |
+| Expired refresh token cleanup | `20 * * * *` — hourly at :20 | — | Deletes expired refresh-token rows |
+| Expired list invite cleanup | `25 * * * *` — hourly at :25 | — | Expires pending invites past their expiry, deletes declined / revoked invites 30 days after their resolution |
+| Expired email verify token cleanup | `35 * * * *` — hourly at :35 | — | Clears expired email verification token hashes |
+| Hard-delete inactive users | `40 * * * *` — hourly at :40 | `USER_HARD_DELETE_GRACE_DAYS` (30 d) | Purges soft-deleted and 24-month-inactive users |
+| Waitlist entries purge | `50 * * * *` — hourly at :50 | `WAITLIST_CONFIRMATION_VALIDITY_DAYS` (7 d) | Deletes unconfirmed signups once their link lapses, and entries 12 months after the launch email |
+| Affiliate URL generation | `*/15 * * * *` — every 15 min | `AMAZON_ASSOCIATE_TAG` | Fills `item_sources.affiliate_url` for sources of affiliated shops whose strategy builds links; without `AMAZON_ASSOCIATE_TAG` no Amazon link is generated |
+| Mark inactive users | `0 3 * * *` — daily at 03:00 | — | Moves active accounts with no activity for 12 months to the inactive status |
+| Orphan image cleanup | `15 3 * * *` — daily at 03:15 | `IMAGE_ORPHAN_GRACE_HOURS` (24 h) | Deletes images rows nothing references anymore, then webp files no images row references |
+| Guest reservation data purge | `30 3 * * *` — daily at 03:30 | `GUEST_RESERVATION_RETENTION_MONTHS` (6) | Anonymizes the personal data of reservations made without an account once their retention is over (GDPR) |
+| **FX rates refresh** | `45 3 * * *` — daily at 03:45 | `FX_REFRESH_ENABLED`, `FX_PROVIDER_URL` | Refreshes `currencies.usd_rate` from an FX provider (only when `FX_REFRESH_ENABLED=true`) |
 
 ### FX rates refresh
 
@@ -193,7 +199,7 @@ The job keeps `currencies.usd_rate` + `currencies.usd_rate_as_of` current for ev
 
 **Trigger.** Two mutually-exclusive modes:
 
-- **In-process scheduler.** Set `FX_REFRESH_ENABLED=true` and the server starts an interval-based scheduler (`FX_REFRESH_INTERVAL_MS`, default 24 h). Convenient for single-instance deployments. Not recommended with more than one API replica — every replica would hit the provider.
+- **In-process scheduler.** Set `FX_REFRESH_ENABLED=true` and the server refreshes the rates every day at 03:45 UTC, which picks up the rates the ECB published the previous afternoon. Convenient for single-instance deployments. Not recommended with more than one API replica — every replica would hit the provider.
 - **External scheduler (recommended for production).** Keep `FX_REFRESH_ENABLED=false` and drive a one-shot run from your platform scheduler (host `cron`, Docker Compose profile, Kubernetes CronJob, GitHub Actions, etc.):
 
   ```bash

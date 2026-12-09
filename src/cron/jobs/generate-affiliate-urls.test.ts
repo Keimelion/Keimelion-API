@@ -21,7 +21,6 @@ vi.mock('../../shared/utils/logger.js', () => ({
   },
 }))
 
-import { env } from '../../config/env.js'
 import { db } from '../../db/client.js'
 import {
   findPendingAffiliateSources,
@@ -30,9 +29,12 @@ import {
 import { lockShopIfAffiliated } from '../../db/entities/shops/shops.repository.js'
 import { generateAffiliateUrl } from '../../features/affiliate/affiliate.service.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_HOUR_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { affiliateUrlGeneration, generateAffiliateUrls } from './generate-affiliate-urls.js'
 
 const SOURCE_BATCH_SIZE = 100
+const START = new Date('2026-12-09T00:01:00.000Z')
+const FIRST_RUN_AT = new Date('2026-12-09T00:15:00.000Z')
 const SHOP_ID = '00000000-0000-0000-0000-0000000000a1'
 const AFFILIATE_URL = 'https://www.amazon.fr/dp/B08N5WRWNW?tag=keimelion-21'
 
@@ -148,6 +150,7 @@ describe('generateAffiliateUrls', () => {
 describe('affiliate-url-generation cron job', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.setSystemTime(START)
     vi.clearAllMocks()
   })
 
@@ -162,13 +165,21 @@ describe('affiliate-url-generation cron job', () => {
     expect(findPendingAffiliateSources).not.toHaveBeenCalled()
   })
 
-  it('runs a pass on every interval', async () => {
-    vi.mocked(findPendingAffiliateSources).mockResolvedValueOnce([])
+  it('runs a pass every quarter of an hour, at :00, :15, :30 and :45 UTC', async () => {
+    vi.mocked(findPendingAffiliateSources).mockResolvedValue([])
 
     affiliateUrlGeneration.start()
-    await vi.advanceTimersByTimeAsync(env.AFFILIATE_URL_GENERATION_INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(FIRST_RUN_AT.getTime() - START.getTime() - ONE_SECOND_MS)
+
+    expect(findPendingAffiliateSources).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(ONE_SECOND_MS)
 
     expect(findPendingAffiliateSources).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
+
+    expect(findPendingAffiliateSources).toHaveBeenCalledTimes(5)
     expect(logger.info).toHaveBeenCalledWith(
       { processedCount: 0 },
       'Affiliate URL generation completed',

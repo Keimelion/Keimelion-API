@@ -1,4 +1,3 @@
-import { env } from '../../config/env.js'
 import { db } from '../../db/client.js'
 import {
   findPendingAffiliateSources,
@@ -11,6 +10,7 @@ import { generateAffiliateUrl } from '../../features/affiliate/affiliate.service
 import { logger } from '../../shared/utils/logger.js'
 import { createCronJob } from '../create-cron-job.js'
 
+const AFFILIATE_URL_GENERATION_SCHEDULE = '*/15 * * * *'
 const JOB_NAME = 'Affiliate URL generation'
 const SOURCE_BATCH_SIZE = 100
 
@@ -64,6 +64,6 @@ function storeIfShopStillAffiliated(
 
 export const affiliateUrlGeneration = createCronJob({
   name: JOB_NAME,
-  intervalMs: env.AFFILIATE_URL_GENERATION_INTERVAL_MS,
+  schedule: AFFILIATE_URL_GENERATION_SCHEDULE,
   run: generateAffiliateUrls,
 })

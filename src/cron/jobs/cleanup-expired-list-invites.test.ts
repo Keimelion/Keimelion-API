@@ -12,17 +12,17 @@ vi.mock('../../shared/utils/logger.js', () => ({
   },
 }))
 
-import { env } from '../../config/env.js'
 import {
   markExpiredPendingListInvites,
   deleteResolvedListInvitesOlderThan,
 } from '../../db/entities/list-invites/list-invites.repository.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { cleanupExpiredListInvites } from './cleanup-expired-list-invites.js'
 
-const INTERVAL_MS = env.LIST_INVITE_CLEANUP_INTERVAL_MS
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
 const FROZEN_START = new Date('2026-06-01T00:00:00.000Z')
+const FIRST_RUN_AT = new Date('2026-06-01T00:25:00.000Z')
 
 describe('cleanup-expired-list-invites cron job', () => {
   beforeEach(() => {
@@ -43,14 +43,13 @@ describe('cleanup-expired-list-invites cron job', () => {
     expect(vi.mocked(markExpiredPendingListInvites)).not.toHaveBeenCalled()
   })
 
-  it('marks expired pending invites of every list as expired (no listId filter) after the interval elapses', async () => {
+  it('marks expired pending invites of every list as expired (no listId filter) at :25 UTC', async () => {
     vi.mocked(markExpiredPendingListInvites).mockResolvedValueOnce(3)
 
     cleanupExpiredListInvites.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    const runAt = new Date(FROZEN_START.getTime() + INTERVAL_MS)
-    expect(vi.mocked(markExpiredPendingListInvites)).toHaveBeenCalledExactlyOnceWith({ now: runAt })
+    expect(vi.mocked(markExpiredPendingListInvites)).toHaveBeenCalledExactlyOnceWith({ now: FIRST_RUN_AT })
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 3 }, 'Expired list invite cleanup completed')
   })
 
@@ -59,11 +58,10 @@ describe('cleanup-expired-list-invites cron job', () => {
     vi.mocked(deleteResolvedListInvitesOlderThan).mockResolvedValueOnce(5)
 
     cleanupExpiredListInvites.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    const runAt = FROZEN_START.getTime() + INTERVAL_MS
     expect(vi.mocked(deleteResolvedListInvitesOlderThan)).toHaveBeenCalledExactlyOnceWith(
-      new Date(runAt - THIRTY_DAYS_MS),
+      new Date(FIRST_RUN_AT.getTime() - THIRTY_DAYS_MS),
     )
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 7 }, 'Expired list invite cleanup completed')
   })
@@ -74,11 +72,11 @@ describe('cleanup-expired-list-invites cron job', () => {
     vi.mocked(markExpiredPendingListInvites).mockResolvedValueOnce(1)
 
     cleanupExpiredListInvites.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Expired list invite cleanup failed')
 
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(markExpiredPendingListInvites)).toHaveBeenCalledTimes(2)
   })
@@ -88,7 +86,7 @@ describe('cleanup-expired-list-invites cron job', () => {
 
     cleanupExpiredListInvites.start()
     cleanupExpiredListInvites.stop()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS * 3)
 
     expect(vi.mocked(markExpiredPendingListInvites)).not.toHaveBeenCalled()
   })

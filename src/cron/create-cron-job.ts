@@ -1,3 +1,4 @@
+import { Cron } from 'croner'
 import { logger } from '../shared/utils/logger.js'
 
 export interface CronJob {
@@ -7,14 +8,18 @@ export interface CronJob {
 
 export interface CronJobOptions {
   name: string
-  intervalMs: number
+  schedule: string
   run: () => Promise<number>
 }
 
-export function createCronJob({ name, intervalMs, run }: CronJobOptions): CronJob {
-  let intervalId: ReturnType<typeof setInterval> | null = null
+const SCHEDULE_TIMEZONE = 'UTC'
+
+export function createCronJob({ name, schedule, run }: CronJobOptions): CronJob {
+  let scheduledJob: Cron | null = null
   let isRunning = false
 
+  // Own overlap guard rather than croner's `protect`: a blocked croner job re-checks every 30 s and
+  // fires off its schedule once the previous run ends; here a busy slot is skipped.
   const tick = async (): Promise<void> => {
     if (isRunning) return
 
@@ -31,15 +36,12 @@ export function createCronJob({ name, intervalMs, run }: CronJobOptions): CronJo
 
   return {
     start: () => {
-      intervalId = setInterval(() => {
-        void tick()
-      }, intervalMs)
+      scheduledJob = new Cron(schedule, { timezone: SCHEDULE_TIMEZONE }, tick)
+      logger.info({ schedule, nextRunAt: scheduledJob.nextRun() }, `${name} scheduled`)
     },
     stop: () => {
-      if (intervalId !== null) {
-        clearInterval(intervalId)
-        intervalId = null
-      }
+      scheduledJob?.stop()
+      scheduledJob = null
     },
   }
 }

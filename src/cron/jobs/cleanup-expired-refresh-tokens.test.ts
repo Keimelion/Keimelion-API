@@ -11,16 +11,18 @@ vi.mock('../../shared/utils/logger.js', () => ({
   },
 }))
 
-import { env } from '../../config/env.js'
 import { deleteExpiredRefreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_HOUR_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { cleanupExpiredRefreshTokens } from './cleanup-expired-refresh-tokens.js'
 
-const INTERVAL_MS = env.REFRESH_TOKEN_CLEANUP_INTERVAL_MS
+const START = new Date('2026-12-09T00:00:00.000Z')
+const FIRST_RUN_AT = new Date('2026-12-09T00:20:00.000Z')
 
 describe('cleanup-expired-refresh-tokens cron job', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.setSystemTime(START)
     vi.clearAllMocks()
   })
 
@@ -29,26 +31,26 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
     vi.useRealTimers()
   })
 
-  it('does not run at startup', () => {
+  it('runs hourly at :20 UTC, not at startup', async () => {
+    vi.mocked(deleteExpiredRefreshTokens).mockResolvedValue(0)
+
     cleanupExpiredRefreshTokens.start()
+    await vi.advanceTimersByTimeAsync(FIRST_RUN_AT.getTime() - START.getTime() - ONE_SECOND_MS)
 
     expect(vi.mocked(deleteExpiredRefreshTokens)).not.toHaveBeenCalled()
-  })
 
-  it('runs after the interval elapses', async () => {
-    vi.mocked(deleteExpiredRefreshTokens).mockResolvedValueOnce(3)
-
-    cleanupExpiredRefreshTokens.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
-
+    await vi.advanceTimersByTimeAsync(ONE_SECOND_MS)
     expect(vi.mocked(deleteExpiredRefreshTokens)).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
+    expect(vi.mocked(deleteExpiredRefreshTokens)).toHaveBeenCalledTimes(2)
   })
 
   it('logs the number of deleted rows after each run', async () => {
     vi.mocked(deleteExpiredRefreshTokens).mockResolvedValueOnce(5)
 
     cleanupExpiredRefreshTokens.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 5 }, 'Expired refresh token cleanup completed')
   })
@@ -57,7 +59,7 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
     vi.mocked(deleteExpiredRefreshTokens).mockResolvedValueOnce(0)
 
     cleanupExpiredRefreshTokens.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 0 }, 'Expired refresh token cleanup completed')
   })
@@ -68,12 +70,12 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
     vi.mocked(deleteExpiredRefreshTokens).mockResolvedValueOnce(2)
 
     cleanupExpiredRefreshTokens.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Expired refresh token cleanup failed')
-    expect(vi.mocked(logger.info)).not.toHaveBeenCalled()
+    expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(expect.anything(), 'Expired refresh token cleanup completed')
 
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(deleteExpiredRefreshTokens)).toHaveBeenCalledTimes(2)
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 2 }, 'Expired refresh token cleanup completed')
@@ -87,16 +89,16 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
     vi.mocked(deleteExpiredRefreshTokens).mockReturnValueOnce(firstRunPromise)
 
     cleanupExpiredRefreshTokens.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(deleteExpiredRefreshTokens)).toHaveBeenCalledOnce()
 
     resolveFirst(1)
     await vi.advanceTimersByTimeAsync(0)
 
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
     expect(vi.mocked(deleteExpiredRefreshTokens)).toHaveBeenCalledTimes(2)
   })
 
@@ -105,7 +107,7 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
 
     cleanupExpiredRefreshTokens.start()
     cleanupExpiredRefreshTokens.stop()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS * 3)
 
     expect(vi.mocked(deleteExpiredRefreshTokens)).not.toHaveBeenCalled()
   })

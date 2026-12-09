@@ -12,17 +12,16 @@ vi.mock('../../shared/utils/logger.js', () => ({
   },
 }))
 
-import { env } from '../../config/env.js'
 import {
   deleteExpiredUnconfirmedWaitlistEntries,
   deleteWaitlistEntriesLaunchEmailedBefore,
 } from '../../db/entities/waitlist/waitlist.repository.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { purgeWaitlistEntries } from './purge-waitlist-entries.js'
 
-const INTERVAL_MS = env.WAITLIST_PURGE_INTERVAL_MS
 const START = new Date('2027-03-31T10:00:00.000Z')
-const FIRST_RUN_AT = new Date(START.getTime() + INTERVAL_MS)
+const FIRST_RUN_AT = new Date('2027-03-31T10:50:00.000Z')
 
 describe('purge-waitlist-entries cron job', () => {
   beforeEach(() => {
@@ -48,11 +47,11 @@ describe('purge-waitlist-entries cron job', () => {
     vi.mocked(deleteWaitlistEntriesLaunchEmailedBefore).mockResolvedValueOnce(3)
 
     purgeWaitlistEntries.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(deleteExpiredUnconfirmedWaitlistEntries).toHaveBeenCalledExactlyOnceWith(FIRST_RUN_AT)
     expect(deleteWaitlistEntriesLaunchEmailedBefore).toHaveBeenCalledExactlyOnceWith(
-      new Date('2026-03-31T11:00:00.000Z'),
+      new Date('2026-03-31T10:50:00.000Z'),
     )
     expect(logger.info).toHaveBeenCalledWith(
       { processedCount: 5 },
@@ -67,11 +66,11 @@ describe('purge-waitlist-entries cron job', () => {
     vi.mocked(deleteWaitlistEntriesLaunchEmailedBefore).mockResolvedValue(0)
 
     purgeWaitlistEntries.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(logger.error).toHaveBeenCalledWith({ error }, 'Waitlist entries purge failed')
 
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(deleteExpiredUnconfirmedWaitlistEntries).toHaveBeenCalledTimes(2)
   })
@@ -79,7 +78,7 @@ describe('purge-waitlist-entries cron job', () => {
   it('stop cancels scheduled runs', async () => {
     purgeWaitlistEntries.start()
     purgeWaitlistEntries.stop()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS * 3)
 
     expect(deleteExpiredUnconfirmedWaitlistEntries).not.toHaveBeenCalled()
   })

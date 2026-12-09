@@ -11,6 +11,8 @@ import { reconcileListItemsForUserHardDelete } from '../../features/reservations
 import { logger } from '../../shared/utils/logger.js'
 import { createCronJob } from '../create-cron-job.js'
 
+const USER_HARD_DELETE_SCHEDULE = '40 * * * *'
+
 async function runHardDelete(): Promise<number> {
   const eligibleUsers = await findUsersEligibleForHardDelete(env.USER_HARD_DELETE_GRACE_DAYS)
   let deletedCount = 0
@@ -44,6 +46,6 @@ async function processUser(user: User, reason: DeletionReason): Promise<boolean>
 
 export const hardDeleteInactiveUsers = createCronJob({
   name: 'Hard-delete inactive users',
-  intervalMs: env.USER_HARD_DELETE_INTERVAL_MS,
+  schedule: USER_HARD_DELETE_SCHEDULE,
   run: runHardDelete,
 })

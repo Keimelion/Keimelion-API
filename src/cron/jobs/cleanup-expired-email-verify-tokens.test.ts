@@ -11,13 +11,13 @@ vi.mock('../../shared/utils/logger.js', () => ({
   },
 }))
 
-import { env } from '../../config/env.js'
 import { clearExpiredEmailVerifyTokens } from '../../db/entities/users/users.repository.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { cleanupExpiredEmailVerifyTokens } from './cleanup-expired-email-verify-tokens.js'
 
-const INTERVAL_MS = env.EMAIL_VERIFY_TOKEN_CLEANUP_INTERVAL_MS
 const FROZEN_START = new Date('2026-06-01T00:00:00.000Z')
+const FIRST_RUN_AT = new Date('2026-06-01T00:35:00.000Z')
 
 describe('cleanup-expired-email-verify-tokens cron job', () => {
   beforeEach(() => {
@@ -37,14 +37,13 @@ describe('cleanup-expired-email-verify-tokens cron job', () => {
     expect(vi.mocked(clearExpiredEmailVerifyTokens)).not.toHaveBeenCalled()
   })
 
-  it('clears the tokens expired at run time and logs the cleared count', async () => {
+  it('clears the tokens expired at run time, hourly at :35 UTC, and logs the cleared count', async () => {
     vi.mocked(clearExpiredEmailVerifyTokens).mockResolvedValueOnce(4)
 
     cleanupExpiredEmailVerifyTokens.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    const runAt = new Date(FROZEN_START.getTime() + INTERVAL_MS)
-    expect(vi.mocked(clearExpiredEmailVerifyTokens)).toHaveBeenCalledExactlyOnceWith(runAt)
+    expect(vi.mocked(clearExpiredEmailVerifyTokens)).toHaveBeenCalledExactlyOnceWith(FIRST_RUN_AT)
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
       { processedCount: 4 },
       'Expired email verify token cleanup completed',
@@ -57,11 +56,11 @@ describe('cleanup-expired-email-verify-tokens cron job', () => {
     vi.mocked(clearExpiredEmailVerifyTokens).mockResolvedValueOnce(0)
 
     cleanupExpiredEmailVerifyTokens.start()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Expired email verify token cleanup failed')
 
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(clearExpiredEmailVerifyTokens)).toHaveBeenCalledTimes(2)
   })
@@ -71,7 +70,7 @@ describe('cleanup-expired-email-verify-tokens cron job', () => {
 
     cleanupExpiredEmailVerifyTokens.start()
     cleanupExpiredEmailVerifyTokens.stop()
-    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3)
+    await vi.advanceTimersByTimeAsync(ONE_HOUR_MS * 3)
 
     expect(vi.mocked(clearExpiredEmailVerifyTokens)).not.toHaveBeenCalled()
   })
