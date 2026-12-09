@@ -120,3 +120,9 @@ export async function deleteList(id: string): Promise<List | undefined> {
   const [row] = await db.delete(lists).where(eq(lists.id, id)).returning()
   return row
 }
+
+// Serialises writes scoped to a list (e.g. its single active invitation) until the transaction
+// ends. NO KEY UPDATE: the FK checks of rows inserted under the list (KEY SHARE) are not blocked.
+export async function lockList(id: string, tx: DbTransaction): Promise<void> {
+  await tx.select({ id: lists.id }).from(lists).where(eq(lists.id, id)).for('no key update')
+}

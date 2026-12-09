@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto'
 import { db } from '../../db/client.js'
+import type { DbTransaction } from '../../db/client.js'
 import { ErrorCode, HttpStatus, InviteStatuses, ListUserRoles } from '@keimelion/sdk/enums'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
 import { env } from '../../config/env.js'
@@ -9,7 +10,6 @@ import { ONE_DAY_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
 import { sendMailInBackground } from '../../shared/mail/mail.background.js'
 import { EMAIL_DEFAULT_LOCALE } from '../../shared/mail/mail.locale.js'
-import { runWrite } from '../../shared/utils/admin-write.js'
 import { isPgUniqueViolation } from '../../shared/db/pg-errors.js'
 import { serviceError } from '../../shared/utils/response.js'
 import {
@@ -22,8 +22,8 @@ import {
   countActivePendingInvitesForEmail,
   deleteAcceptedListInvitesForUser,
   findExpiredInviteForEmail,
-  markExpiredPendingListInvites,
   findActivePendingInvitesForEmail,
+  hasOtherActivePendingInvite,
   findInviteById,
   findInviteByIdForList,
   findInviteByTokenHash,
@@ -32,8 +32,12 @@ import {
   rotateInviteToken,
   transitionPendingInvite,
 } from '../../db/entities/list-invites/list-invites.repository.js'
-import { findListById } from '../../db/entities/lists/lists.repository.js'
-import { toInviteDetail, toReceivedInviteSummary } from '../../shared/types/collaborator.js'
+import { findListById, lockList } from '../../db/entities/lists/lists.repository.js'
+import {
+  resolveInviteStatus,
+  toInviteDetail,
+  toReceivedInviteSummary,
+} from '../../shared/types/collaborator.js'
 import { buildListInvitationEmail } from './emails/list-invitation.email.js'
 import { isListOwner } from '../../shared/types/list.js'
 import type { CollaboratorDetail, ReceivedInviteSummary } from '../../shared/types/collaborator.js'
@@ -66,6 +70,14 @@ class InviteResolvedError extends Error {
   override readonly name = 'InviteResolvedError'
 }
 
+// Thrown from inside claimInviteSlot to roll the write back when the list already has another
+// active invitation.
+class InviteSlotTakenError extends Error {
+  override readonly name = 'InviteSlotTakenError'
+}
+
+const INVITE_SLOT_TAKEN = 'slot-taken'
+
 type PendingInviteLookup = { invite: ListInvite } | { errorCode: ErrorCode }
 
 export interface CreateInviteResponse {
@@ -85,37 +97,31 @@ export async function createListInvite(
   const existingEditor = await findActiveEditorForList(list.id)
   if (existingEditor) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
 
-  // An invitation past its expiry leaves the pending state (frees the single pending slot) even
-  // before the cron job runs. Inviting the same address again reissues its expired invitation.
-  await markExpiredPendingListInvites({ listId: list.id })
-  const expiredInvite = await findExpiredInviteForEmail(list.id, input.email)
+  // Inviting the same address again reissues its expired invitation (same row).
+  const now = new Date()
+  const expiredInvite = await findExpiredInviteForEmail(list.id, input.email, now)
   if (expiredInvite) return reissueInvite(list, owner, expiredInvite.id, HttpStatus.CREATED)
 
   const { rawToken, tokenHash, expiresAt } = issueInviteToken()
-
-  // Partial unique index uniq_list_invites_pending_per_list catches a concurrent
-  // pending-invite via runWrite → CONFLICT; mapped to COLLAB_ALREADY_MEMBER below.
-  const outcome = await runWrite(
-    () =>
-      insertListInvite({
+  const invite = await claimInviteSlot(list.id, now, (tx) =>
+    insertListInvite(
+      {
         listId: list.id,
         invitedByUserId: owner.id,
         invitedEmail: input.email,
         inviteTokenHash: tokenHash,
         inviteTokenExpiresAt: expiresAt,
-      }),
-    { fallbackErrorCode: ErrorCode.INTERNAL_ERROR },
+      },
+      tx,
+    ),
   )
-  if ('errorCode' in outcome) {
-    if (outcome.errorCode === ErrorCode.CONFLICT)
-      return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
-    return serviceError(outcome.errorCode)
-  }
+  if (invite === INVITE_SLOT_TAKEN) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
+  if (!invite) return serviceError(ErrorCode.INTERNAL_ERROR)
 
-  logInviteCreated(owner.id, list.id, outcome.row.id)
+  logInviteCreated(owner.id, list.id, invite.id)
   sendListInvitationEmail({ list, owner, invitedEmail: input.email, inviteToken: rawToken })
 
-  return { data: buildInviteResponse(outcome.row, rawToken), httpStatus: HttpStatus.CREATED }
+  return { data: buildInviteResponse(invite, rawToken), httpStatus: HttpStatus.CREATED }
 }
 
 // Only the token hash is stored, so a resend rotates the token: the previous link stops working.
@@ -124,7 +130,7 @@ export async function resendListInvite(
   owner: User,
   inviteId: string,
 ): Promise<ServiceResult<CreateInviteResponse>> {
-  // An expired invitation can only come back to pending while the list has no editor.
+  // An invitation is only reissued while the list has no editor.
   const existingEditor = await findActiveEditorForList(list.id)
   if (existingEditor) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
   return reissueInvite(list, owner, inviteId, HttpStatus.OK)
@@ -201,7 +207,7 @@ export async function declineListInviteById(
   return declinePendingInvite(lookup.invite)
 }
 
-// No expiry filter: an expired pending invite can still be revoked by the owner.
+// No expiry filter: an expired invite can still be revoked by the owner.
 export async function revokeListInvite(
   ownerId: string,
   listId: string,
@@ -210,7 +216,7 @@ export async function revokeListInvite(
   const revoked = await transitionPendingInvite(
     inviteId,
     { inviteStatus: InviteStatuses.REVOKED },
-    { listId, includeExpired: true },
+    { listId },
   )
   if (!revoked) {
     const existingInvite = await findInviteByIdForList(inviteId, listId)
@@ -299,13 +305,16 @@ async function reissueInvite(
 ): Promise<ServiceResult<CreateInviteResponse>> {
   const now = new Date()
   const { rawToken, tokenHash, expiresAt } = issueInviteToken()
-  const rotation = await rotateInviteTokenOrSlotTaken(
-    inviteId,
-    list.id,
-    { tokenHash, expiresAt },
-    now,
+  const rotation = await claimInviteSlot(list.id, now, (tx) =>
+    rotateInviteToken(
+      inviteId,
+      list.id,
+      { inviteTokenHash: tokenHash, inviteTokenExpiresAt: expiresAt },
+      { now, lastSentBefore: new Date(now.getTime() - COLLAB_INVITE_RESEND_COOLDOWN_MS) },
+      tx,
+    ),
   )
-  if (rotation === 'slot-taken') return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
+  if (rotation === INVITE_SLOT_TAKEN) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
   if (!rotation) return explainRejectedResend(inviteId, list.id, now)
 
   logInviteResent(owner.id, list.id, rotation.id)
@@ -318,23 +327,26 @@ async function reissueInvite(
   return { data: buildInviteResponse(rotation, rawToken), httpStatus }
 }
 
-// The partial unique index allows one pending invitation per list: bringing an expired one back
-// while another is pending violates it.
-async function rotateInviteTokenOrSlotTaken(
-  inviteId: string,
+// One active (pending, unexpired) invitation per list; an expired one frees the slot (KEI-240).
+// now() is not immutable, so no partial unique index can express it: the list row lock serialises
+// the invitation writes of a list, and the check runs after the write, as its own statement, so it
+// sees any invitation committed while this transaction waited for the lock.
+async function claimInviteSlot(
   listId: string,
-  token: { tokenHash: string; expiresAt: Date },
   now: Date,
-): Promise<ListInvite | undefined | 'slot-taken'> {
+  write: (tx: DbTransaction) => Promise<ListInvite | undefined>,
+): Promise<ListInvite | undefined | typeof INVITE_SLOT_TAKEN> {
   try {
-    return await rotateInviteToken(
-      inviteId,
-      listId,
-      { inviteTokenHash: token.tokenHash, inviteTokenExpiresAt: token.expiresAt },
-      { now, lastSentBefore: new Date(now.getTime() - COLLAB_INVITE_RESEND_COOLDOWN_MS) },
-    )
+    return await db.transaction(async (tx) => {
+      await lockList(listId, tx)
+      const invite = await write(tx)
+      if (invite && (await hasOtherActivePendingInvite(listId, invite.id, now, tx))) {
+        throw new InviteSlotTakenError('List already has an active invitation')
+      }
+      return invite
+    })
   } catch (error) {
-    if (isPgUniqueViolation(error)) return 'slot-taken'
+    if (error instanceof InviteSlotTakenError) return INVITE_SLOT_TAKEN
     throw error
   }
 }
@@ -377,10 +389,9 @@ async function findPendingInviteByToken(token: string): Promise<PendingInviteLoo
 }
 
 function findPendingInviteRejection(invite: ListInvite): ErrorCode | null {
-  if (invite.inviteStatus === InviteStatuses.EXPIRED) return ErrorCode.COLLAB_INVITE_EXPIRED
-  if (invite.inviteStatus !== InviteStatuses.PENDING)
-    return ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED
-  if (invite.inviteTokenExpiresAt.getTime() <= Date.now()) return ErrorCode.COLLAB_INVITE_EXPIRED
+  const status = resolveInviteStatus(invite, new Date())
+  if (status === InviteStatuses.EXPIRED) return ErrorCode.COLLAB_INVITE_EXPIRED
+  if (status !== InviteStatuses.PENDING) return ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED
   return null
 }
 

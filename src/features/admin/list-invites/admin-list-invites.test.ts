@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
@@ -56,6 +58,21 @@ const EXPIRED_INVITE_ROW = {
   inviteTokenExpiresAt: new Date(Date.now() - 60_000),
 }
 
+const ACCEPTED_PAST_EXPIRY_INVITE_ROW = {
+  ...EXPIRED_INVITE_ROW,
+  id: '00000000-0000-0000-0000-00000000d003',
+  inviteStatus: 'accepted' as const,
+}
+
+const dialect = new PgDialect()
+
+function findManyWhere(): ReturnType<PgDialect['sqlToQuery']> {
+  const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0] as {
+    where: SQL
+  }
+  return dialect.sqlToQuery(findManyArgs.where)
+}
+
 function mockAdminAuth(): void {
   vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ADMIN_ACCESS_TOKEN_ENTRY)
   vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
@@ -85,8 +102,9 @@ describe('GET /v1/admin/collaborator-invites', () => {
     vi.mocked(db.query.listInvites.findMany).mockResolvedValueOnce([
       PENDING_INVITE_ROW,
       EXPIRED_INVITE_ROW,
+      ACCEPTED_PAST_EXPIRY_INVITE_ROW,
     ] as never)
-    mockCountChain(2)
+    mockCountChain(3)
 
     const response = await apiRequest('/v1/admin/collaborator-invites', { token })
 
@@ -102,18 +120,21 @@ describe('GET /v1/admin/collaborator-invites', () => {
     }
     adminCollaboratorInvitesListResponseSchema.parse(body)
     expect(response.status).toBe(200)
-    expect(body.pagination.total).toBe(2)
-    expect(body.items).toHaveLength(2)
+    expect(body.pagination.total).toBe(3)
+    expect(body.items).toHaveLength(3)
     expect(body.items[0]?.role).toBe('editor')
     expect(body.items[0]?.list.id).toBe(LIST_ID)
-    expect(body.items[0]?.isExpired).toBe(false)
-    expect(body.items[1]?.isExpired).toBe(true)
+    expect(body.items.map((item) => [item.inviteStatus, item.isExpired])).toEqual([
+      ['pending', false],
+      ['expired', true],
+      ['accepted', true],
+    ])
     const bodyText = JSON.stringify(body)
     expect(bodyText).not.toContain('inviteToken')
     expect(bodyText).not.toContain('inviteTokenExpiresAt')
   })
 
-  it('passes inviteStatus filter through to the repository', async () => {
+  it('filters pending on the unexpired pending invites', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     vi.mocked(db.query.listInvites.findMany).mockResolvedValueOnce([PENDING_INVITE_ROW] as never)
@@ -123,10 +144,51 @@ describe('GET /v1/admin/collaborator-invites', () => {
       token,
     })
 
-    expect(response.status).toBe(200)
     const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0]
+    const where = findManyWhere()
+    expect(response.status).toBe(200)
     expect(findManyArgs?.limit).toBe(20)
     expect(findManyArgs?.offset).toBe(0)
+    expect(where.sql).toMatch(
+      /"invite_status" = \$\d+ and "list_invites"\."invite_token_expires_at" > \$\d+/,
+    )
+    expect(where.params).toContain('pending')
+  })
+
+  it('filters expired on the pending invites past their expiry, as expired is never stored', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    vi.mocked(db.query.listInvites.findMany).mockResolvedValueOnce([EXPIRED_INVITE_ROW] as never)
+    mockCountChain(1)
+
+    const response = await apiRequest('/v1/admin/collaborator-invites?inviteStatus=expired', {
+      token,
+    })
+
+    const body = adminCollaboratorInvitesListResponseSchema.parse(await response.json())
+    const where = findManyWhere()
+    expect(response.status).toBe(200)
+    expect(body.items[0]?.inviteStatus).toBe('expired')
+    expect(where.sql).toMatch(
+      /"invite_status" = \$\d+ and "list_invites"\."invite_token_expires_at" <= \$\d+/,
+    )
+    expect(where.params).toContain('pending')
+    expect(where.params).not.toContain('expired')
+  })
+
+  it('filters a resolved status on the stored status alone', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/admin/collaborator-invites?inviteStatus=declined', {
+      token,
+    })
+
+    const where = findManyWhere()
+    expect(response.status).toBe(200)
+    expect(where.params).toEqual(['declined'])
+    expect(where.sql).not.toContain('invite_token_expires_at')
   })
 
   it('returns 422 when inviteStatus is not an allowed value', async () => {

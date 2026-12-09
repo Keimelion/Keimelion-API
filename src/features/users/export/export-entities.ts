@@ -27,6 +27,7 @@ import {
   toListItemDetail,
 } from '../../../shared/types/item.js'
 import { toListDetailWithoutCollaborators } from '../../../shared/types/list.js'
+import { resolveInviteStatus } from '../../../shared/types/collaborator.js'
 import { toTagDetail } from '../../../shared/types/tag.js'
 import { toImageDetail } from '../../uploads/images.mapper.js'
 import type { List } from '../../../db/entities/lists/lists.schema.js'
@@ -92,12 +93,12 @@ export interface ExportListInviteRow {
   createdAt: Date
 }
 
-export function toExportListInviteRow(row: ListInvite): ExportListInviteRow {
+export function toExportListInviteRow(row: ListInvite, now: Date): ExportListInviteRow {
   return {
     listId: row.listId,
     invitedEmail: row.invitedEmail,
     role: row.role,
-    inviteStatus: row.inviteStatus,
+    inviteStatus: resolveInviteStatus(row, now),
     acceptedAt: row.acceptedAt ?? null,
     createdAt: row.createdAt,
   }
@@ -351,7 +352,8 @@ const listInvitesEntityDescriptor: ExportEntityDescriptor = {
   columns: ['listId', 'invitedEmail', 'role', 'inviteStatus', 'acceptedAt', 'createdAt'],
   fetchRows: async (userId: string) => {
     const rows = await findListInvitesForExport(userId)
-    return rows.map(toExportListInviteRow)
+    const now = new Date()
+    return rows.map((row) => toExportListInviteRow(row, now))
   },
 }
 

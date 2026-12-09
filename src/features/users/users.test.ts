@@ -1219,7 +1219,7 @@ describe('GET /v1/users/me/export', () => {
       invitedEmail: 'invitee@example.com',
       role: 'editor' as const,
       inviteToken: 'a'.repeat(64),
-      inviteTokenExpiresAt: new Date('2024-10-01'),
+      inviteTokenExpiresAt: new Date(Date.now() + 60_000),
       inviteStatus: 'pending' as const,
       acceptedAt: null,
       acceptedByUserId: null,
@@ -1302,7 +1302,7 @@ describe('GET /v1/users/me/export', () => {
     expect(rows[0]).not.toHaveProperty('acceptedByUserId')
   })
 
-  it('includes listUsers and listInvites keys in the JSON export payload', async () => {
+  it('includes listUsers and listInvites keys in the JSON export payload, an invite past its expiry as expired', async () => {
     const token = await generateTestToken(SAFE_USER.id)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
@@ -1339,13 +1339,14 @@ describe('GET /v1/users/me/export', () => {
     expect(response.status).toBe(200)
     const body = (await response.json()) as {
       listUsers: { role: string }[]
-      listInvites: { invitedEmail: string | null; role: string }[]
+      listInvites: { invitedEmail: string | null; role: string; inviteStatus: string }[]
     }
     expect(body).toHaveProperty('listUsers')
     expect(body).toHaveProperty('listInvites')
     expect(body.listUsers).toHaveLength(1)
     expect(body.listInvites).toHaveLength(1)
     expect(body.listInvites[0]?.invitedEmail).toBe('later@example.com')
+    expect(body.listInvites[0]?.inviteStatus).toBe('expired')
     expect(JSON.stringify(body.listInvites)).not.toContain('inviteToken')
   })
 

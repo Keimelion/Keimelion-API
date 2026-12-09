@@ -1,6 +1,7 @@
 import type { ListInvite } from '../../db/entities/list-invites/list-invites.schema.js'
 import type { List } from '../../db/entities/lists/lists.schema.js'
 import { InviteStatuses } from '@keimelion/sdk/enums'
+import type { InviteStatus } from '@keimelion/sdk/enums'
 import type { ListUserWithUser } from './list.js'
 import type { UserRowWithAvatar } from './user.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
@@ -27,6 +28,25 @@ export interface ReceivedInviteRow extends ListInvite {
   invitedByUser: UserRowWithAvatar | null
 }
 
+export function isInviteTokenExpired(
+  invite: Pick<ListInvite, 'inviteTokenExpiresAt'>,
+  now: Date,
+): boolean {
+  return invite.inviteTokenExpiresAt.getTime() <= now.getTime()
+}
+
+// `expired` is never stored: a pending invitation past its expiry reads as expired. It keeps its
+// row until resent, revoked or the list is deleted (KEI-240), and no longer holds the list's slot.
+export function resolveInviteStatus(
+  invite: Pick<ListInvite, 'inviteStatus' | 'inviteTokenExpiresAt'>,
+  now: Date,
+): InviteStatus {
+  if (invite.inviteStatus === InviteStatuses.PENDING && isInviteTokenExpired(invite, now)) {
+    return InviteStatuses.EXPIRED
+  }
+  return invite.inviteStatus
+}
+
 export function toListMemberUser(user: UserRowWithAvatar): ListMemberUser {
   const { avatarImage } = user
   return {
@@ -48,17 +68,12 @@ export function toMemberSummary(row: ListUserWithUser): CollaboratorSummary {
   }
 }
 
-// A pending invitation past its expiry reads as expired before the cron job marks it.
 export function toInviteSummary(row: ListInvite, now: Date): CollaboratorSummary {
-  const isPastExpiry = row.inviteTokenExpiresAt.getTime() <= now.getTime()
   return {
     inviteId: row.id,
     user: null,
     invitedEmail: row.invitedEmail,
-    status:
-      row.inviteStatus === InviteStatuses.PENDING && isPastExpiry
-        ? InviteStatuses.EXPIRED
-        : row.inviteStatus,
+    status: resolveInviteStatus(row, now),
     role: row.role,
     expiresAt: row.inviteTokenExpiresAt,
   }

@@ -3,7 +3,7 @@ import type { CronJob } from './create-cron-job.js'
 import { affiliateUrlGeneration } from './jobs/generate-affiliate-urls.js'
 import { cleanupExpiredAccessTokens } from './jobs/cleanup-expired-access-tokens.js'
 import { cleanupExpiredRefreshTokens } from './jobs/cleanup-expired-refresh-tokens.js'
-import { cleanupExpiredListInvites } from './jobs/cleanup-expired-list-invites.js'
+import { purgeResolvedListInvites } from './jobs/purge-resolved-list-invites.js'
 import { cleanupExpiredEmailVerifyTokens } from './jobs/cleanup-expired-email-verify-tokens.js'
 import { cleanupOrphanImages } from './jobs/cleanup-orphan-images.js'
 import { fxRatesRefresh } from './jobs/fx-rates-refresh.js'
@@ -17,7 +17,7 @@ import { computeDailyStatsJob } from './jobs/compute-daily-stats.js'
 const jobs: CronJob[] = [
   cleanupExpiredAccessTokens,
   cleanupExpiredRefreshTokens,
-  cleanupExpiredListInvites,
+  purgeResolvedListInvites,
   cleanupExpiredEmailVerifyTokens,
   hardDeleteInactiveUsers,
   markInactiveUsersJob,
