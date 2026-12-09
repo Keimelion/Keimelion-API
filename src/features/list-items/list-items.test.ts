@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
+import { ItemStatuses } from '@keimelion/sdk/enums'
 import {
   listItemsUpdateResponseSchema,
   MAX_CUSTOM_NAME_LENGTH,
@@ -63,7 +64,6 @@ const MOCK_LIST_ITEM = {
   itemId: ITEM_ID,
   quantityDesired: 1,
   quantityReservedTotal: 0,
-  itemStatus: 'available',
   sortOrder: null,
   creatorNote: null,
   customName: null,
@@ -93,9 +93,10 @@ function mockUpdateReturning(row: object): ReturnType<typeof vi.fn> {
 
 function mockListItemOwnershipChain(): void {
   vi.mocked(db.query.listItems.findFirst).mockResolvedValue(MOCK_LIST_ITEM as never)
-  vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-    { ...MOCK_LIST, listUsers: [{ userId: AUTH_USER.id, role: "owner" as const, user: AUTH_USER }] } as never,
-  )
+  vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+    ...MOCK_LIST,
+    listUsers: [{ userId: AUTH_USER.id, role: 'owner' as const, user: AUTH_USER }],
+  } as never)
 }
 
 describe('POST /v1/list-items', () => {
@@ -143,10 +144,52 @@ describe('PATCH /v1/list-items/:id', () => {
       body: { quantityDesired: 3 },
     })
 
-    const body = await response.json() as { listItem: { quantityDesired: number } }
+    const body = (await response.json()) as { listItem: { quantityDesired: number } }
     listItemsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.listItem.quantityDesired).toBe(3)
+  })
+
+  it('flips itemStatus from reserved to available when quantityDesired is raised above the reserved total', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListItemOwnershipChain()
+    mockUpdateReturning({ ...MOCK_LIST_ITEM, quantityDesired: 3, quantityReservedTotal: 2 })
+
+    const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { quantityDesired: 3 },
+    })
+
+    const body = listItemsUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.listItem).toMatchObject({
+      quantityDesired: 3,
+      quantityReservedTotal: 2,
+      itemStatus: ItemStatuses.AVAILABLE,
+    })
+  })
+
+  it('flips itemStatus from available to reserved when quantityDesired is lowered below the reserved total', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListItemOwnershipChain()
+    mockUpdateReturning({ ...MOCK_LIST_ITEM, quantityDesired: 1, quantityReservedTotal: 2 })
+
+    const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { quantityDesired: 1 },
+    })
+
+    const body = listItemsUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.listItem).toMatchObject({
+      quantityDesired: 1,
+      quantityReservedTotal: 2,
+      itemStatus: ItemStatuses.RESERVED,
+    })
   })
 
   it('returns 200 when updating creatorNote to null', async () => {
@@ -190,23 +233,26 @@ describe('PATCH /v1/list-items/:id', () => {
     expect(set).toHaveBeenCalledWith({ customName: CUSTOM_NAME })
   })
 
-  it.each([null, '   '])('returns 200 and clears the customName when %j is sent', async (customName) => {
-    const token = await generateTestToken(AUTH_USER.id)
-    mockAuthChain()
-    mockListItemOwnershipChain()
-    const set = mockUpdateReturning(MOCK_LIST_ITEM)
+  it.each([null, '   '])(
+    'returns 200 and clears the customName when %j is sent',
+    async (customName) => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+      mockListItemOwnershipChain()
+      const set = mockUpdateReturning(MOCK_LIST_ITEM)
 
-    const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
-      method: 'PATCH',
-      token,
-      body: { customName },
-    })
+      const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
+        method: 'PATCH',
+        token,
+        body: { customName },
+      })
 
-    const body = listItemsUpdateResponseSchema.parse(await response.json())
-    expect(response.status).toBe(200)
-    expect(body.listItem.customName).toBeNull()
-    expect(set).toHaveBeenCalledWith({ customName: null })
-  })
+      const body = listItemsUpdateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body.listItem.customName).toBeNull()
+      expect(set).toHaveBeenCalledWith({ customName: null })
+    },
+  )
 
   it('returns 422 when customName exceeds the maximum length', async () => {
     const token = await generateTestToken(AUTH_USER.id)
@@ -218,7 +264,9 @@ describe('PATCH /v1/list-items/:id', () => {
       body: { customName: TOO_LONG_CUSTOM_NAME },
     })
 
-    const body = await response.json() as { metadata: { issues: { path: string; message: string }[] } }
+    const body = (await response.json()) as {
+      metadata: { issues: { path: string; message: string }[] }
+    }
     expect(response.status).toBe(422)
     expect(body.metadata.issues[0]?.path).toBe('customName')
     expect(body.metadata.issues[0]?.message).toBe(
@@ -246,28 +294,34 @@ describe('PATCH /v1/list-items/:id', () => {
     expect(vi.mocked(db.query.itemSources.findFirst)).not.toHaveBeenCalled()
   })
 
-  it.each([null, '   '])('returns 200 and clears the customUrl when %j is sent', async (customUrl) => {
-    const token = await generateTestToken(AUTH_USER.id)
-    mockAuthChain()
-    mockListItemOwnershipChain()
-    const set = mockUpdateReturning(MOCK_LIST_ITEM)
+  it.each([null, '   '])(
+    'returns 200 and clears the customUrl when %j is sent',
+    async (customUrl) => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+      mockListItemOwnershipChain()
+      const set = mockUpdateReturning(MOCK_LIST_ITEM)
 
-    const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
-      method: 'PATCH',
-      token,
-      body: { customUrl },
-    })
+      const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
+        method: 'PATCH',
+        token,
+        body: { customUrl },
+      })
 
-    const body = listItemsUpdateResponseSchema.parse(await response.json())
-    expect(response.status).toBe(200)
-    expect(body.listItem.customUrl).toBeNull()
-    expect(set).toHaveBeenCalledWith({ customUrl: null })
-  })
+      const body = listItemsUpdateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body.listItem.customUrl).toBeNull()
+      expect(set).toHaveBeenCalledWith({ customUrl: null })
+    },
+  )
 
   it.each([
     ['is not HTTPS', 'http://tiny-shop.example/product/42'],
     ['is not a URL', 'not a url'],
-    ['exceeds the maximum length', `https://tiny-shop.example/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`],
+    [
+      'exceeds the maximum length',
+      `https://tiny-shop.example/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`,
+    ],
   ])('returns 422 when customUrl %s', async (_label, customUrl) => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
@@ -278,7 +332,9 @@ describe('PATCH /v1/list-items/:id', () => {
       body: { customUrl },
     })
 
-    const body = await response.json() as { metadata: { issues: { path: string; message: string }[] } }
+    const body = (await response.json()) as {
+      metadata: { issues: { path: string; message: string }[] }
+    }
     expect(response.status).toBe(422)
     expect(body.metadata.issues[0]?.path).toBe('customUrl')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -288,13 +344,11 @@ describe('PATCH /v1/list-items/:id', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     vi.mocked(db.query.listItems.findFirst).mockResolvedValue(MOCK_LIST_ITEM as never)
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      {
-        ...MOCK_LIST,
-        listUsers: [{ userId: AUTH_USER.id, role: 'editor' as const, user: AUTH_USER }],
-        listTags: [],
-      } as never,
-    )
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...MOCK_LIST,
+      listUsers: [{ userId: AUTH_USER.id, role: 'editor' as const, user: AUTH_USER }],
+      listTags: [],
+    } as never)
 
     const updatedListItem = { ...MOCK_LIST_ITEM, quantityDesired: 5 }
     vi.mocked(db.update).mockReturnValueOnce({
@@ -311,7 +365,7 @@ describe('PATCH /v1/list-items/:id', () => {
       body: { quantityDesired: 5 },
     })
 
-    const body = await response.json() as { listItem: { quantityDesired: number } }
+    const body = (await response.json()) as { listItem: { quantityDesired: number } }
     expect(response.status).toBe(200)
     expect(body.listItem.quantityDesired).toBe(5)
   })
@@ -320,9 +374,11 @@ describe('PATCH /v1/list-items/:id', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce(MOCK_LIST_ITEM as never)
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      { ...MOCK_LIST, listUsers: [], listTags: [] } as never,
-    )
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...MOCK_LIST,
+      listUsers: [],
+      listTags: [],
+    } as never)
 
     const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
       method: 'PATCH',
@@ -337,9 +393,11 @@ describe('PATCH /v1/list-items/:id', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce(MOCK_LIST_ITEM as never)
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      { ...MOCK_LIST, listUsers: [], listTags: [] } as never,
-    )
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...MOCK_LIST,
+      listUsers: [],
+      listTags: [],
+    } as never)
 
     const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
       method: 'PATCH',
@@ -376,7 +434,7 @@ describe('PATCH /v1/list-items/:id', () => {
       body: {},
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('NO_FIELDS_TO_UPDATE')
   })
@@ -426,7 +484,7 @@ describe('DELETE /v1/list-items/:id', () => {
       token,
     })
 
-    const body = await response.json() as { message: string }
+    const body = (await response.json()) as { message: string }
     messageResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.message).toBe('Item removed from list')
@@ -436,13 +494,11 @@ describe('DELETE /v1/list-items/:id', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce(MOCK_LIST_ITEM as never)
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      {
-        ...MOCK_LIST,
-        listUsers: [{ userId: AUTH_USER.id, role: 'editor' as const, user: AUTH_USER }],
-        listTags: [],
-      } as never,
-    )
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...MOCK_LIST,
+      listUsers: [{ userId: AUTH_USER.id, role: 'editor' as const, user: AUTH_USER }],
+      listTags: [],
+    } as never)
     vi.mocked(db.delete).mockReturnValueOnce({
       where: vi.fn().mockReturnValueOnce({
         returning: vi.fn().mockResolvedValueOnce([MOCK_LIST_ITEM]),
@@ -461,9 +517,10 @@ describe('DELETE /v1/list-items/:id', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce(MOCK_LIST_ITEM as never)
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      { ...MOCK_LIST, listUsers: [] } as never,
-    )
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...MOCK_LIST,
+      listUsers: [],
+    } as never)
 
     const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
       method: 'DELETE',

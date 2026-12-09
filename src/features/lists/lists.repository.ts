@@ -9,7 +9,11 @@ import {
 } from '../../db/entities/lists/lists.repository.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import { listItems } from '../../db/entities/list-items/list-items.schema.js'
-import { LIST_ITEM_WITH_ITEM, LIST_ITEMS_DISPLAY_ORDER } from '../../db/entities/list-items/list-items.repository.js'
+import {
+  LIST_ITEM_WITH_ITEM,
+  LIST_ITEMS_DISPLAY_ORDER,
+  reservedTotalExtras,
+} from '../../db/entities/list-items/list-items.repository.js'
 import { getOffset } from '../../shared/utils/pagination.js'
 import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
@@ -41,10 +45,7 @@ export async function findListsAccessibleBy(
 }
 
 export async function countListsAccessibleBy(userId: string): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(lists)
-    .where(accessibleListsWhere(userId))
+  const [row] = await db.select({ count: count() }).from(lists).where(accessibleListsWhere(userId))
   return row?.count ?? 0
 }
 
@@ -52,6 +53,7 @@ export function findListItemsWithAddedBy(listId: string): Promise<ContributorLis
   return db.query.listItems.findMany({
     where: eq(listItems.listId, listId),
     orderBy: LIST_ITEMS_DISPLAY_ORDER,
+    extras: reservedTotalExtras,
     with: {
       ...LIST_ITEM_WITH_ITEM,
       addedByUser: { columns: { id: true, username: true }, with: { avatarImage: true } },
@@ -87,12 +89,7 @@ function accessibleListsWhere(userId: string): SQL | undefined {
   const accessibleListIds = db
     .select({ id: listUsers.listId })
     .from(listUsers)
-    .where(
-      and(
-        eq(listUsers.userId, userId),
-        inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
-      ),
-    )
+    .where(and(eq(listUsers.userId, userId), inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES])))
   return and(isNull(lists.deletedAt), inArray(lists.id, accessibleListIds))
 }
 
@@ -107,7 +104,13 @@ export function findListItemsToDuplicate(listId: string): Promise<DuplicableList
   return db.query.listItems.findMany({
     where: eq(listItems.listId, listId),
     orderBy: LIST_ITEMS_DISPLAY_ORDER,
-    columns: { itemId: true, quantityDesired: true, creatorNote: true, customName: true, customUrl: true },
+    columns: {
+      itemId: true,
+      quantityDesired: true,
+      creatorNote: true,
+      customName: true,
+      customUrl: true,
+    },
   })
 }
 

@@ -82,7 +82,12 @@ const RESERVATION_TOKEN_REGEX = /^rsv_[A-Za-z0-9_-]{43}$/
 const ANONYMOUS_TOKEN = 'rsv_testAnonymousReservationToken00000000000000'
 const ANONYMOUS_TOKEN_HASH = hashSha256Hex(ANONYMOUS_TOKEN)
 
-const OWNER_USER = makeAdminUser({ id: OWNER_USER_ID, email: 'owner@example.com', username: 'owner', role: 'user' })
+const OWNER_USER = makeAdminUser({
+  id: OWNER_USER_ID,
+  email: 'owner@example.com',
+  username: 'owner',
+  role: 'user',
+})
 
 const SELF_RESERVATION: Reservation = {
   id: RESERVATION_ID,
@@ -148,8 +153,6 @@ const MOCK_LIST_ITEM: ListItem = {
   listId: LIST_ID,
   itemId: ITEM_ID,
   quantityDesired: 3,
-  quantityReservedTotal: 0,
-  itemStatus: ItemStatuses.AVAILABLE,
   sortOrder: null,
   creatorNote: null,
   customName: null,
@@ -180,11 +183,17 @@ function mockListWithOwnerLookup(
   } = {},
 ): void {
   const ownerUserId = options.ownerUserId ?? OWNER_USER_ID
-  const ownerUser = { ...OWNER_USER, id: ownerUserId, bannedAt: options.ownerBannedAt ?? null, avatarImage: null }
+  const ownerUser = {
+    ...OWNER_USER,
+    id: ownerUserId,
+    bannedAt: options.ownerBannedAt ?? null,
+    avatarImage: null,
+  }
   const owner = { ...OWNER_COLLABORATOR, userId: ownerUserId, user: ownerUser }
-  const editor = options.editorUserId === undefined
-    ? []
-    : [{ ...OWNER_COLLABORATOR, role: 'editor' as const, userId: options.editorUserId }]
+  const editor =
+    options.editorUserId === undefined
+      ? []
+      : [{ ...OWNER_COLLABORATOR, role: 'editor' as const, userId: options.editorUserId }]
   const list = {
     ...MOCK_LIST,
     visibility: options.visibility ?? MOCK_LIST.visibility,
@@ -198,9 +207,16 @@ function mockListWithOwnerLookup(
 /**
  * Mocks the SELECT ... FOR UPDATE chain used by the service inside the transaction.
  */
-function mockSelectForUpdateListItem(listItem: typeof MOCK_LIST_ITEM = MOCK_LIST_ITEM): void {
-  const forMock = vi.fn().mockResolvedValueOnce([listItem])
+function mockSelectForUpdateListItem(): void {
+  const forMock = vi.fn().mockResolvedValueOnce([MOCK_LIST_ITEM])
   const whereMock = vi.fn().mockReturnValueOnce({ for: forMock })
+  const fromMock = vi.fn().mockReturnValueOnce({ where: whereMock })
+  vi.mocked(db.select).mockReturnValueOnce({ from: fromMock } as never)
+}
+
+function mockLockedListItem(reservedTotal = 0): void {
+  mockSelectForUpdateListItem()
+  const whereMock = vi.fn().mockResolvedValueOnce([{ total: reservedTotal }])
   const fromMock = vi.fn().mockReturnValueOnce({ where: whereMock })
   vi.mocked(db.select).mockReturnValueOnce({ from: fromMock } as never)
 }
@@ -226,16 +242,6 @@ function mockUpsertReservation(reservation: unknown): void {
   } as never)
 }
 
-function mockUpdateListItemState(listItem: unknown): void {
-  vi.mocked(db.update).mockReturnValueOnce({
-    set: vi.fn().mockReturnValueOnce({
-      where: vi.fn().mockReturnValueOnce({
-        returning: vi.fn().mockResolvedValueOnce([listItem]),
-      }),
-    }),
-  } as never)
-}
-
 function mockDeleteReservation(reservation: unknown): void {
   vi.mocked(db.delete).mockReturnValueOnce({
     where: vi.fn().mockReturnValueOnce({
@@ -243,7 +249,6 @@ function mockDeleteReservation(reservation: unknown): void {
     }),
   } as never)
 }
-
 
 function mockInsertNamedReservation(reservation: unknown): ReturnType<typeof vi.fn> {
   const valuesMock = vi.fn().mockReturnValueOnce({
@@ -282,18 +287,25 @@ function mockHydratedReservation(
       list: {
         ...MOCK_LIST,
         visibility,
-        listUsers: [{ ...OWNER_COLLABORATOR, user: { ...OWNER_USER, bannedAt: ownerBannedAt, avatarImage: null } }],
+        listUsers: [
+          {
+            ...OWNER_COLLABORATOR,
+            user: { ...OWNER_USER, bannedAt: ownerBannedAt, avatarImage: null },
+          },
+        ],
       },
     },
   } as never)
 }
 
-function mockCancelTransaction(reservation: Reservation, ownerUserId: string = OWNER_USER_ID): void {
+function mockCancelTransaction(
+  reservation: Reservation,
+  ownerUserId: string = OWNER_USER_ID,
+): void {
   mockSelectForUpdateReservation(reservation)
   mockOwnerLookup(ownerUserId)
-  mockSelectForUpdateListItem({ ...MOCK_LIST_ITEM, quantityReservedTotal: reservation.quantityBooked })
+  mockSelectForUpdateListItem()
   mockDeleteReservation(reservation)
-  mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 0 })
 }
 
 function expectLoggedEvent(event: string): void {
@@ -330,7 +342,10 @@ function mockEmailListItemLookup(links: EmailShopLinks = {}): void {
   vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce({
     customName: null,
     customUrl: links.customUrl ?? null,
-    item: { name: 'Catalog Item', sources: links.sources ?? [{ sourceUrl: SOURCE_URL, affiliateUrl: null }] },
+    item: {
+      name: 'Catalog Item',
+      sources: links.sources ?? [{ sourceUrl: SOURCE_URL, affiliateUrl: null }],
+    },
     list: { title: MOCK_LIST.title, slug: MOCK_LIST.slug },
   } as never)
 }
@@ -352,10 +367,9 @@ async function waitForSentMail(): Promise<SentMail> {
 function mockAnonymousCreate(): ReturnType<typeof vi.fn> {
   mockListItemLookup()
   mockListWithOwnerLookup()
-  mockSelectForUpdateListItem()
+  mockLockedListItem()
   mockFindExistingReservation(undefined)
   const valuesMock = mockInsertNamedReservation(ANONYMOUS_RESERVATION)
-  mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
   return valuesMock
 }
 
@@ -375,14 +389,13 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation({ ...SELF_RESERVATION, quantityBooked: 3 })
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 3, itemStatus: ItemStatuses.RESERVED })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 3 }, token)
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       reservationsCreateResponseSchema.parse(body)
       expect(response.status).toBe(201)
       expect(body.reservation.id).toBe(RESERVATION_ID)
@@ -390,22 +403,22 @@ describe('POST /v1/reservations', () => {
       expect(body.reservation.quantityBooked).toBe(3)
       expect(body.listItem.quantityReservedTotal).toBe(3)
       expect(body.listItem.itemStatus).toBe(ItemStatuses.RESERVED)
+      expect(vi.mocked(db.update)).not.toHaveBeenCalled()
       expect(body).not.toHaveProperty('token')
     })
 
     it('returns 200 and leaves status available when the upsert updates an existing reservation', async () => {
       const token = await generateTestToken(AUTH_USER.id)
       mockAuth()
-      mockListItemLookup({ ...MOCK_LIST_ITEM, quantityReservedTotal: 2 })
+      mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem({ ...MOCK_LIST_ITEM, quantityReservedTotal: 2 })
+      mockLockedListItem(2)
       mockFindExistingReservation({ ...SELF_RESERVATION, quantityBooked: 2 })
       mockUpsertReservation({ ...SELF_RESERVATION, quantityBooked: 1 })
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       expect(response.status).toBe(200)
       expect(body.reservation.quantityBooked).toBe(1)
       expect(body.listItem.quantityReservedTotal).toBe(1)
@@ -417,14 +430,13 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation(SELF_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       expect(response.status).toBe(201)
       expect(body.reservation.userId).toBe(AUTH_USER.id)
       expect(body).not.toHaveProperty('token')
@@ -435,10 +447,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ editorUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation(SELF_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
@@ -448,15 +459,14 @@ describe('POST /v1/reservations', () => {
     it('returns 409 when adding this reservation would exceed the remaining capacity', async () => {
       const token = await generateTestToken(AUTH_USER.id)
       mockAuth()
-      const listItemAtTwo = { ...MOCK_LIST_ITEM, quantityReservedTotal: 2 }
-      mockListItemLookup(listItemAtTwo)
+      mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem(listItemAtTwo)
+      mockLockedListItem(2)
       mockFindExistingReservation(undefined)
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 2 }, token)
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(409)
       expect(body.code).toBe(ErrorCode.CONFLICT)
     })
@@ -472,7 +482,7 @@ describe('POST /v1/reservations', () => {
         token,
       )
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(422)
       expect(body.code).toBe(ErrorCode.RESERVATION_INCONSISTENT_INTENT)
     })
@@ -488,7 +498,7 @@ describe('POST /v1/reservations', () => {
         token,
       )
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(422)
       expect(body.code).toBe(ErrorCode.RESERVATION_INCONSISTENT_INTENT)
     })
@@ -500,10 +510,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       const valuesMock = mockInsertNamedReservation(PROXY_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation(
         {
@@ -515,7 +524,7 @@ describe('POST /v1/reservations', () => {
         token,
       )
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       reservationsCreateResponseSchema.parse(body)
       expect(response.status).toBe(201)
       expect(body).not.toHaveProperty('token')
@@ -538,7 +547,7 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(ANONYMOUS_RESERVATION)
 
       const response = await postReservation(
@@ -546,7 +555,7 @@ describe('POST /v1/reservations', () => {
         token,
       )
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(409)
       expect(body.code).toBe(ErrorCode.CONFLICT)
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
@@ -557,10 +566,9 @@ describe('POST /v1/reservations', () => {
     it('returns 201 with a one-time rsv_ token whose sha256 is the stored hash', async () => {
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       const valuesMock = mockInsertNamedReservation(ANONYMOUS_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({
         listItemId: LIST_ITEM_ID,
@@ -569,7 +577,7 @@ describe('POST /v1/reservations', () => {
         reserverEmail: 'AUNT.MARIE@example.com',
       })
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       reservationsCreateResponseSchema.parse(body)
       expect(response.status).toBe(201)
       expect(body.token).toMatch(RESERVATION_TOKEN_REGEX)
@@ -589,10 +597,15 @@ describe('POST /v1/reservations', () => {
       const response = await apiRequest('/v1/reservations', {
         method: 'POST',
         headers: { 'Accept-Language': 'en-GB,en;q=0.9' },
-        body: { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie', reserverEmail: 'aunt.marie@example.com' },
+        body: {
+          listItemId: LIST_ITEM_ID,
+          quantityBooked: 1,
+          reserverName: 'Aunt Marie',
+          reserverEmail: 'aunt.marie@example.com',
+        },
       })
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       const mail = await waitForSentMail()
       const manageUrl = `${WEB_APP_URL}/r/${RESERVATION_ID}#token=${body.token ?? ''}`
       expect(response.status).toBe(201)
@@ -619,7 +632,7 @@ describe('POST /v1/reservations', () => {
         reserverEmail: 'aunt.marie@example.com',
       })
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       const mail = await waitForSentMail()
       expect(mail.text).toContain(`#token=${body.token ?? ''}`)
       expect(JSON.stringify(valuesMock.mock.calls)).not.toContain(body.token)
@@ -679,7 +692,11 @@ describe('POST /v1/reservations', () => {
     it('sends no email when the guest leaves no email address', async () => {
       mockAnonymousCreate()
 
-      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' })
+      const response = await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+      })
 
       expect(response.status).toBe(201)
       expect(sendMail).not.toHaveBeenCalled()
@@ -698,7 +715,7 @@ describe('POST /v1/reservations', () => {
         reserverEmail: 'aunt.marie@example.com',
       })
 
-      const body = await response.json() as ReservationActionBody
+      const body = (await response.json()) as ReservationActionBody
       expect(response.status).toBe(201)
       expect(body.token).toMatch(RESERVATION_TOKEN_REGEX)
       await vi.waitFor(() => {
@@ -715,7 +732,7 @@ describe('POST /v1/reservations', () => {
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 })
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(422)
       expect(body.code).toBe(ErrorCode.RESERVATION_REQUIRES_RESERVER_NAME)
     })
@@ -731,7 +748,7 @@ describe('POST /v1/reservations', () => {
         reserverEmail: null,
       })
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(422)
       expect(body.code).toBe(ErrorCode.RESERVATION_REQUIRES_RESERVER_NAME)
     })
@@ -739,7 +756,7 @@ describe('POST /v1/reservations', () => {
     it('returns 409 when a reservation with the same normalised name or email already exists', async () => {
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(ANONYMOUS_RESERVATION)
 
       const response = await postReservation({
@@ -748,17 +765,16 @@ describe('POST /v1/reservations', () => {
         reserverName: 'aunt marie',
       })
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(409)
       expect(body.code).toBe(ErrorCode.CONFLICT)
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
     })
 
     it('returns 409 when the anonymous reservation would overbook the item', async () => {
-      const fullListItem = { ...MOCK_LIST_ITEM, quantityReservedTotal: 3 }
-      mockListItemLookup(fullListItem)
+      mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem(fullListItem)
+      mockLockedListItem(3)
       mockFindExistingReservation(undefined)
 
       const response = await postReservation({
@@ -767,7 +783,7 @@ describe('POST /v1/reservations', () => {
         reserverName: 'Aunt Marie',
       })
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(409)
       expect(body.code).toBe(ErrorCode.CONFLICT)
     })
@@ -799,7 +815,11 @@ describe('POST /v1/reservations', () => {
   })
 
   describe('on a private list', () => {
-    const ANONYMOUS_BODY = { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' }
+    const ANONYMOUS_BODY = {
+      listItemId: LIST_ITEM_ID,
+      quantityBooked: 1,
+      reserverName: 'Aunt Marie',
+    }
 
     it('returns 404 to a guest, the exact response of an unknown list item, and writes nothing', async () => {
       mockListItemLookup()
@@ -833,10 +853,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ editorUserId: AUTH_USER.id, visibility: ListVisibilities.PRIVATE })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation(SELF_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
@@ -848,12 +867,14 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id, visibility: ListVisibilities.PRIVATE })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockInsertNamedReservation(PROXY_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
-      const response = await postReservation({ ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' }, token)
+      const response = await postReservation(
+        { ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' },
+        token,
+      )
 
       reservationsCreateResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -861,7 +882,11 @@ describe('POST /v1/reservations', () => {
   })
 
   describe('on an inspiration list', () => {
-    const ANONYMOUS_BODY = { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' }
+    const ANONYMOUS_BODY = {
+      listItemId: LIST_ITEM_ID,
+      quantityBooked: 1,
+      reserverName: 'Aunt Marie',
+    }
 
     beforeEach(() => {
       env.INSPIRATION_OWNER_USER_ID = OWNER_USER_ID
@@ -877,7 +902,7 @@ describe('POST /v1/reservations', () => {
 
       const response = await postReservation(ANONYMOUS_BODY)
 
-      const body = await response.json() as { code: string }
+      const body = (await response.json()) as { code: string }
       expect(response.status).toBe(409)
       expect(body.code).toBe(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
@@ -893,7 +918,7 @@ describe('POST /v1/reservations', () => {
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
-      const body = await response.json() as { code: string }
+      const body = (await response.json()) as { code: string }
       expect(response.status).toBe(409)
       expect(body.code).toBe(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
@@ -906,7 +931,10 @@ describe('POST /v1/reservations', () => {
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
 
-      const response = await postReservation({ ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' }, token)
+      const response = await postReservation(
+        { ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' },
+        token,
+      )
 
       expect(response.status).toBe(409)
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
@@ -925,10 +953,9 @@ describe('POST /v1/reservations', () => {
       env.INSPIRATION_OWNER_USER_ID = OTHER_USER_ID
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockInsertNamedReservation(ANONYMOUS_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation(ANONYMOUS_BODY)
 
@@ -941,9 +968,13 @@ describe('POST /v1/reservations', () => {
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerBannedAt: new Date('2026-12-01') })
 
-      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'Aunt Marie' })
+      const response = await postReservation({
+        listItemId: LIST_ITEM_ID,
+        quantityBooked: 1,
+        reserverName: 'Aunt Marie',
+      })
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(404)
       expect(body.code).toBe(ErrorCode.NOT_FOUND)
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
@@ -970,29 +1001,48 @@ describe('POST /v1/reservations', () => {
       mockListItemLookup()
       mockListWithOwnerLookup()
 
-      const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 10 }, token)
+      const response = await postReservation(
+        { listItemId: LIST_ITEM_ID, quantityBooked: 10 },
+        token,
+      )
 
-      const body = await response.json() as ApiErrorBody
+      const body = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(422)
       expect(body.code).toBe(ErrorCode.UNPROCESSABLE_ENTITY)
       expect(body.metadata.issues?.[0]?.path).toBe('quantityBooked')
     })
 
     it.each([
-      ['quantityBooked below 1', { listItemId: LIST_ITEM_ID, quantityBooked: 0, reserverName: 'A' }],
+      [
+        'quantityBooked below 1',
+        { listItemId: LIST_ITEM_ID, quantityBooked: 0, reserverName: 'A' },
+      ],
       ['listItemId not a UUID', { listItemId: 'not-a-uuid', quantityBooked: 1, reserverName: 'A' }],
       ['blank reserverName', { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: '   ' }],
       [
         'reserverName too long',
-        { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'a'.repeat(RESERVER_NAME_MAX_LENGTH + 1) },
+        {
+          listItemId: LIST_ITEM_ID,
+          quantityBooked: 1,
+          reserverName: 'a'.repeat(RESERVER_NAME_MAX_LENGTH + 1),
+        },
       ],
-      ['invalid reserverEmail', { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'A', reserverEmail: 'nope' }],
-      ['reserverEmail without reserverName', { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverEmail: 'a@b.co' }],
-      ['unknown field', { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'A', extra: true }],
+      [
+        'invalid reserverEmail',
+        { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'A', reserverEmail: 'nope' },
+      ],
+      [
+        'reserverEmail without reserverName',
+        { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverEmail: 'a@b.co' },
+      ],
+      [
+        'unknown field',
+        { listItemId: LIST_ITEM_ID, quantityBooked: 1, reserverName: 'A', extra: true },
+      ],
     ])('returns 422 when %s', async (_label, body) => {
       const response = await postReservation(body)
 
-      const errorBody = await response.json() as ApiErrorBody
+      const errorBody = (await response.json()) as ApiErrorBody
       expect(response.status).toBe(422)
       expect(errorBody.code).toBe(ErrorCode.UNPROCESSABLE_ENTITY)
     })
@@ -1024,7 +1074,9 @@ describe('GET /v1/reservations/:id', () => {
 
     const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token })
 
-    const body = await response.json() as { reservation: { id: string; list: { owner: { id: string } } } }
+    const body = (await response.json()) as {
+      reservation: { id: string; list: { owner: { id: string } } }
+    }
     reservationsGetResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.reservation.id).toBe(RESERVATION_ID)
@@ -1033,13 +1085,17 @@ describe('GET /v1/reservations/:id', () => {
 
   it('returns 200 with reserverEmail to the list owner on a proxy reservation', async () => {
     const token = await generateTestToken(OWNER_USER_ID)
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(OWNER_USER_ID))
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(
+      makeAccessTokenEntry(OWNER_USER_ID),
+    )
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(OWNER_USER)
     mockHydratedReservation(PROXY_RESERVATION)
 
     const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token })
 
-    const body = await response.json() as { reservation: { reserverName: string; reserverEmail: string } }
+    const body = (await response.json()) as {
+      reservation: { reserverName: string; reserverEmail: string }
+    }
     expect(response.status).toBe(200)
     expect(body.reservation.reserverName).toBe('Grandpa Joe')
     expect(body.reservation.reserverEmail).toBe('grandpa@example.com')
@@ -1048,7 +1104,9 @@ describe('GET /v1/reservations/:id', () => {
   it('returns 200 to the anonymous holder of a valid bearer token and never echoes the token or hash', async () => {
     mockHydratedReservation(ANONYMOUS_RESERVATION)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      token: ANONYMOUS_TOKEN,
+    })
 
     const rawBody = await response.text()
     expect(response.status).toBe(200)
@@ -1062,7 +1120,9 @@ describe('GET /v1/reservations/:id', () => {
   it('returns 200 to the anonymous holder when the list owner is banned, so the guest can still manage it', async () => {
     mockHydratedReservation(ANONYMOUS_RESERVATION, MOCK_LIST.visibility, new Date('2026-12-01'))
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      token: ANONYMOUS_TOKEN,
+    })
 
     const body = reservationsGetResponseSchema.parse(await response.json())
     expect(response.status).toBe(200)
@@ -1072,7 +1132,9 @@ describe('GET /v1/reservations/:id', () => {
   it('returns 200 to the anonymous holder after the list went private', async () => {
     mockHydratedReservation(ANONYMOUS_RESERVATION, ListVisibilities.PRIVATE)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      token: ANONYMOUS_TOKEN,
+    })
 
     const body = reservationsGetResponseSchema.parse(await response.json())
     expect(response.status).toBe(200)
@@ -1086,7 +1148,7 @@ describe('GET /v1/reservations/:id', () => {
       token: 'rsv_wrongTokenWrongTokenWrongTokenWrongToken0',
     })
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
   })
@@ -1094,9 +1156,11 @@ describe('GET /v1/reservations/:id', () => {
   it('returns 403 RESERVATION_TOKEN_INVALID when a bearer token targets a non-anonymous reservation', async () => {
     mockHydratedReservation(SELF_RESERVATION)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      token: ANONYMOUS_TOKEN,
+    })
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
   })
@@ -1104,16 +1168,20 @@ describe('GET /v1/reservations/:id', () => {
   it('returns 403 RESERVATION_TOKEN_INVALID for the former token of a purged guest reservation', async () => {
     mockHydratedReservation(PURGED_ANONYMOUS_RESERVATION)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      token: ANONYMOUS_TOKEN,
+    })
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
   })
 
   it('shows the placeholder name and no email to the list owner on a purged guest reservation', async () => {
     const token = await generateTestToken(OWNER_USER_ID)
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(OWNER_USER_ID))
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(
+      makeAccessTokenEntry(OWNER_USER_ID),
+    )
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(OWNER_USER)
     mockHydratedReservation(PURGED_ANONYMOUS_RESERVATION)
 
@@ -1133,7 +1201,7 @@ describe('GET /v1/reservations/:id', () => {
 
     const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token })
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.FORBIDDEN)
   })
@@ -1143,7 +1211,7 @@ describe('GET /v1/reservations/:id', () => {
 
     const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`)
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.FORBIDDEN)
   })
@@ -1151,7 +1219,9 @@ describe('GET /v1/reservations/:id', () => {
   it('returns 404 when the reservation does not exist', async () => {
     vi.mocked(db.query.reservations.findFirst).mockResolvedValueOnce(undefined)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { token: ANONYMOUS_TOKEN })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      token: ANONYMOUS_TOKEN,
+    })
 
     expect(response.status).toBe(404)
   })
@@ -1168,28 +1238,19 @@ describe('DELETE /v1/reservations/:id', () => {
     vi.clearAllMocks()
   })
 
-  it('returns 204 and flips item back to available when the caller cancels their own reservation', async () => {
+  it('returns 204 and only deletes the reservation when the caller cancels their own reservation', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuth()
-    const reservation = { ...SELF_RESERVATION, quantityBooked: 3 }
-    const fullListItem = { ...MOCK_LIST_ITEM, quantityReservedTotal: 3, itemStatus: ItemStatuses.RESERVED }
-    mockSelectForUpdateReservation(reservation)
-    mockOwnerLookup()
-    mockSelectForUpdateListItem(fullListItem)
-    mockDeleteReservation(reservation)
-    const setMock = vi.fn().mockReturnValueOnce({
-      where: vi.fn().mockReturnValueOnce({
-        returning: vi.fn().mockResolvedValueOnce([{ ...fullListItem, quantityReservedTotal: 0, itemStatus: ItemStatuses.AVAILABLE }]),
-      }),
-    })
-    vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as never)
+    mockCancelTransaction({ ...SELF_RESERVATION, quantityBooked: 3 })
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(204)
-    const setArgs = setMock.mock.calls[0]?.[0] as Record<string, unknown>
-    expect(setArgs.quantityReservedTotal).toBe(0)
-    expect(setArgs.itemStatus).toBe(ItemStatuses.AVAILABLE)
+    expect(vi.mocked(db.delete)).toHaveBeenCalledOnce()
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
     expectNotLoggedEvent('owner_cancel_reservation')
   })
 
@@ -1198,7 +1259,10 @@ describe('DELETE /v1/reservations/:id', () => {
     mockAuth()
     mockCancelTransaction({ ...ANONYMOUS_RESERVATION }, AUTH_USER.id)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(204)
     expectLoggedEvent('owner_cancel_reservation')
@@ -1229,7 +1293,10 @@ describe('DELETE /v1/reservations/:id', () => {
     mockCancelTransaction({ ...ANONYMOUS_RESERVATION, reserverLocale: null })
     mockEmailListItemLookup()
 
-    await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token: ANONYMOUS_TOKEN })
+    await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token: ANONYMOUS_TOKEN,
+    })
 
     expect((await waitForSentMail()).subject).toBe('Réservation annulée : Catalog Item')
   })
@@ -1251,7 +1318,10 @@ describe('DELETE /v1/reservations/:id', () => {
     mockAuth()
     mockCancelTransaction(SELF_RESERVATION, AUTH_USER.id)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(204)
     expectNotLoggedEvent('owner_cancel_reservation')
@@ -1278,7 +1348,7 @@ describe('DELETE /v1/reservations/:id', () => {
       token: 'rsv_wrongTokenWrongTokenWrongTokenWrongToken0',
     })
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
     expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
@@ -1293,7 +1363,7 @@ describe('DELETE /v1/reservations/:id', () => {
       token: ANONYMOUS_TOKEN,
     })
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.RESERVATION_TOKEN_INVALID)
     expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
@@ -1306,9 +1376,12 @@ describe('DELETE /v1/reservations/:id', () => {
     mockSelectForUpdateReservation({ ...SELF_RESERVATION, userId: OTHER_USER_ID })
     mockOwnerLookup()
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token,
+    })
 
-    const body = await response.json() as ApiErrorBody
+    const body = (await response.json()) as ApiErrorBody
     expect(response.status).toBe(403)
     expect(body.code).toBe(ErrorCode.FORBIDDEN)
   })
@@ -1327,7 +1400,10 @@ describe('DELETE /v1/reservations/:id', () => {
     mockAuth()
     mockSelectForUpdateReservation(undefined)
 
-    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(404)
   })

@@ -2,9 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { env } from '../../config/env.js'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
-import {
-  publicListsGetResponseSchema,
-} from '@keimelion/sdk/schemas'
+import { ItemStatuses } from '@keimelion/sdk/enums'
+import { publicListsGetResponseSchema } from '@keimelion/sdk/schemas'
 
 const OWNER_USER = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -74,7 +73,6 @@ const PUBLIC_LIST_ROW = {
       itemId: ITEM_ID,
       quantityDesired: 1,
       quantityReservedTotal: 0,
-      itemStatus: 'available' as const,
       sortOrder: null,
       creatorNote: null,
       customName: null,
@@ -126,19 +124,25 @@ describe('GET /v1/public/lists/:slug', () => {
 
     const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
-    const body = await response.json() as { list: Record<string, unknown> & { items: Record<string, unknown>[] } }
+    const body = (await response.json()) as {
+      list: Record<string, unknown> & { items: Record<string, unknown>[] }
+    }
     expect(response.status).toBe(200)
     expect(body.list).not.toHaveProperty('visibility')
     expect(body.list.items[0]).not.toHaveProperty('addedBy')
     expect(body.list.items[0]).not.toHaveProperty('addedByUserId')
-    expect(body.list.items[0]).toMatchObject({ quantityDesired: 1, quantityReservedTotal: 0, itemStatus: 'available' })
+    expect(body.list.items[0]).toMatchObject({
+      quantityDesired: 1,
+      quantityReservedTotal: 0,
+      itemStatus: 'available',
+    })
   })
 
   it('returns 200 with the public list payload when the slug exists', async () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
 
     const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
-    const body = await response.json() as PublicListResponse
+    const body = (await response.json()) as PublicListResponse
     publicListsGetResponseSchema.parse(body)
 
     expect(response.status).toBe(200)
@@ -152,12 +156,17 @@ describe('GET /v1/public/lists/:slug', () => {
   })
 
   it('exposes the list eventDate, null when unset', async () => {
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({ ...PUBLIC_LIST_ROW, eventDate: '2026-12-25' })
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...PUBLIC_LIST_ROW,
+      eventDate: '2026-12-25',
+    })
 
     const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
     expect(response.status).toBe(200)
-    expect(publicListsGetResponseSchema.parse(await response.json()).list.eventDate).toBe('2026-12-25')
+    expect(publicListsGetResponseSchema.parse(await response.json()).list.eventDate).toBe(
+      '2026-12-25',
+    )
 
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
     const unsetResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
@@ -196,7 +205,10 @@ describe('GET /v1/public/lists/:slug', () => {
     const customUrl = 'https://tiny-shop.example/product/42?ref=newsletter'
     const customUrlRow = {
       ...PUBLIC_LIST_ROW,
-      listItems: [{ ...PUBLIC_LIST_ROW.listItems[0], customUrl }, { ...PUBLIC_LIST_ROW.listItems[0], id: OTHER_LIST_ITEM_ID }],
+      listItems: [
+        { ...PUBLIC_LIST_ROW.listItems[0], customUrl },
+        { ...PUBLIC_LIST_ROW.listItems[0], id: OTHER_LIST_ITEM_ID },
+      ],
     }
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(customUrlRow)
 
@@ -208,24 +220,25 @@ describe('GET /v1/public/lists/:slug', () => {
     expect(body.list.items[0]?.item.sources).toEqual([])
   })
 
-  it('surfaces the stored itemStatus so reserved items appear as reserved', async () => {
+  it('computes itemStatus from the reserved total: reserved once every desired unit is booked', async () => {
+    const [listItem] = PUBLIC_LIST_ROW.listItems
     const reservedRow = {
       ...PUBLIC_LIST_ROW,
       listItems: [
-        {
-          ...PUBLIC_LIST_ROW.listItems[0],
-          quantityReservedTotal: 1,
-          itemStatus: 'reserved' as const,
-        },
+        { ...listItem, id: LIST_ITEM_ID, quantityDesired: 2, quantityReservedTotal: 2 },
+        { ...listItem, id: OTHER_LIST_ITEM_ID, quantityDesired: 2, quantityReservedTotal: 1 },
       ],
     }
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(reservedRow)
 
     const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
-    const body = await response.json() as PublicListResponse
+    const body = publicListsGetResponseSchema.parse(await response.json())
 
     expect(response.status).toBe(200)
-    expect(body.list.items[0]?.itemStatus).toBe('reserved')
+    expect(body.list.items.map((item) => [item.quantityReservedTotal, item.itemStatus])).toEqual([
+      [2, ItemStatuses.RESERVED],
+      [1, ItemStatuses.AVAILABLE],
+    ])
   })
 
   describe('inspiration flag', () => {
@@ -240,20 +253,27 @@ describe('GET /v1/public/lists/:slug', () => {
       const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
       expect(response.status).toBe(200)
-      expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(true)
+      expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(
+        true,
+      )
     })
 
     it.each([
       { case: 'unset', inspirationOwnerUserId: null },
       { case: 'another account', inspirationOwnerUserId: '00000000-0000-0000-0000-0000000000a1' },
-    ])('leaves the flag false when the inspiration account is $case', async ({ inspirationOwnerUserId }) => {
-      env.INSPIRATION_OWNER_USER_ID = inspirationOwnerUserId
-      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
+    ])(
+      'leaves the flag false when the inspiration account is $case',
+      async ({ inspirationOwnerUserId }) => {
+        env.INSPIRATION_OWNER_USER_ID = inspirationOwnerUserId
+        vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
 
-      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+        const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
-      expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(false)
-    })
+        expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(
+          false,
+        )
+      },
+    )
   })
 
   it('returns 404 when the slug does not match any list', async () => {
@@ -265,7 +285,10 @@ describe('GET /v1/public/lists/:slug', () => {
   })
 
   it('returns 404 for a private list, the exact response of an unknown slug', async () => {
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({ ...PUBLIC_LIST_ROW, visibility: 'private' as const })
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...PUBLIC_LIST_ROW,
+      visibility: 'private' as const,
+    })
     const privateResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
@@ -278,20 +301,23 @@ describe('GET /v1/public/lists/:slug', () => {
   it.each([
     ['banned', { bannedAt: new Date('2026-12-01') }],
     ['deleted', { deletedAt: new Date('2026-12-01') }],
-  ])('returns 404 when the owner account is %s, the exact response of an unknown slug', async (_state, ownerState) => {
-    const [ownerMembership] = PUBLIC_LIST_ROW.listUsers
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
-      ...PUBLIC_LIST_ROW,
-      listUsers: [{ ...ownerMembership, user: { ...OWNER_USER, ...ownerState } }],
-    } as never)
-    const hiddenResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+  ])(
+    'returns 404 when the owner account is %s, the exact response of an unknown slug',
+    async (_state, ownerState) => {
+      const [ownerMembership] = PUBLIC_LIST_ROW.listUsers
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+        ...PUBLIC_LIST_ROW,
+        listUsers: [{ ...ownerMembership, user: { ...OWNER_USER, ...ownerState } }],
+      } as never)
+      const hiddenResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
-    const unknownResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
+      const unknownResponse = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
-    expect(hiddenResponse.status).toBe(404)
-    expect(await hiddenResponse.json()).toEqual(await unknownResponse.json())
-  })
+      expect(hiddenResponse.status).toBe(404)
+      expect(await hiddenResponse.json()).toEqual(await unknownResponse.json())
+    },
+  )
 
   it('returns 200 again once the owner is unbanned (nothing was deleted)', async () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
@@ -337,7 +363,7 @@ describe('GET /v1/public/lists/:slug', () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
 
     const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
-    const body = await response.json() as { list: { items: Record<string, unknown>[] } }
+    const body = (await response.json()) as { list: { items: Record<string, unknown>[] } }
 
     expect(response.status).toBe(200)
     const [first] = body.list.items

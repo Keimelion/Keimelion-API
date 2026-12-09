@@ -5,7 +5,11 @@ import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { listUsers } from '../list-users/list-users.schema.js'
-import { LIST_ITEM_WITH_ITEM, LIST_ITEMS_DISPLAY_ORDER } from '../list-items/list-items.repository.js'
+import {
+  LIST_ITEM_WITH_ITEM,
+  LIST_ITEMS_DISPLAY_ORDER,
+  reservedTotalExtras,
+} from '../list-items/list-items.repository.js'
 import { lists } from './lists.schema.js'
 import type { ListStatus } from '@keimelion/sdk/enums'
 import type { ListRowWithOwner, PublicListRow } from '../../../shared/types/list.js'
@@ -27,11 +31,11 @@ export const LIST_WITH_OWNER = {
 type ListWithOwnerConfig = NonNullable<Parameters<typeof db.query.lists.findFirst>[0]>['with']
 
 export const LIST_SORTABLE_FIELDS = {
-  createdAt:  lists.createdAt,
-  updatedAt:  lists.updatedAt,
-  title:      lists.title,
+  createdAt: lists.createdAt,
+  updatedAt: lists.updatedAt,
+  title: lists.title,
   listStatus: lists.listStatus,
-  eventDate:  lists.eventDate,
+  eventDate: lists.eventDate,
 } as const satisfies Record<(typeof LIST_SORT_FIELDS)[number], AnyColumn>
 
 export const LIST_DEFAULT_SORT = [{ field: 'createdAt' as const, direction: 'desc' as const }]
@@ -80,6 +84,7 @@ export function findListBySlug(
       },
       listItems: {
         orderBy: LIST_ITEMS_DISPLAY_ORDER,
+        extras: reservedTotalExtras,
         with: LIST_ITEM_WITH_ITEM,
       },
     },
@@ -151,10 +156,6 @@ export async function softDeleteList(id: string): Promise<List | undefined> {
 }
 
 export async function restoreList(id: string): Promise<List | undefined> {
-  const [row] = await db
-    .update(lists)
-    .set({ deletedAt: null })
-    .where(eq(lists.id, id))
-    .returning()
+  const [row] = await db.update(lists).set({ deletedAt: null }).where(eq(lists.id, id)).returning()
   return row
 }

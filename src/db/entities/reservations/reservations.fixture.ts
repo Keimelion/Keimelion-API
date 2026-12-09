@@ -1,7 +1,4 @@
-import { eq, inArray, sql } from 'drizzle-orm'
 import type { db as Db } from '../../client.js'
-import { listItems } from '../list-items/list-items.schema.js'
-import { ItemStatuses } from '@keimelion/sdk/enums'
 import { hashSha256Hex } from '../../../shared/utils/hash.js'
 import { reservations } from './reservations.schema.js'
 
@@ -76,7 +73,8 @@ export async function seedReservations(db: typeof Db): Promise<void> {
   const userIdByEmail = new Map(userRows.map((row) => [row.email, row.id]))
 
   const values = RESERVATION_FIXTURES.flatMap((fixture) => {
-    const userId = fixture.reserverUserEmail === null ? null : userIdByEmail.get(fixture.reserverUserEmail)
+    const userId =
+      fixture.reserverUserEmail === null ? null : userIdByEmail.get(fixture.reserverUserEmail)
     if (userId === undefined) return []
     return [
       {
@@ -85,7 +83,8 @@ export async function seedReservations(db: typeof Db): Promise<void> {
         userId,
         reserverName: fixture.reserverName,
         reserverEmail: fixture.reserverEmail,
-        anonymousTokenHash: fixture.rawAnonymousToken === null ? null : hashSha256Hex(fixture.rawAnonymousToken),
+        anonymousTokenHash:
+          fixture.rawAnonymousToken === null ? null : hashSha256Hex(fixture.rawAnonymousToken),
         quantityBooked: fixture.quantityBooked,
       },
     ]
@@ -99,34 +98,8 @@ export async function seedReservations(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(reservations)
     .values(values)
-    .onConflictDoNothing({ target: reservations.id })
+    .onConflictDoNothing()
     .returning({ id: reservations.id })
-
-  // Keep list_items.quantity_reserved_total and item_status consistent with the
-  // seeded reservations so the invariant maintained by the reserve endpoint also
-  // holds in dev fixtures.
-  const affectedListItemIds = [...new Set(values.map((row) => row.listItemId))]
-  if (affectedListItemIds.length > 0) {
-    const totalsByListItem = new Map<string, number>()
-    for (const value of values) {
-      const previous = totalsByListItem.get(value.listItemId) ?? 0
-      totalsByListItem.set(value.listItemId, previous + value.quantityBooked)
-    }
-
-    const rows = await db
-      .select({ id: listItems.id, quantityDesired: listItems.quantityDesired })
-      .from(listItems)
-      .where(inArray(listItems.id, affectedListItemIds))
-
-    for (const row of rows) {
-      const reserved = totalsByListItem.get(row.id) ?? 0
-      const nextStatus = reserved >= row.quantityDesired ? ItemStatuses.RESERVED : ItemStatuses.AVAILABLE
-      await db
-        .update(listItems)
-        .set({ quantityReservedTotal: reserved, itemStatus: nextStatus, updatedAt: sql`now()` })
-        .where(eq(listItems.id, row.id))
-    }
-  }
 
   console.log(`  reservations     ${String(inserted.length)} rows`)
 }

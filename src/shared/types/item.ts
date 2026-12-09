@@ -10,13 +10,19 @@ import type {
   CategoryTranslation,
 } from '../../db/entities/categories/categories.schema.js'
 import type { Tag } from '../../db/entities/tags/tags.schema.js'
-import type { Locale } from '@keimelion/sdk/enums'
+import { ItemStatuses } from '@keimelion/sdk/enums'
+import type { ItemStatus, Locale } from '@keimelion/sdk/enums'
 import { toShopPublic } from './shop.js'
 import { resolveCategoryName, toCategoryPublic } from './category.js'
 import type { CategoryPublic } from './category.js'
 import { toTagPublic } from './tag.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
-import type { ItemDetailParsed, ItemSourceDetailParsed, ItemWithSourcesDetailParsed, ListItemDetailParsed } from '@keimelion/sdk/schemas'
+import type {
+  ItemDetailParsed,
+  ItemSourceDetailParsed,
+  ItemWithSourcesDetailParsed,
+  ListItemDetailParsed,
+} from '@keimelion/sdk/schemas'
 
 export type ItemDetail = ItemDetailParsed
 
@@ -55,6 +61,10 @@ export interface ItemRowWithSources extends ItemRowWithImage {
 }
 
 export type ListItemDetail = ListItemDetailParsed
+
+export interface ListItemRowWithReservedTotal extends ListItem {
+  quantityReservedTotal: number
+}
 
 export interface ListItemWrite {
   quantityDesired: number
@@ -126,14 +136,21 @@ export function toItemCategoriesPublic(
   )
 }
 
-export function toListItemDetail(listItem: ListItem): ListItemDetail {
+export function resolveItemStatus(
+  quantityReservedTotal: number,
+  quantityDesired: number,
+): ItemStatus {
+  return quantityReservedTotal >= quantityDesired ? ItemStatuses.RESERVED : ItemStatuses.AVAILABLE
+}
+
+export function toListItemDetail(listItem: ListItemRowWithReservedTotal): ListItemDetail {
   return {
     id: listItem.id,
     listId: listItem.listId,
     itemId: listItem.itemId,
     quantityDesired: listItem.quantityDesired,
     quantityReservedTotal: listItem.quantityReservedTotal,
-    itemStatus: listItem.itemStatus,
+    itemStatus: resolveItemStatus(listItem.quantityReservedTotal, listItem.quantityDesired),
     sortOrder: listItem.sortOrder ?? null,
     creatorNote: listItem.creatorNote ?? null,
     customName: listItem.customName ?? null,

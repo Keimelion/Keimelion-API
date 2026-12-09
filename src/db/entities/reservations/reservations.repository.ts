@@ -30,7 +30,9 @@ export const RESERVATION_SORTABLE_FIELDS = {
   quantityBooked: reservations.quantityBooked,
 } as const satisfies Record<(typeof RESERVATION_SORT_FIELDS)[number], AnyColumn>
 
-export const RESERVATION_DEFAULT_SORT = [{ field: 'createdAt' as const, direction: 'desc' as const }]
+export const RESERVATION_DEFAULT_SORT = [
+  { field: 'createdAt' as const, direction: 'desc' as const },
+]
 
 export const userReservationsEntity = defineEntity({
   idColumn: reservations.id,
@@ -91,15 +93,18 @@ export function findNamedReservationDuplicate(
     ne(reservations.reserverName, ANONYMIZED_RESERVER_NAME),
     sql`lower(${reservations.reserverName}) = lower(${identity.reserverName})`,
   )
-  const sameEmail = identity.reserverEmail === null
-    ? undefined
-    : eq(reservations.reserverEmail, identity.reserverEmail)
+  const sameEmail =
+    identity.reserverEmail === null
+      ? undefined
+      : eq(reservations.reserverEmail, identity.reserverEmail)
   return tx.query.reservations.findFirst({
     where: and(eq(reservations.listItemId, identity.listItemId), or(sameName, sameEmail)),
   })
 }
 
-export function findReservationByIdWithListItem(id: string): Promise<ReservationRowHydrated | undefined> {
+export function findReservationByIdWithListItem(
+  id: string,
+): Promise<ReservationRowHydrated | undefined> {
   return db.query.reservations.findFirst({
     where: eq(reservations.id, id),
     with: RESERVATION_LIST_ITEM_HYDRATION,
@@ -122,10 +127,6 @@ export function findReservationByListItemAndUser(
   return tx.query.reservations.findFirst({
     where: and(eq(reservations.listItemId, listItemId), eq(reservations.userId, userId)),
   })
-}
-
-export function findReservationsByUserId(userId: string, tx: DbOrTx = db): Promise<Reservation[]> {
-  return tx.query.reservations.findMany({ where: eq(reservations.userId, userId) })
 }
 
 export async function countReservationsForUser(userId: string): Promise<number> {

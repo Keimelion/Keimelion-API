@@ -87,7 +87,7 @@ export async function seedLists(db: typeof Db): Promise<void> {
     slug: fixture.slug,
     description: fixture.description,
     occasionTypeId:
-      fixture.occasionSlug !== null ? occasionIdBySlug.get(fixture.occasionSlug) ?? null : null,
+      fixture.occasionSlug !== null ? (occasionIdBySlug.get(fixture.occasionSlug) ?? null) : null,
     listStatus: fixture.listStatus,
     deletedAt: fixture.deletedAt,
   }))
@@ -95,7 +95,7 @@ export async function seedLists(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(lists)
     .values(values)
-    .onConflictDoNothing({ target: lists.id })
+    .onConflictDoNothing()
     .returning({ id: lists.id })
 
   console.log(`  lists            ${String(inserted.length)} rows`)

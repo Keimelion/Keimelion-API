@@ -1,7 +1,6 @@
 import type { List } from '../../db/entities/lists/lists.schema.js'
 import type { ListUser } from '../../db/entities/list-users/list-users.schema.js'
 import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schema.js'
-import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
@@ -10,8 +9,13 @@ import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keime
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { isActiveAccount, toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
-import { resolveListItemName, toItemCategoriesPublic, toItemSourceDetail } from './item.js'
-import type { ItemRowWithSources } from './item.js'
+import {
+  resolveItemStatus,
+  resolveListItemName,
+  toItemCategoriesPublic,
+  toItemSourceDetail,
+} from './item.js'
+import type { ItemRowWithSources, ListItemRowWithReservedTotal } from './item.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
 import type { AccountState, UserDetail, UserRowWithAvatar } from './user.js'
 import { toListMemberUser } from './collaborator.js'
@@ -42,11 +46,16 @@ interface ListMembership<TUser> {
   user: TUser
 }
 
-export function findOwnerUser<TUser>(listUsers: readonly ListMembership<TUser | null>[]): TUser | null {
+export function findOwnerUser<TUser>(
+  listUsers: readonly ListMembership<TUser | null>[],
+): TUser | null {
   return listUsers.find((member) => member.role === ListUserRoles.OWNER)?.user ?? null
 }
 
-export function isListOwner(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
+export function isListOwner(
+  listUsers: readonly ListMembership<unknown>[],
+  userId: string,
+): boolean {
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
 }
 
@@ -56,7 +65,10 @@ export function isInspirationList(listUsers: readonly ListMembership<unknown>[])
   return isListOwner(listUsers, inspirationOwnerUserId)
 }
 
-export function isListMember(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
+export function isListMember(
+  listUsers: readonly ListMembership<unknown>[],
+  userId: string,
+): boolean {
   return listUsers.some((member) => member.userId === userId)
 }
 
@@ -74,9 +86,14 @@ export function hasActiveOwner(listUsers: readonly ListMembership<AccountState |
   return isActiveAccount(findOwnerUser(listUsers))
 }
 
-export function isListContributor(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
+export function isListContributor(
+  listUsers: readonly ListMembership<unknown>[],
+  userId: string,
+): boolean {
   const contributorRoles: readonly ListUserRole[] = CONTRIBUTOR_ROLE_VALUES
-  return listUsers.some((member) => member.userId === userId && contributorRoles.includes(member.role))
+  return listUsers.some(
+    (member) => member.userId === userId && contributorRoles.includes(member.role),
+  )
 }
 
 export function extractOwnerDetail(row: ListRowWithOwner): UserDetail | null {
@@ -86,11 +103,16 @@ export function extractOwnerDetail(row: ListRowWithOwner): UserDetail | null {
 
 export type ListDetailWithoutCollaborators = Omit<ListDetail, 'collaborators'>
 
-export function toListDetail(row: ListRowWithOwner, collaborators: CollaboratorSummary[]): ListDetail {
+export function toListDetail(
+  row: ListRowWithOwner,
+  collaborators: CollaboratorSummary[],
+): ListDetail {
   return { ...toListDetailWithoutCollaborators(row), collaborators }
 }
 
-export function toListDetailWithoutCollaborators(row: ListRowWithOwner): ListDetailWithoutCollaborators {
+export function toListDetailWithoutCollaborators(
+  row: ListRowWithOwner,
+): ListDetailWithoutCollaborators {
   const ownerUser = findOwnerUser(row.listUsers)
   return {
     id: row.id,
@@ -120,7 +142,7 @@ export interface PublicListUserRow extends ListUser {
   user: (User & { avatarImage: Image | null }) | null
 }
 
-export interface PublicListItemRow extends ListItem {
+export interface PublicListItemRow extends ListItemRowWithReservedTotal {
   item: ItemRowWithSources
 }
 
@@ -177,7 +199,10 @@ export function toPublicUserDetail(user: PublicUserRow): PublicUserDetail {
   }
 }
 
-export function toContributorListItemDetail(row: ContributorListItemRow, locale: Locale): ContributorListItemDetail {
+export function toContributorListItemDetail(
+  row: ContributorListItemRow,
+  locale: Locale,
+): ContributorListItemDetail {
   return {
     ...toPublicListItem(row, locale),
     addedBy: row.addedByUser ? toPublicUserDetail(row.addedByUser) : null,
@@ -191,7 +216,7 @@ function toPublicListItem(row: PublicListItemRow, locale: Locale): PublicListIte
     itemId: row.itemId,
     quantityDesired: row.quantityDesired,
     quantityReservedTotal: row.quantityReservedTotal,
-    itemStatus: row.itemStatus,
+    itemStatus: resolveItemStatus(row.quantityReservedTotal, row.quantityDesired),
     sortOrder: row.sortOrder ?? null,
     creatorNote: row.creatorNote ?? null,
     customName: row.customName ?? null,
