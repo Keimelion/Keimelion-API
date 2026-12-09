@@ -69,6 +69,7 @@ export const users = pgTable(
   (table) => [
     uniqueIndex('users_email_lower_unique').on(sql`lower(${table.email})`),
     index('users_email_idx').on(table.email),
+    index('users_avatar_image_id_idx').on(table.avatarImageId),
     uniqueIndex('users_password_reset_token_hash_idx').on(table.passwordResetTokenHash),
     index('users_user_status_idx').on(table.userStatus),
   ],

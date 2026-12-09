@@ -128,6 +128,7 @@ CREATE INDEX "reports_reviewed_by_user_id_idx" ON "reports" USING btree ("review
 CREATE UNIQUE INDEX "user_deletion_audit_user_id_unique" ON "user_deletion_audit" USING btree ("user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "users_email_lower_unique" ON "users" USING btree (lower("email"));--> statement-breakpoint
 CREATE INDEX "users_email_idx" ON "users" USING btree ("email");--> statement-breakpoint
+CREATE INDEX "users_avatar_image_id_idx" ON "users" USING btree ("avatar_image_id");--> statement-breakpoint
 ALTER TABLE "users" DROP COLUMN "is_cgv_accepted";--> statement-breakpoint
 ALTER TABLE "currencies" ADD CONSTRAINT "usd_rate_positive_check" CHECK ("currencies"."usd_rate" > 0);--> statement-breakpoint
 ALTER TABLE "item_sources" ADD CONSTRAINT "price_non_negative_check" CHECK ("item_sources"."price" IS NULL OR "item_sources"."price" >= 0);--> statement-breakpoint

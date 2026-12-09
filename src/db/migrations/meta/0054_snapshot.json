@@ -3584,6 +3584,21 @@
           "method": "btree",
           "with": {}
         },
+        "users_avatar_image_id_idx": {
+          "name": "users_avatar_image_id_idx",
+          "columns": [
+            {
+              "expression": "avatar_image_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "users_password_reset_token_hash_idx": {
           "name": "users_password_reset_token_hash_idx",
           "columns": [
