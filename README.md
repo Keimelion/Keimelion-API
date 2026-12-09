@@ -185,6 +185,7 @@ The API bootstraps a small in-process scheduler (`src/cron/`) that runs lightwei
 | Expired email verify token cleanup | `35 * * * *` — hourly at :35  | —                                           | Clears expired email verification token hashes                                                                                                             |
 | Hard-delete inactive users         | `40 * * * *` — hourly at :40  | `USER_HARD_DELETE_GRACE_DAYS` (30 d)        | Purges soft-deleted and 24-month-inactive users                                                                                                            |
 | Waitlist entries purge             | `50 * * * *` — hourly at :50  | `WAITLIST_CONFIRMATION_VALIDITY_DAYS` (7 d) | Deletes unconfirmed signups once their link lapses, and entries 12 months after the launch email                                                           |
+| Trending scores                    | `55 * * * *` — hourly at :55  | —                                           | Replaces `item_trending_scores` with each catalog item's score from its reservations and list adds over the last 7 and 30 days                             |
 | Affiliate URL generation           | `*/15 * * * *` — every 15 min | `AMAZON_ASSOCIATE_TAG`                      | Fills `item_sources.affiliate_url` for sources of affiliated shops whose strategy builds links; without `AMAZON_ASSOCIATE_TAG` no Amazon link is generated |
 | Mark inactive users                | `0 3 * * *` — daily at 03:00  | —                                           | Moves active accounts with no activity for 12 months to the inactive status                                                                                |
 | Orphan image cleanup               | `15 3 * * *` — daily at 03:15 | `IMAGE_ORPHAN_GRACE_HOURS` (24 h)           | Deletes images rows nothing references anymore, then webp files no images row references                                                                   |
@@ -228,6 +229,22 @@ npm run stats:compute -- 2026-12-01 # a given day that is over
 ```
 
 Re-running a day overwrites its row (upsert on the date).
+
+### Trending scores
+
+`item_trending_scores` holds one row per catalog item with recent activity, read by `GET /v1/items` (`trendingScore` on every item, `sort=trending:desc`):
+
+```
+score = 3 × reservations (7 d) + 1 × reservations (30 d) + 2 × distinct lists added to (7 d) + 1 × distinct lists added to (30 d)
+```
+
+The 30-day window includes the last 7 days. Weights and windows are constants in `src/cron/jobs/compute-trending-scores.ts`. Each run deletes and re-inserts every row in one transaction (readers keep the previous scores until it commits); items without a row score 0. A cancelled reservation or a removed list item is deleted, so it stops counting at the next run.
+
+To recompute right away instead of waiting for the hourly run, e.g. right after a deploy:
+
+```bash
+npm run trending:compute
+```
 
 ---
 

@@ -13,6 +13,7 @@ import { purgeWaitlistEntries } from './jobs/purge-waitlist-entries.js'
 import { purgeGuestReservationData } from './jobs/purge-guest-reservation-data.js'
 import { sendReservationDigestsJob } from './jobs/send-reservation-digests.js'
 import { computeDailyStatsJob } from './jobs/compute-daily-stats.js'
+import { computeTrendingScoresJob } from './jobs/compute-trending-scores.js'
 
 const jobs: CronJob[] = [
   cleanupExpiredAccessTokens,
@@ -27,6 +28,7 @@ const jobs: CronJob[] = [
   sendReservationDigestsJob,
   affiliateUrlGeneration,
   computeDailyStatsJob,
+  computeTrendingScoresJob,
   ...(env.FX_REFRESH_ENABLED ? [fxRatesRefresh] : []),
 ]
 
