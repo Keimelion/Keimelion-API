@@ -20,7 +20,6 @@ export function toAdminListDetail(
   return {
     ...toListDetailWithoutCollaborators(row),
     owner: extractOwnerDetail(row),
-    deletedAt: row.deletedAt ?? null,
     itemCount: aggregate.itemCount,
     totalEstimatedPrice: aggregate.totalEstimatedPrice,
     displayCurrency,

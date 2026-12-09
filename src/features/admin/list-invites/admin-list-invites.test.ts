@@ -27,9 +27,7 @@ const INVITE_LIST = {
   title: 'Birthday',
   slug: 'birthday-abc',
   description: null,
-  listStatus: 'active' as const,
   visibility: 'public' as const,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }

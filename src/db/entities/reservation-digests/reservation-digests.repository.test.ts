@@ -43,7 +43,6 @@ describe('findDueReservationDigests', () => {
     expect(where.sql).toContain('"users"."deleted_at" is null')
     expect(where.sql).toContain('"users"."banned_at" is null')
     expect(where.sql).toContain('"users"."email_verified_at" is not null')
-    expect(where.sql).toContain('"lists"."deleted_at" is null')
     expect(where.sql).toContain('"reservation_digests"."last_sent_at" <= $4')
     expect(where.sql).toContain(
       '"reservations"."created_at" > COALESCE("reservation_digests"."last_sent_at", $5::timestamptz)',

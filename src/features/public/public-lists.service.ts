@@ -10,7 +10,7 @@ export async function getPublicListBySlug(
   slug: string,
   locale: Locale,
 ): Promise<ServiceResult<{ list: PublicListDetail }>> {
-  const row = await findListBySlug(slug, { excludeDeleted: true })
+  const row = await findListBySlug(slug)
   if (!row || !isListVisibleTo(row, null)) return serviceError(ErrorCode.NOT_FOUND)
   return {
     data: { list: toPublicListDetail(row, locale) },

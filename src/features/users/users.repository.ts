@@ -1,10 +1,8 @@
-import { and, count, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, count, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { users } from '../../db/entities/users/users.schema.js'
 import { reservations } from '../../db/entities/reservations/reservations.schema.js'
-import { listItems } from '../../db/entities/list-items/list-items.schema.js'
-import { lists } from '../../db/entities/lists/lists.schema.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import {
   userReservationsEntity,
@@ -202,15 +200,6 @@ const MY_RESERVATIONS_HYDRATION = {
   },
 } as const
 
-function myReservationsWhere(userId: string): ReturnType<typeof and> {
-  const activeListItemIds = db
-    .select({ id: listItems.id })
-    .from(listItems)
-    .innerJoin(lists, eq(listItems.listId, lists.id))
-    .where(isNull(lists.deletedAt))
-  return and(eq(reservations.userId, userId), inArray(reservations.listItemId, activeListItemIds))
-}
-
 export async function findMyReservationsPaged(
   userId: string,
   pagination: PaginationQueryParsed,
@@ -218,7 +207,7 @@ export async function findMyReservationsPaged(
 ): Promise<ReservationProfileRow[]> {
   const offset = getOffset(pagination)
   const rows = await db.query.reservations.findMany({
-    where: myReservationsWhere(userId),
+    where: eq(reservations.userId, userId),
     orderBy: userReservationsEntity.buildOrderBy(sort),
     limit: pagination.limit,
     offset,
@@ -231,7 +220,7 @@ export async function countMyReservations(userId: string): Promise<number> {
   const [row] = await db
     .select({ count: count() })
     .from(reservations)
-    .where(myReservationsWhere(userId))
+    .where(eq(reservations.userId, userId))
   return row?.count ?? 0
 }
 

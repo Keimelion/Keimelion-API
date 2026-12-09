@@ -65,7 +65,6 @@ export function findDueReservationDigests(
         isNull(users.deletedAt),
         isNull(users.bannedAt),
         isNotNull(users.emailVerifiedAt),
-        isNull(lists.deletedAt),
         or(isNull(reservationDigests.lastSentAt), lte(reservationDigests.lastSentAt, periodStart)),
         gt(reservations.createdAt, countedSince),
         lte(reservations.createdAt, sentAt),

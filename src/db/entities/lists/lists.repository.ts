@@ -1,5 +1,5 @@
 import type { DbTransaction } from '../../client.js'
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
 import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
@@ -11,7 +11,6 @@ import {
   reservedTotalExtras,
 } from '../list-items/list-items.repository.js'
 import { lists } from './lists.schema.js'
-import type { ListStatus } from '@keimelion/sdk/enums'
 import type { ListRowWithOwner, PublicListRow } from '../../../shared/types/list.js'
 import type { List } from './lists.schema.js'
 
@@ -34,46 +33,21 @@ export const LIST_SORTABLE_FIELDS = {
   createdAt: lists.createdAt,
   updatedAt: lists.updatedAt,
   title: lists.title,
-  listStatus: lists.listStatus,
   eventDate: lists.eventDate,
 } as const satisfies Record<(typeof LIST_SORT_FIELDS)[number], AnyColumn>
 
 export const LIST_DEFAULT_SORT = [{ field: 'createdAt' as const, direction: 'desc' as const }]
 
-interface FindListByIdOptions {
-  includeDeleted?: boolean
-}
-
-interface FindListWithOwnerOptions {
-  excludeDeleted?: boolean
-}
-
-export async function findListWithOwner(
-  id: string,
-  options: FindListWithOwnerOptions = {},
-): Promise<ListRowWithOwner | undefined> {
-  const row = await db.query.lists.findFirst({
+export function findListWithOwner(id: string): Promise<ListRowWithOwner | undefined> {
+  return db.query.lists.findFirst({
     where: eq(lists.id, id),
     with: LIST_WITH_OWNER,
   })
-  if (!row) return undefined
-  if (options.excludeDeleted && row.deletedAt !== null) return undefined
-  return row
 }
 
-interface FindListBySlugOptions {
-  excludeDeleted: boolean
-}
-
-export function findListBySlug(
-  slug: string,
-  options: FindListBySlugOptions,
-): Promise<PublicListRow | undefined> {
-  const where = options.excludeDeleted
-    ? and(eq(lists.slug, slug), isNull(lists.deletedAt))
-    : eq(lists.slug, slug)
+export function findListBySlug(slug: string): Promise<PublicListRow | undefined> {
   return db.query.lists.findFirst({
-    where,
+    where: eq(lists.slug, slug),
     with: {
       listUsers: {
         orderBy: [asc(listUsers.createdAt)],
@@ -93,13 +67,13 @@ export function findListBySlug(
 
 export type InsertList = Pick<
   typeof lists.$inferInsert,
-  'title' | 'slug' | 'description' | 'listStatus' | 'occasionTypeId' | 'eventDate'
+  'title' | 'slug' | 'description' | 'occasionTypeId' | 'eventDate'
 >
 
 export type UpdateListFields = Partial<
   Pick<
     typeof lists.$inferInsert,
-    'title' | 'description' | 'listStatus' | 'occasionTypeId' | 'eventDate' | 'visibility'
+    'title' | 'description' | 'occasionTypeId' | 'eventDate' | 'visibility'
   >
 >
 
@@ -108,7 +82,6 @@ interface ListUpdateInputFields {
   description?: string | null | undefined
   occasionTypeId?: string | null | undefined
   eventDate?: string | null | undefined
-  listStatus?: ListStatus | undefined
 }
 
 export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFields {
@@ -117,16 +90,13 @@ export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFi
     description: input.description,
     occasionTypeId: input.occasionTypeId,
     eventDate: input.eventDate,
-    listStatus: input.listStatus,
   })
 }
 
 type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-export function findListById(id: string, options?: FindListByIdOptions): Promise<List | undefined> {
-  const includeDeleted = options?.includeDeleted ?? false
-  const where = includeDeleted ? eq(lists.id, id) : and(eq(lists.id, id), isNull(lists.deletedAt))
-  return db.query.lists.findFirst({ where })
+export function findListById(id: string): Promise<List | undefined> {
+  return db.query.lists.findFirst({ where: eq(lists.id, id) })
 }
 
 export async function insertList(data: InsertList, tx?: DbOrTx): Promise<List | undefined> {
@@ -146,16 +116,7 @@ export async function updateList(
   return row
 }
 
-export async function softDeleteList(id: string): Promise<List | undefined> {
-  const [row] = await db
-    .update(lists)
-    .set({ deletedAt: new Date() })
-    .where(eq(lists.id, id))
-    .returning()
-  return row
-}
-
-export async function restoreList(id: string): Promise<List | undefined> {
-  const [row] = await db.update(lists).set({ deletedAt: null }).where(eq(lists.id, id)).returning()
+export async function deleteList(id: string): Promise<List | undefined> {
+  const [row] = await db.delete(lists).where(eq(lists.id, id)).returning()
   return row
 }

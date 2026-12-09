@@ -888,58 +888,45 @@ describe('GET /v1/users/me/export', () => {
       'title',
       'slug',
       'description',
-      'listStatus',
       'visibility',
       'occasionTypeId',
       'eventDate',
       'createdAt',
       'updatedAt',
-      'deletedAt',
     ])
   })
 
-  it('fetches owner-scoped lists for RGPD and includes soft-deleted rows', async () => {
+  it('fetches owner-scoped lists for RGPD without list status nor deletion date', async () => {
     const listsDescriptor = EXPORT_ENTITY_REGISTRY.find(
       (descriptor) => descriptor.filename === 'lists.csv',
     )
-    const activeList = {
+    const ownedList = {
       id: '00000000-0000-0000-0000-0000000000a1',
       occasionTypeId: null,
       eventDate: '2026-12-25',
-      title: 'Active',
-      slug: 'active-a1',
+      title: 'Owned',
+      slug: 'owned-a1',
       description: null,
-      listStatus: 'active' as const,
       visibility: 'public' as const,
-      deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
-    const deletedList = {
-      ...activeList,
-      id: '00000000-0000-0000-0000-0000000000a2',
-      slug: 'deleted-a2',
-      deletedAt: new Date('2024-06-01'),
-    }
 
     vi.mocked(db.query.listUsers.findMany).mockResolvedValueOnce([
-      { listId: activeList.id },
-      { listId: deletedList.id },
+      { listId: ownedList.id },
     ] as never)
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([activeList, deletedList] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([ownedList] as never)
 
     expect(listsDescriptor).toBeDefined()
     const rows = await (
       listsDescriptor as { fetchRows: (userId: string) => Promise<object[]> }
     ).fetchRows(SAFE_USER.id)
-    expect(rows).toHaveLength(2)
-    const deletedRow = rows.find((row) => (row as { id: string }).id === deletedList.id)
-    expect(deletedRow).toBeDefined()
-    expect((deletedRow as { deletedAt: Date | null }).deletedAt).not.toBeNull()
-    const activeRow = rows.find((row) => (row as { id: string }).id === activeList.id)
-    expect((activeRow as { eventDate: string | null }).eventDate).toBe('2026-12-25')
-    expect((activeRow as { visibility: string }).visibility).toBe('public')
-    expect((deletedRow as { eventDate: string | null }).eventDate).toBe('2026-12-25')
+    expect(rows).toHaveLength(1)
+    const [row] = rows as { eventDate: string | null; visibility: string }[]
+    expect(row?.eventDate).toBe('2026-12-25')
+    expect(row?.visibility).toBe('public')
+    expect(row).not.toHaveProperty('listStatus')
+    expect(row).not.toHaveProperty('deletedAt')
   })
 
   it('returns an empty lists.csv row set when the user owns no lists', async () => {
@@ -985,9 +972,7 @@ describe('GET /v1/users/me/export', () => {
       title: 'Christmas',
       slug: 'christmas-a3',
       description: null,
-      listStatus: 'active' as const,
       visibility: 'public' as const,
-      deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1006,6 +991,10 @@ describe('GET /v1/users/me/export', () => {
     expect(response.status).toBe(200)
     const body = (await response.json()) as { lists: { id: string; eventDate: string | null }[] }
     expect(body.lists.map((list) => list.eventDate)).toEqual(['2026-12-25', null])
+    for (const list of body.lists) {
+      expect(list).not.toHaveProperty('listStatus')
+      expect(list).not.toHaveProperty('deletedAt')
+    }
   })
 
   it('excludes catalog items (createdByUserId=null) from JSON export — findItemsByCreator scopes by userId', async () => {
@@ -1999,9 +1988,7 @@ const RESERVATION_PROFILE_ROW = {
       title: 'Birthday',
       slug: 'birthday',
       description: null,
-      listStatus: 'active' as const,
       visibility: 'public' as const,
-      deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
       listUsers: [

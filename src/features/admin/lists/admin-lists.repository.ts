@@ -7,7 +7,7 @@ import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
 import { currencies } from '../../../db/entities/currencies/currencies.schema.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
-import { LIST_STATUS_VALUES, ListUserRoles } from '@keimelion/sdk/enums'
+import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { SupportedCurrency } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import {
@@ -17,12 +17,11 @@ import {
   findListById,
   findListWithOwner,
 } from '../../../db/entities/lists/lists.repository.js'
-import { defineEntity, buildSoftDeleteDefault } from '../../../shared/db/entity-descriptor.js'
+import { defineEntity } from '../../../shared/db/entity-descriptor.js'
 import type { List } from '../../../db/entities/lists/lists.schema.js'
 import type { ListRowWithOwner } from '../../../shared/types/list.js'
 import type { FilterInput } from '../../../shared/db/filter-parser.js'
 
-const listStatusSchema = z.enum(LIST_STATUS_VALUES)
 const occasionTypeIdSchema = z.guid()
 
 export const listsEntity = defineEntity({
@@ -32,11 +31,6 @@ export const listsEntity = defineEntity({
   filterable: {
     id: { column: lists.id, operators: ['eq', 'in'] },
     title: { column: lists.title, operators: ['eq', 'ilike'] },
-    listStatus: {
-      column: lists.listStatus,
-      operators: ['eq', 'in'],
-      valueSchema: listStatusSchema,
-    },
     occasionTypeId: {
       column: lists.occasionTypeId,
       operators: ['eq', 'isNull'],
@@ -44,7 +38,6 @@ export const listsEntity = defineEntity({
     },
     createdAt: { column: lists.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
     updatedAt: { column: lists.updatedAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
-    deletedAt: { column: lists.deletedAt, operators: ['isNull'] },
   },
 })
 
@@ -76,7 +69,7 @@ export async function countLists(filters: ListListsFilters): Promise<number> {
 }
 
 export function findAdminListById(id: string): Promise<List | undefined> {
-  return findListById(id, { includeDeleted: true })
+  return findListById(id)
 }
 
 export function findAdminListByIdWithOwner(id: string): Promise<ListRowWithOwner | undefined> {
@@ -172,5 +165,5 @@ function buildListsWhere(filters: ListListsFilters): SQL | undefined {
   const genericClause = generic.length > 0 ? listsEntity.buildWhere(generic) : undefined
   const ownerClause =
     filters.ownerListIds !== undefined ? inArray(lists.id, filters.ownerListIds) : undefined
-  return and(buildSoftDeleteDefault(generic, lists.deletedAt), genericClause, ownerClause)
+  return and(genericClause, ownerClause)
 }

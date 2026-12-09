@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { alias, QueryBuilder } from 'drizzle-orm/pg-core'
 import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
@@ -10,7 +10,6 @@ import { itemSources } from '../../db/entities/item-sources/item-sources.schema.
 import { itemTags } from '../../db/entities/item-tags/item-tags.schema.js'
 import { listItems } from '../../db/entities/list-items/list-items.schema.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
-import { lists } from '../../db/entities/lists/lists.schema.js'
 import { items } from '../../db/entities/items/items.schema.js'
 import { ITEM_WITH_SOURCES_WITH } from '../../db/entities/items/items.repository.js'
 import { shops } from '../../db/entities/shops/shops.schema.js'
@@ -73,7 +72,6 @@ export function findListsHoldingItems(
         inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
       ),
     )
-    .innerJoin(lists, and(eq(lists.id, listItems.listId), isNull(lists.deletedAt)))
     .where(inArray(listItems.itemId, itemIds))
 }
 

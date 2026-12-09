@@ -44,9 +44,7 @@ const PUBLIC_LIST_ROW = {
   title: 'My Shared Wishlist',
   slug: LIST_SLUG,
   description: 'A list to share',
-  listStatus: 'active' as const,
   visibility: 'public' as const,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
   listUsers: [
@@ -327,10 +325,10 @@ describe('GET /v1/public/lists/:slug', () => {
     expect(response.status).toBe(200)
   })
 
-  it('returns 404 when the list exists but is soft-deleted (findFirst filtered)', async () => {
+  it('returns 404 when the list does not exist (deleted)', async () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 
-    const response = await apiRequest('/v1/public/lists/soft-deleted-list')
+    const response = await apiRequest('/v1/public/lists/deleted-list')
 
     expect(response.status).toBe(404)
   })

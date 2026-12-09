@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, count, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { lists } from '../../db/entities/lists/lists.schema.js'
@@ -90,7 +90,7 @@ function accessibleListsWhere(userId: string): SQL | undefined {
     .select({ id: listUsers.listId })
     .from(listUsers)
     .where(and(eq(listUsers.userId, userId), inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES])))
-  return and(isNull(lists.deletedAt), inArray(lists.id, accessibleListIds))
+  return inArray(lists.id, accessibleListIds)
 }
 
 export type DuplicableListItem = Pick<

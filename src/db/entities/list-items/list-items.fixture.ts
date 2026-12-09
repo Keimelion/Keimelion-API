@@ -128,17 +128,6 @@ const LIST_ITEM_FIXTURES: readonly ListItemFixture[] = [
     customUrl: null,
     sortOrder: 20,
   },
-  // Soft-deleted list — items still linked, useful for RGPD export tests.
-  {
-    id: '7d3f0b40-0005-4b60-8000-00000000000c',
-    listId: LIST_IDS.SOFT_DELETED,
-    itemId: ITEM_IDS.DELETED_BOOK,
-    quantityDesired: 1,
-    creatorNote: null,
-    customName: null,
-    customUrl: null,
-    sortOrder: null,
-  },
 ]
 
 export async function seedListItems(db: typeof Db): Promise<void> {

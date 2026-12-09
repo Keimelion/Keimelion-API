@@ -36,12 +36,6 @@ const LIST_USER_FIXTURES: readonly ListUserFixture[] = [
     ownerEmail: 'user@example.com',
     role: ListUserRoles.EDITOR,
   },
-  {
-    id: '7d3f0b40-0002-4b60-8000-000000000005',
-    listId: LIST_IDS.SOFT_DELETED,
-    ownerEmail: 'user@example.com',
-    role: ListUserRoles.OWNER,
-  },
 ]
 
 export async function seedListUsers(db: typeof Db): Promise<void> {

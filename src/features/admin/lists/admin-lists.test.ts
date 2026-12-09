@@ -5,10 +5,10 @@ import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
 import { makeAdminUser } from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
+import { lists } from '../../../db/entities/lists/lists.schema.js'
 import {
   adminListsGetResponseSchema,
   adminListsListResponseSchema,
-  adminListsRestoreResponseSchema,
   adminListsUpdateResponseSchema,
 } from '@keimelion/sdk/schemas'
 
@@ -53,17 +53,9 @@ const LIST_ROW = {
   title: 'Birthday wishlist',
   slug: 'birthday-list-abc123',
   description: 'Things I want',
-  listStatus: 'active' as const,
   visibility: 'public' as const,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
-}
-
-const DELETED_LIST_ROW = {
-  ...LIST_ROW,
-  id: '00000000-0000-0000-0000-000000000011',
-  deletedAt: new Date('2024-06-01'),
 }
 
 const ACCESS_TOKEN_ENTRY = makeAccessTokenEntry(ADMIN_USER.id)
@@ -89,6 +81,14 @@ function mockModeratorAuth(): void {
 
 function mockFindListById(row: unknown): void {
   vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(row as never)
+}
+
+function mockDeleteList(returnRow: unknown): void {
+  vi.mocked(db.delete).mockReturnValueOnce({
+    where: vi.fn().mockReturnValueOnce({
+      returning: vi.fn().mockResolvedValueOnce(returnRow === undefined ? [] : [returnRow]),
+    }),
+  } as never)
 }
 
 function mockFindListByIdWithOwner(row: unknown, owner: unknown): void {
@@ -374,19 +374,6 @@ describe('GET /v1/admin/lists', () => {
     expect(body.items[0]?.id).toBe(LIST_ROW.id)
   })
 
-  it('filters by listStatus[eq]', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
-      rowWithOwner(LIST_ROW, OWNER_USER),
-    ] as never)
-    mockCountChain(1)
-
-    const response = await apiRequest('/v1/admin/lists?listStatus%5Beq%5D=active', { token })
-    expect(response.status).toBe(200)
-  })
-
   it('filters by title[ilike]', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
@@ -400,34 +387,18 @@ describe('GET /v1/admin/lists', () => {
     expect(response.status).toBe(200)
   })
 
-  it('excludes soft-deleted lists by default', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
+  it.each(['listStatus%5Beq%5D=active', 'deletedAt%5BisNull%5D=false'])(
+    'returns 422 for the removed list status and deletion filters (%s)',
+    async (filter) => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
-      rowWithOwner(LIST_ROW, OWNER_USER),
-    ] as never)
-    mockCountChain(1)
+      const response = await apiRequest(`/v1/admin/lists?${filter}`, { token })
 
-    const response = await apiRequest('/v1/admin/lists', { token })
-    const body = (await response.json()) as { items: { id: string }[] }
-    expect(body.items.every((item) => item.id !== DELETED_LIST_ROW.id)).toBe(true)
-  })
-
-  it('includes soft-deleted lists when deletedAt filter is explicit', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
-      rowWithOwner(DELETED_LIST_ROW, OWNER_USER),
-    ] as never)
-    mockCountChain(1)
-
-    const response = await apiRequest('/v1/admin/lists?deletedAt%5BisNull%5D=false', { token })
-    const body = (await response.json()) as { items: { deletedAt: string | null }[] }
-    expect(response.status).toBe(200)
-    expect(body.items[0]?.deletedAt).not.toBeNull()
-  })
+      expect(response.status).toBe(422)
+      expect(vi.mocked(db.query.lists.findMany)).not.toHaveBeenCalled()
+    },
+  )
 
   it('filters by ownerUserId and returns only matching lists', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
@@ -511,6 +482,8 @@ describe('GET /v1/admin/lists/:id', () => {
     expect(response.status).toBe(200)
     expect(body.list.title).toBe(LIST_ROW.title)
     expect(body.list.owner.id).toBe(OWNER_USER.id)
+    expect(body.list).not.toHaveProperty('listStatus')
+    expect(body.list).not.toHaveProperty('deletedAt')
   })
 
   it('returns the list eventDate', async () => {
@@ -584,18 +557,6 @@ describe('GET /v1/admin/lists/:id', () => {
     expect(response.status).toBe(422)
   })
 
-  it('returns 200 with deletedAt populated for soft-deleted lists (admins see everything)', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListByIdWithOwner(DELETED_LIST_ROW, OWNER_USER)
-
-    const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}`, { token })
-
-    const body = (await response.json()) as { list: { deletedAt: string | null } }
-    expect(response.status).toBe(200)
-    expect(body.list.deletedAt).not.toBeNull()
-  })
-
   it('returns 404 when list does not exist', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
@@ -650,23 +611,6 @@ describe('PATCH /v1/admin/lists/:id', () => {
     adminListsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.list.title).toBe('Updated title')
-  })
-
-  it('returns 200 when patching listStatus', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
-    mockUpdateList({ ...LIST_ROW, listStatus: 'deleted' })
-
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { listStatus: 'deleted' },
-    })
-
-    const body = (await response.json()) as { list: { listStatus: string } }
-    expect(response.status).toBe(200)
-    expect(body.list.listStatus).toBe('deleted')
   })
 
   it('logs with title/description redacted and only change keys recorded', async () => {
@@ -778,8 +722,8 @@ describe('PATCH /v1/admin/lists/:id', () => {
     expect(response.status).toBe(422)
   })
 
-  it.each(['banned', 'archived'])(
-    'returns 422 when listStatus is an invalid enum value (%s)',
+  it.each(['active', 'deleted'])(
+    'returns 422 when the removed listStatus field is sent (%s)',
     async (listStatus) => {
       const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
       mockAdminAuth()
@@ -834,20 +778,6 @@ describe('PATCH /v1/admin/lists/:id', () => {
     mockFindListByIdWithOwner(undefined, OWNER_USER)
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { title: 'Updated' },
-    })
-
-    expect(response.status).toBe(404)
-  })
-
-  it('returns 404 when list is soft-deleted (cannot update without restoring first)', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListByIdWithOwner(DELETED_LIST_ROW, OWNER_USER)
-
-    const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}`, {
       method: 'PATCH',
       token,
       body: { title: 'Updated' },
@@ -930,18 +860,17 @@ describe('PATCH /v1/admin/lists/:id', () => {
   })
 })
 
-describe('DELETE /v1/admin/lists/:id (soft delete)', () => {
+describe('DELETE /v1/admin/lists/:id', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
     vi.mocked(db.execute).mockResolvedValue([] as never)
   })
 
-  it('returns 204 and soft-deletes an active list', async () => {
+  it('returns 204 and deletes the list row', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindListById(LIST_ROW)
-    mockUpdateList({ ...LIST_ROW, deletedAt: new Date() })
+    mockDeleteList(LIST_ROW)
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
       method: 'DELETE',
@@ -949,13 +878,14 @@ describe('DELETE /v1/admin/lists/:id (soft delete)', () => {
     })
 
     expect(response.status).toBe(204)
+    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(lists)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
   })
 
-  it('logs at warn level on successful soft-delete', async () => {
+  it('logs at warn level on a successful delete', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindListById(LIST_ROW)
-    mockUpdateList({ ...LIST_ROW, deletedAt: new Date() })
+    mockDeleteList(LIST_ROW)
 
     await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, { method: 'DELETE', token })
 
@@ -964,23 +894,10 @@ describe('DELETE /v1/admin/lists/:id (soft delete)', () => {
     )
   })
 
-  it('returns 404 when list is already soft-deleted', async () => {
+  it('returns 404 when the list does not exist (already deleted)', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindListById(DELETED_LIST_ROW)
-
-    const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}`, {
-      method: 'DELETE',
-      token,
-    })
-
-    expect(response.status).toBe(404)
-  })
-
-  it('returns 404 when list does not exist', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListById(undefined)
+    mockDeleteList(undefined)
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
       method: 'DELETE',
@@ -1021,46 +938,9 @@ describe('DELETE /v1/admin/lists/:id (soft delete)', () => {
 })
 
 describe('POST /v1/admin/lists/:id/restore', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
-    vi.mocked(db.execute).mockResolvedValue([] as never)
-  })
-
-  it('returns 200 with restored list', async () => {
+  it('no longer exists: answers 404 to an admin', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindListByIdWithOwner(DELETED_LIST_ROW, OWNER_USER)
-    mockUpdateList({ ...DELETED_LIST_ROW, deletedAt: null })
-
-    const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}/restore`, {
-      method: 'POST',
-      token,
-    })
-
-    const body = (await response.json()) as { list: { deletedAt: null } }
-    adminListsRestoreResponseSchema.parse(body)
-    expect(response.status).toBe(200)
-    expect(body.list.deletedAt).toBeNull()
-  })
-
-  it('is idempotent-safe: restoring twice fails the second time with 404', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListByIdWithOwner({ ...DELETED_LIST_ROW, deletedAt: null }, OWNER_USER)
-
-    const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}/restore`, {
-      method: 'POST',
-      token,
-    })
-
-    expect(response.status).toBe(404)
-  })
-
-  it('returns 404 when list is not soft-deleted (active list)', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/restore`, {
       method: 'POST',
@@ -1068,55 +948,7 @@ describe('POST /v1/admin/lists/:id/restore', () => {
     })
 
     expect(response.status).toBe(404)
-  })
-
-  it('returns 404 when list does not exist', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListByIdWithOwner(undefined, OWNER_USER)
-
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/restore`, {
-      method: 'POST',
-      token,
-    })
-
-    expect(response.status).toBe(404)
-  })
-
-  it('logs at info level on successful restore', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListByIdWithOwner(DELETED_LIST_ROW, OWNER_USER)
-    mockUpdateList({ ...DELETED_LIST_ROW, deletedAt: null })
-
-    await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}/restore`, {
-      method: 'POST',
-      token,
-    })
-
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'admin_restore_list' }),
-    )
-  })
-
-  it('returns 403 when user is not admin', async () => {
-    const token = await generateTestToken(NON_ADMIN_USER.id)
-    mockNonAdminAuth()
-
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/restore`, {
-      method: 'POST',
-      token,
-    })
-
-    expect(response.status).toBe(403)
-  })
-
-  it('returns 401 when no token is provided', async () => {
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/restore`, {
-      method: 'POST',
-    })
-
-    expect(response.status).toBe(401)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
   })
 })
 

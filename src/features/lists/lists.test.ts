@@ -5,6 +5,7 @@ import type { SQL } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import { env } from '../../config/env.js'
 import { images } from '../../db/entities/images/images.schema.js'
+import { lists } from '../../db/entities/lists/lists.schema.js'
 import { ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX } from '../../db/entities/item-sources/item-sources.schema.js'
 import { ITEMS_GTIN_UNIQUE_INDEX } from '../../db/entities/items/items.schema.js'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
@@ -85,14 +86,10 @@ const MOCK_LIST = {
   title: 'My Wishlist',
   slug: 'my-wishlist-abc123',
   description: null,
-  listStatus: 'active' as const,
   visibility: 'public' as const,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
-
-const DELETED_LIST = { ...MOCK_LIST, deletedAt: new Date('2024-06-01') }
 
 const EVENT_DATE = '2026-12-25'
 
@@ -226,6 +223,14 @@ function mockUpdateList(returnRow: unknown): Mock {
   })
   vi.mocked(db.update).mockReturnValueOnce({ set } as never)
   return set
+}
+
+function mockDeleteList(returnRow: unknown): void {
+  vi.mocked(db.delete).mockReturnValueOnce({
+    where: vi.fn().mockReturnValueOnce({
+      returning: vi.fn().mockResolvedValueOnce([returnRow]),
+    }),
+  } as never)
 }
 
 function mockUpdateListRejects(error: unknown): void {
@@ -658,15 +663,6 @@ describe('GET /v1/lists/:id', () => {
     expect(body.list.owner?.id).toBe(AUTH_USER.id)
   })
 
-  it('returns 404 when the list is soft-deleted', async () => {
-    const token = await generateTestToken(AUTH_USER.id)
-    mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(DELETED_LIST)
-
-    const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
-    expect(response.status).toBe(404)
-  })
-
   it('returns 404 when the list does not exist', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
@@ -886,10 +882,10 @@ describe('PATCH /v1/lists/:id', () => {
     expect(response.status).toBe(422)
   })
 
-  it('returns 404 when list is soft-deleted', async () => {
+  it('returns 404 when the list does not exist', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(DELETED_LIST)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
       method: 'PATCH',
@@ -1009,23 +1005,26 @@ describe('DELETE /v1/lists/:id', () => {
     vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
   })
 
-  it('returns 204 when soft-deleting an owned active list', async () => {
+  it('returns 204 and deletes the owned list row', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     mockListAndOwner()
-    mockUpdateList({ ...MOCK_LIST, deletedAt: new Date() })
+    mockDeleteList(MOCK_LIST)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { method: 'DELETE', token })
     expect(response.status).toBe(204)
+    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(lists)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
   })
 
-  it('returns 404 when the list is already soft-deleted', async () => {
+  it('returns 404 when the list does not exist (already deleted)', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(DELETED_LIST)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { method: 'DELETE', token })
     expect(response.status).toBe(404)
+    expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
   })
 
   it('returns 403 when user does not own the list', async () => {
@@ -2547,19 +2546,6 @@ describe('PUT /v1/lists/:id/visibility', () => {
     expect(response.status).toBe(404)
   })
 
-  it('returns 404 when the list is soft-deleted', async () => {
-    const token = await generateTestToken(AUTH_USER.id)
-    mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      rowWithOwner(DELETED_LIST, AUTH_USER) as never,
-    )
-
-    const response = await putVisibility(token, { visibility: 'private' })
-
-    expect(response.status).toBe(404)
-    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
-  })
-
   it('returns 404 when the list disappears before the write', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
@@ -2709,12 +2695,10 @@ describe('GET /v1/lists/:id/items', () => {
     expect(vi.mocked(db.query.listItems.findMany)).not.toHaveBeenCalled()
   })
 
-  it('returns 404 when the list is soft-deleted', async () => {
+  it('returns 404 when the list does not exist', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      rowWithOwner(DELETED_LIST, AUTH_USER) as never,
-    )
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
 
