@@ -3,7 +3,6 @@ import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
 import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
-import { ItemStatuses } from '@keimelion/sdk/enums'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminReservationsGetResponseSchema,
@@ -59,8 +58,6 @@ const RESERVATION_ROW = {
     listId: LIST_ID,
     itemId: ITEM_ID,
     quantityDesired: 3,
-    quantityReservedTotal: 2,
-    itemStatus: ItemStatuses.AVAILABLE,
     sortOrder: null,
     creatorNote: null,
     createdAt: new Date('2024-01-01'),
@@ -165,7 +162,8 @@ function mockResolveListItemIdsForList(listItemIds: string[]): void {
 
 /**
  * Mocks the admin cancel transaction: SELECT ... FOR UPDATE on reservations,
- * SELECT ... FOR UPDATE on list_items, DELETE reservation, UPDATE list_items.
+ * SELECT ... FOR UPDATE on list_items, DELETE reservation. No list_items write: the reserved
+ * total is computed on read.
  */
 interface MockAdminCancelOptions {
   reservation?: unknown
@@ -197,13 +195,6 @@ function mockAdminCancelTransaction(options: MockAdminCancelOptions = {}): void 
 
     const tx = {
       select,
-      update: vi.fn().mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([listItem]),
-          }),
-        }),
-      }),
       delete: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValueOnce(
@@ -470,8 +461,6 @@ describe('DELETE /v1/admin/reservations/:id', () => {
       listId: LIST_ID,
       itemId: ITEM_ID,
       quantityDesired: 3,
-      quantityReservedTotal: 2,
-      itemStatus: ItemStatuses.AVAILABLE,
       sortOrder: null,
       creatorNote: null,
       createdAt: new Date('2024-01-01'),

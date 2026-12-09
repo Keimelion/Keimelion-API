@@ -9,7 +9,11 @@ import {
 } from '../../db/entities/lists/lists.repository.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import { listItems } from '../../db/entities/list-items/list-items.schema.js'
-import { LIST_ITEM_WITH_ITEM, LIST_ITEMS_DISPLAY_ORDER } from '../../db/entities/list-items/list-items.repository.js'
+import {
+  LIST_ITEM_WITH_ITEM,
+  LIST_ITEMS_DISPLAY_ORDER,
+  reservedTotalExtras,
+} from '../../db/entities/list-items/list-items.repository.js'
 import { getOffset } from '../../shared/utils/pagination.js'
 import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
@@ -52,6 +56,7 @@ export function findListItemsWithAddedBy(listId: string): Promise<ContributorLis
   return db.query.listItems.findMany({
     where: eq(listItems.listId, listId),
     orderBy: LIST_ITEMS_DISPLAY_ORDER,
+    extras: reservedTotalExtras,
     with: {
       ...LIST_ITEM_WITH_ITEM,
       addedByUser: { columns: { id: true, username: true }, with: { avatarImage: true } },

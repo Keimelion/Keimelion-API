@@ -1,6 +1,6 @@
 import type { DbTransaction } from '../../db/client.js'
 import { db } from '../../db/client.js'
-import { ErrorCode, HttpStatus, ItemContributionActions, ItemStatuses } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus, ItemContributionActions } from '@keimelion/sdk/enums'
 import { DEFAULT_SOURCE_CURRENCY } from '@keimelion/sdk/schemas'
 import type {
   CustomUrlParsed,
@@ -46,7 +46,12 @@ import type { MissingItemFields } from '../../db/entities/items/items.repository
 import type { TrackedItemFields } from '../../shared/db/item-contributions.js'
 import type { ItemRelations } from '../../shared/db/item-relations.js'
 import type { ResolvedSourceUrl } from '../../shared/db/source-urls.js'
-import type { ItemRowWithImage, ItemSourceWithShop, ItemSourceWithShopAndItem } from '../../shared/types/item.js'
+import type {
+  ItemRowWithImage,
+  ItemSourceWithShop,
+  ItemSourceWithShopAndItem,
+  ListItemRowWithReservedTotal,
+} from '../../shared/types/item.js'
 import type { ListItemResponse } from './lists.types.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 
@@ -93,7 +98,7 @@ interface ProductLookup {
 }
 
 interface WrittenListItem {
-  listItem: ListItem
+  listItem: ListItemRowWithReservedTotal
   source: ItemSourceWithShop | null
 }
 
@@ -318,11 +323,11 @@ async function writeSourceOffer(
 }
 
 async function keepUnattachedUrlAsCustomUrl(
-  listItem: ListItem,
+  listItem: ListItemRowWithReservedTotal,
   link: KnownItemLink,
   source: ItemSourceWithShop | null,
   tx: DbTransaction,
-): Promise<ListItem> {
+): Promise<ListItemRowWithReservedTotal> {
   if (link.explicitCustomUrl !== undefined) return listItem
   const customUrl = deriveCustomUrl(link.offer.url, source)
   if (customUrl === null) return listItem
@@ -453,7 +458,6 @@ function buildListItemValues(
     quantityDesired: input.request.quantityDesired ?? DEFAULT_QUANTITY_DESIRED,
     creatorNote: input.request.creatorNote ?? null,
     ...personalFields,
-    itemStatus: ItemStatuses.AVAILABLE,
     addedByUserId: input.userId,
   }
 }

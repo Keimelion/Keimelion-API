@@ -1,9 +1,10 @@
 import type { DbTransaction } from '../../db/client.js'
 import { db } from '../../db/client.js'
-import { ErrorCode, HttpStatus, ItemStatuses } from '@keimelion/sdk/enums'
-import type { ItemStatus, Locale } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
+import type { Locale } from '@keimelion/sdk/enums'
 import { findOwnerUser, isInspirationList, isListOwner, isListVisibleTo } from '../../shared/types/list.js'
 import { toReservationDetail } from '../../shared/types/reservation.js'
+import { resolveItemStatus } from '../../shared/types/item.js'
 import { serviceError } from '../../shared/utils/response.js'
 import { logger } from '../../shared/utils/logger.js'
 import { findListWithOwner } from '../../db/entities/lists/lists.repository.js'
@@ -11,7 +12,7 @@ import {
   findListItemById,
   findListItemByIdForUpdate,
   findListItemOwnerUserId,
-  updateListItemReservationState,
+  lockListItemWithReservedTotal,
 } from '../../db/entities/list-items/list-items.repository.js'
 import {
   deleteReservation,
@@ -19,7 +20,6 @@ import {
   findReservationByIdForUpdate,
   findReservationByIdWithListItem,
   findReservationByListItemAndUser,
-  findReservationsByUserId,
   insertNamedReservation,
   upsertReservationQuantity,
 } from '../../db/entities/reservations/reservations.repository.js'
@@ -29,10 +29,10 @@ import {
   sendReservationCancellationEmail,
   sendReservationConfirmationEmail,
 } from './reservation-emails.service.js'
-import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { Reservation } from '../../db/entities/reservations/reservations.schema.js'
 import type { ListUserWithUser } from '../../shared/types/list.js'
 import type { ReservationDetail } from '../../shared/types/reservation.js'
+import type { ListItemRowWithReservedTotal } from '../../shared/types/item.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type {
   AnonymousReservationActionResponse,
@@ -91,12 +91,6 @@ type AnonymousReservationFields = Pick<NamedReservationValues, 'anonymousTokenHa
 const PROXY_RESERVATION_FIELDS: AnonymousReservationFields = {
   anonymousTokenHash: null,
   reserverLocale: null,
-}
-
-interface ReservationTotals {
-  listItemId: string
-  newTotal: number
-  quantityDesired: number
 }
 
 interface ReservationPermissionTarget {
@@ -181,8 +175,8 @@ export async function cancelReservation(
 
 /**
  * Shared cancel primitive — assumes the caller has already SELECT ... FOR UPDATE'd
- * the reservation and performed any ownership check. Locks the parent list_item,
- * deletes the reservation and reconciles quantity_reserved_total + item_status.
+ * the reservation and performed any ownership check. Locks the parent list_item so the
+ * delete is serialized with concurrent reservers, then deletes the reservation.
  */
 export async function cancelReservationAtomic(
   tx: DbTransaction,
@@ -194,35 +188,7 @@ export async function cancelReservationAtomic(
   const removed = await deleteReservation(reservation.id, tx)
   if (!removed) return serviceError(ErrorCode.INTERNAL_ERROR)
 
-  const newTotal = Math.max(0, listItem.quantityReservedTotal - reservation.quantityBooked)
-  await applyReservationTotal(
-    { listItemId: reservation.listItemId, newTotal, quantityDesired: listItem.quantityDesired },
-    tx,
-  )
-
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
-}
-
-export async function reconcileListItemsForUserHardDelete(
-  userId: string,
-  tx: DbTransaction,
-): Promise<void> {
-  const userReservations = await findReservationsByUserId(userId, tx)
-  if (userReservations.length === 0) return
-
-  const totalsByListItem = new Map<string, number>()
-  for (const row of userReservations) {
-    const previous = totalsByListItem.get(row.listItemId) ?? 0
-    totalsByListItem.set(row.listItemId, previous + row.quantityBooked)
-  }
-
-  for (const [listItemId, quantityToRelease] of totalsByListItem) {
-    const current = await findListItemByIdForUpdate(listItemId, tx)
-    if (!current) continue
-    const newTotal = Math.max(0, current.quantityReservedTotal - quantityToRelease)
-    if (newTotal === current.quantityReservedTotal) continue
-    await applyReservationTotal({ listItemId, newTotal, quantityDesired: current.quantityDesired }, tx)
-  }
 }
 
 function resolveReservationIntent(
@@ -259,7 +225,7 @@ async function reserveForSelf(
   userId: string,
 ): Promise<ServiceResult<ReservationActionResponse>> {
   return db.transaction(async (tx) => {
-    const current = await findListItemByIdForUpdate(input.listItemId, tx)
+    const current = await lockListItemWithReservedTotal(input.listItemId, tx)
     if (!current) return serviceError(ErrorCode.NOT_FOUND)
 
     const existing = await findReservationByListItemAndUser(input.listItemId, userId, tx)
@@ -271,10 +237,9 @@ async function reserveForSelf(
       { listItemId: input.listItemId, userId, quantityBooked: input.quantityBooked },
       tx,
     )
-    const totals = { listItemId: input.listItemId, newTotal, quantityDesired: current.quantityDesired }
-    const response = await summarizeReservation(tx, reservation, totals)
-    if (!response) return serviceError(ErrorCode.INTERNAL_ERROR)
+    if (!reservation) return serviceError(ErrorCode.INTERNAL_ERROR)
 
+    const response = summarizeReservation(reservation, { ...current, quantityReservedTotal: newTotal })
     return { data: response, httpStatus: existing ? HttpStatus.OK : HttpStatus.CREATED }
   })
 }
@@ -337,7 +302,7 @@ function toNamedReservationValues(
 // regardless of who created it, so an owner proxy and a guest cannot book twice for one person.
 async function reserveNamed(values: NamedReservationValues): Promise<NamedReservationOutcome> {
   return db.transaction<NamedReservationOutcome>(async (tx) => {
-    const current = await findListItemByIdForUpdate(values.listItemId, tx)
+    const current = await lockListItemWithReservedTotal(values.listItemId, tx)
     if (!current) return ErrorCode.NOT_FOUND
 
     const duplicate = await findNamedReservationDuplicate(values, tx)
@@ -347,23 +312,18 @@ async function reserveNamed(values: NamedReservationValues): Promise<NamedReserv
     if (newTotal > current.quantityDesired) return ErrorCode.CONFLICT
 
     const reservation = await insertNamedReservation(values, tx)
-    const totals = { listItemId: current.id, newTotal, quantityDesired: current.quantityDesired }
-    const response = await summarizeReservation(tx, reservation, totals)
-    return response ?? ErrorCode.INTERNAL_ERROR
+    if (!reservation) return ErrorCode.INTERNAL_ERROR
+    return summarizeReservation(reservation, { ...current, quantityReservedTotal: newTotal })
   })
 }
 
-async function summarizeReservation(
-  tx: DbTransaction,
-  reservation: Reservation | undefined,
-  totals: ReservationTotals,
-): Promise<ReservationActionResponse | null> {
-  if (!reservation) return null
-  const updatedListItem = await applyReservationTotal(totals, tx)
-  if (!updatedListItem) return null
+function summarizeReservation(
+  reservation: Reservation,
+  listItem: ListItemRowWithReservedTotal,
+): ReservationActionResponse {
   return {
     reservation: toReservationSummary(reservation),
-    listItem: toListItemReservationSummary(updatedListItem),
+    listItem: toListItemReservationSummary(listItem),
   }
 }
 
@@ -409,26 +369,10 @@ function logOwnerCancel(ownerUserId: string | null, reservation: Reservation): v
   })
 }
 
-async function applyReservationTotal(
-  totals: ReservationTotals,
-  tx: DbTransaction,
-): Promise<ListItem | undefined> {
-  const nextStatus = computeNextItemStatus(totals.newTotal, totals.quantityDesired)
-  return updateListItemReservationState(
-    totals.listItemId,
-    { quantityReservedTotal: totals.newTotal, itemStatus: nextStatus },
-    tx,
-  )
-}
-
-function computeNextItemStatus(reservedTotal: number, quantityDesired: number): ItemStatus {
-  return reservedTotal >= quantityDesired ? ItemStatuses.RESERVED : ItemStatuses.AVAILABLE
-}
-
-function toListItemReservationSummary(row: ListItem): ListItemReservationSummary {
+function toListItemReservationSummary(row: ListItemRowWithReservedTotal): ListItemReservationSummary {
   return {
     id: row.id,
     quantityReservedTotal: row.quantityReservedTotal,
-    itemStatus: row.itemStatus,
+    itemStatus: resolveItemStatus(row.quantityReservedTotal, row.quantityDesired),
   }
 }

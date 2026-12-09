@@ -1,7 +1,6 @@
 import type { List } from '../../db/entities/lists/lists.schema.js'
 import type { ListUser } from '../../db/entities/list-users/list-users.schema.js'
 import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schema.js'
-import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
@@ -10,8 +9,8 @@ import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keime
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { isActiveAccount, toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
-import { resolveListItemName, toItemCategoriesPublic, toItemSourceDetail } from './item.js'
-import type { ItemRowWithSources } from './item.js'
+import { resolveItemStatus, resolveListItemName, toItemCategoriesPublic, toItemSourceDetail } from './item.js'
+import type { ItemRowWithSources, ListItemRowWithReservedTotal } from './item.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
 import type { AccountState, UserDetail, UserRowWithAvatar } from './user.js'
 import { toListMemberUser } from './collaborator.js'
@@ -120,7 +119,7 @@ export interface PublicListUserRow extends ListUser {
   user: (User & { avatarImage: Image | null }) | null
 }
 
-export interface PublicListItemRow extends ListItem {
+export interface PublicListItemRow extends ListItemRowWithReservedTotal {
   item: ItemRowWithSources
 }
 
@@ -191,7 +190,7 @@ function toPublicListItem(row: PublicListItemRow, locale: Locale): PublicListIte
     itemId: row.itemId,
     quantityDesired: row.quantityDesired,
     quantityReservedTotal: row.quantityReservedTotal,
-    itemStatus: row.itemStatus,
+    itemStatus: resolveItemStatus(row.quantityReservedTotal, row.quantityDesired),
     sortOrder: row.sortOrder ?? null,
     creatorNote: row.creatorNote ?? null,
     customName: row.customName ?? null,

@@ -137,7 +137,6 @@ const MOCK_LIST_ITEM = {
   itemId: ITEM_ID,
   quantityDesired: 1,
   quantityReservedTotal: 0,
-  itemStatus: 'available' as const,
   sortOrder: null,
   creatorNote: null,
   customName: null,
@@ -1143,7 +1142,6 @@ describe('POST /v1/lists/:id/items', () => {
         creatorNote: null,
         customName: null,
         customUrl: null,
-        itemStatus: 'available',
         addedByUserId: AUTH_USER.id,
       })
       expect(body.listItem.customUrl).toBeNull()

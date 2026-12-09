@@ -9,6 +9,8 @@ import type { ExportEntityDescriptor } from './export/export-entities.js'
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
 import { reservationDigests } from '../../db/entities/reservation-digests/reservation-digests.schema.js'
+import { reservedTotalExtras } from '../../db/entities/list-items/list-items.repository.js'
+import { ItemStatuses } from '@keimelion/sdk/enums'
 import type { SQL } from 'drizzle-orm'
 import {
   MAX_FIRST_NAME_LENGTH,
@@ -1432,7 +1434,6 @@ describe('GET /v1/users/me/export', () => {
       itemId: '00000000-0000-0000-0000-00000000e201',
       quantityDesired: 1,
       quantityReservedTotal: 0,
-      itemStatus: 'available' as const,
       sortOrder: null,
       creatorNote: null,
       customName: CUSTOM_NAME,
@@ -1528,6 +1529,30 @@ describe('GET /v1/users/me/export', () => {
       const whereClause = new PgDialect().sqlToQuery(exportQuery?.where as SQL)
       expect(whereClause.sql).toContain('or "list_items"."added_by_user_id" = $')
       expect(whereClause.params).toContain(SAFE_USER.id)
+    })
+
+    it('exports quantityReservedTotal and the itemStatus computed from it, in CSV rows and JSON', async () => {
+      const listItemRows = [
+        { ...LIST_ITEM_ROW, quantityDesired: 2, quantityReservedTotal: 2 },
+        { ...LIST_ITEM_ROW, quantityDesired: 2, quantityReservedTotal: 1 },
+      ]
+      const expected = [
+        { quantityReservedTotal: 2, itemStatus: ItemStatuses.RESERVED },
+        { quantityReservedTotal: 1, itemStatus: ItemStatuses.AVAILABLE },
+      ]
+      vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(listItemRows)
+      const rows = await findDescriptor('list-items.csv')?.fetchRows(SAFE_USER.id)
+      expect(rows).toMatchObject(expected)
+      expect(vi.mocked(db.query.listItems.findMany).mock.calls[0]?.[0]?.extras).toBe(reservedTotalExtras)
+
+      const token = await generateTestToken(SAFE_USER.id)
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+      vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(listItemRows)
+      const response = await apiRequest('/v1/users/me/export?format=json', { token })
+      const body = await response.json() as { listItems: Record<string, unknown>[] }
+      expect(response.status).toBe(200)
+      expect(body.listItems).toMatchObject(expected)
     })
 
     it('includes customName in the JSON export listItems', async () => {
@@ -1789,8 +1814,6 @@ const RESERVATION_PROFILE_ROW = {
     listId: RESERVATION_LIST_ID,
     itemId: '00000000-0000-0000-0000-00000001b100',
     quantityDesired: 3,
-    quantityReservedTotal: 2,
-    itemStatus: 'available',
     sortOrder: null,
     creatorNote: null,
     customName: null,

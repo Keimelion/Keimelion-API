@@ -8,6 +8,7 @@ import { itemContributions } from '../../../db/entities/item-contributions/item-
 import { listUsers } from '../../../db/entities/list-users/list-users.schema.js'
 import { listInvites } from '../../../db/entities/list-invites/list-invites.schema.js'
 import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
+import { reservedTotalExtras } from '../../../db/entities/list-items/list-items.repository.js'
 import { listTags } from '../../../db/entities/list-tags/list-tags.schema.js'
 import { lists } from '../../../db/entities/lists/lists.schema.js'
 import { reservations } from '../../../db/entities/reservations/reservations.schema.js'
@@ -19,12 +20,11 @@ import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles } from '@keimelion/sdk/enums'
 import type { Feedback } from '../../../db/entities/feedback/feedback.schema.js'
 import type { Image } from '../../../db/entities/images/images.schema.js'
 import { resolveListItemName } from '../../../shared/types/item.js'
-import type { ItemRowWithImage } from '../../../shared/types/item.js'
+import type { ItemRowWithImage, ListItemRowWithReservedTotal } from '../../../shared/types/item.js'
 import type { ItemSource } from '../../../db/entities/item-sources/item-sources.schema.js'
 import type { ItemContribution } from '../../../db/entities/item-contributions/item-contributions.schema.js'
 import type { ListUser } from '../../../db/entities/list-users/list-users.schema.js'
 import type { ListInvite } from '../../../db/entities/list-invites/list-invites.schema.js'
-import type { ListItem } from '../../../db/entities/list-items/list-items.schema.js'
 import type { ListTag } from '../../../db/entities/list-tags/list-tags.schema.js'
 import type { List } from '../../../db/entities/lists/lists.schema.js'
 import type { Tag } from '../../../db/entities/tags/tags.schema.js'
@@ -57,7 +57,7 @@ export async function findItemContributionsByUser(userId: string): Promise<ItemC
   })
 }
 
-export async function findListItemsForExport(userId: string): Promise<ListItem[]> {
+export async function findListItemsForExport(userId: string): Promise<ListItemRowWithReservedTotal[]> {
   const contributorListIds = db
     .select({ id: listUsers.listId })
     .from(listUsers)
@@ -67,6 +67,7 @@ export async function findListItemsForExport(userId: string): Promise<ListItem[]
     ))
   return db.query.listItems.findMany({
     where: or(inArray(listItems.listId, contributorListIds), eq(listItems.addedByUserId, userId)),
+    extras: reservedTotalExtras,
   })
 }
 

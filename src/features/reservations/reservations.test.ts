@@ -148,8 +148,6 @@ const MOCK_LIST_ITEM: ListItem = {
   listId: LIST_ID,
   itemId: ITEM_ID,
   quantityDesired: 3,
-  quantityReservedTotal: 0,
-  itemStatus: ItemStatuses.AVAILABLE,
   sortOrder: null,
   creatorNote: null,
   customName: null,
@@ -198,9 +196,16 @@ function mockListWithOwnerLookup(
 /**
  * Mocks the SELECT ... FOR UPDATE chain used by the service inside the transaction.
  */
-function mockSelectForUpdateListItem(listItem: typeof MOCK_LIST_ITEM = MOCK_LIST_ITEM): void {
-  const forMock = vi.fn().mockResolvedValueOnce([listItem])
+function mockSelectForUpdateListItem(): void {
+  const forMock = vi.fn().mockResolvedValueOnce([MOCK_LIST_ITEM])
   const whereMock = vi.fn().mockReturnValueOnce({ for: forMock })
+  const fromMock = vi.fn().mockReturnValueOnce({ where: whereMock })
+  vi.mocked(db.select).mockReturnValueOnce({ from: fromMock } as never)
+}
+
+function mockLockedListItem(reservedTotal = 0): void {
+  mockSelectForUpdateListItem()
+  const whereMock = vi.fn().mockResolvedValueOnce([{ total: reservedTotal }])
   const fromMock = vi.fn().mockReturnValueOnce({ where: whereMock })
   vi.mocked(db.select).mockReturnValueOnce({ from: fromMock } as never)
 }
@@ -221,16 +226,6 @@ function mockUpsertReservation(reservation: unknown): void {
     values: vi.fn().mockReturnValueOnce({
       onConflictDoUpdate: vi.fn().mockReturnValueOnce({
         returning: vi.fn().mockResolvedValueOnce([reservation]),
-      }),
-    }),
-  } as never)
-}
-
-function mockUpdateListItemState(listItem: unknown): void {
-  vi.mocked(db.update).mockReturnValueOnce({
-    set: vi.fn().mockReturnValueOnce({
-      where: vi.fn().mockReturnValueOnce({
-        returning: vi.fn().mockResolvedValueOnce([listItem]),
       }),
     }),
   } as never)
@@ -291,9 +286,8 @@ function mockHydratedReservation(
 function mockCancelTransaction(reservation: Reservation, ownerUserId: string = OWNER_USER_ID): void {
   mockSelectForUpdateReservation(reservation)
   mockOwnerLookup(ownerUserId)
-  mockSelectForUpdateListItem({ ...MOCK_LIST_ITEM, quantityReservedTotal: reservation.quantityBooked })
+  mockSelectForUpdateListItem()
   mockDeleteReservation(reservation)
-  mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 0 })
 }
 
 function expectLoggedEvent(event: string): void {
@@ -352,10 +346,9 @@ async function waitForSentMail(): Promise<SentMail> {
 function mockAnonymousCreate(): ReturnType<typeof vi.fn> {
   mockListItemLookup()
   mockListWithOwnerLookup()
-  mockSelectForUpdateListItem()
+  mockLockedListItem()
   mockFindExistingReservation(undefined)
   const valuesMock = mockInsertNamedReservation(ANONYMOUS_RESERVATION)
-  mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
   return valuesMock
 }
 
@@ -375,10 +368,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation({ ...SELF_RESERVATION, quantityBooked: 3 })
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 3, itemStatus: ItemStatuses.RESERVED })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 3 }, token)
 
@@ -390,18 +382,18 @@ describe('POST /v1/reservations', () => {
       expect(body.reservation.quantityBooked).toBe(3)
       expect(body.listItem.quantityReservedTotal).toBe(3)
       expect(body.listItem.itemStatus).toBe(ItemStatuses.RESERVED)
+      expect(vi.mocked(db.update)).not.toHaveBeenCalled()
       expect(body).not.toHaveProperty('token')
     })
 
     it('returns 200 and leaves status available when the upsert updates an existing reservation', async () => {
       const token = await generateTestToken(AUTH_USER.id)
       mockAuth()
-      mockListItemLookup({ ...MOCK_LIST_ITEM, quantityReservedTotal: 2 })
+      mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem({ ...MOCK_LIST_ITEM, quantityReservedTotal: 2 })
+      mockLockedListItem(2)
       mockFindExistingReservation({ ...SELF_RESERVATION, quantityBooked: 2 })
       mockUpsertReservation({ ...SELF_RESERVATION, quantityBooked: 1 })
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
@@ -417,10 +409,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation(SELF_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
@@ -435,10 +426,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ editorUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation(SELF_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
@@ -448,10 +438,9 @@ describe('POST /v1/reservations', () => {
     it('returns 409 when adding this reservation would exceed the remaining capacity', async () => {
       const token = await generateTestToken(AUTH_USER.id)
       mockAuth()
-      const listItemAtTwo = { ...MOCK_LIST_ITEM, quantityReservedTotal: 2 }
-      mockListItemLookup(listItemAtTwo)
+      mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem(listItemAtTwo)
+      mockLockedListItem(2)
       mockFindExistingReservation(undefined)
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 2 }, token)
@@ -500,10 +489,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       const valuesMock = mockInsertNamedReservation(PROXY_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation(
         {
@@ -538,7 +526,7 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(ANONYMOUS_RESERVATION)
 
       const response = await postReservation(
@@ -557,10 +545,9 @@ describe('POST /v1/reservations', () => {
     it('returns 201 with a one-time rsv_ token whose sha256 is the stored hash', async () => {
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       const valuesMock = mockInsertNamedReservation(ANONYMOUS_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({
         listItemId: LIST_ITEM_ID,
@@ -739,7 +726,7 @@ describe('POST /v1/reservations', () => {
     it('returns 409 when a reservation with the same normalised name or email already exists', async () => {
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(ANONYMOUS_RESERVATION)
 
       const response = await postReservation({
@@ -755,10 +742,9 @@ describe('POST /v1/reservations', () => {
     })
 
     it('returns 409 when the anonymous reservation would overbook the item', async () => {
-      const fullListItem = { ...MOCK_LIST_ITEM, quantityReservedTotal: 3 }
-      mockListItemLookup(fullListItem)
+      mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem(fullListItem)
+      mockLockedListItem(3)
       mockFindExistingReservation(undefined)
 
       const response = await postReservation({
@@ -833,10 +819,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ editorUserId: AUTH_USER.id, visibility: ListVisibilities.PRIVATE })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockUpsertReservation(SELF_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
@@ -848,10 +833,9 @@ describe('POST /v1/reservations', () => {
       mockAuth()
       mockListItemLookup()
       mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id, visibility: ListVisibilities.PRIVATE })
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockInsertNamedReservation(PROXY_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation({ ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' }, token)
 
@@ -925,10 +909,9 @@ describe('POST /v1/reservations', () => {
       env.INSPIRATION_OWNER_USER_ID = OTHER_USER_ID
       mockListItemLookup()
       mockListWithOwnerLookup()
-      mockSelectForUpdateListItem()
+      mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockInsertNamedReservation(ANONYMOUS_RESERVATION)
-      mockUpdateListItemState({ ...MOCK_LIST_ITEM, quantityReservedTotal: 1 })
 
       const response = await postReservation(ANONYMOUS_BODY)
 
@@ -1168,28 +1151,16 @@ describe('DELETE /v1/reservations/:id', () => {
     vi.clearAllMocks()
   })
 
-  it('returns 204 and flips item back to available when the caller cancels their own reservation', async () => {
+  it('returns 204 and only deletes the reservation when the caller cancels their own reservation', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuth()
-    const reservation = { ...SELF_RESERVATION, quantityBooked: 3 }
-    const fullListItem = { ...MOCK_LIST_ITEM, quantityReservedTotal: 3, itemStatus: ItemStatuses.RESERVED }
-    mockSelectForUpdateReservation(reservation)
-    mockOwnerLookup()
-    mockSelectForUpdateListItem(fullListItem)
-    mockDeleteReservation(reservation)
-    const setMock = vi.fn().mockReturnValueOnce({
-      where: vi.fn().mockReturnValueOnce({
-        returning: vi.fn().mockResolvedValueOnce([{ ...fullListItem, quantityReservedTotal: 0, itemStatus: ItemStatuses.AVAILABLE }]),
-      }),
-    })
-    vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as never)
+    mockCancelTransaction({ ...SELF_RESERVATION, quantityBooked: 3 })
 
     const response = await apiRequest(`/v1/reservations/${RESERVATION_ID}`, { method: 'DELETE', token })
 
     expect(response.status).toBe(204)
-    const setArgs = setMock.mock.calls[0]?.[0] as Record<string, unknown>
-    expect(setArgs.quantityReservedTotal).toBe(0)
-    expect(setArgs.itemStatus).toBe(ItemStatuses.AVAILABLE)
+    expect(vi.mocked(db.delete)).toHaveBeenCalledOnce()
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
     expectNotLoggedEvent('owner_cancel_reservation')
   })
 

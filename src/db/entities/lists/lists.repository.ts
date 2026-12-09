@@ -5,7 +5,11 @@ import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { listUsers } from '../list-users/list-users.schema.js'
-import { LIST_ITEM_WITH_ITEM, LIST_ITEMS_DISPLAY_ORDER } from '../list-items/list-items.repository.js'
+import {
+  LIST_ITEM_WITH_ITEM,
+  LIST_ITEMS_DISPLAY_ORDER,
+  reservedTotalExtras,
+} from '../list-items/list-items.repository.js'
 import { lists } from './lists.schema.js'
 import type { ListStatus } from '@keimelion/sdk/enums'
 import type { ListRowWithOwner, PublicListRow } from '../../../shared/types/list.js'
@@ -80,6 +84,7 @@ export function findListBySlug(
       },
       listItems: {
         orderBy: LIST_ITEMS_DISPLAY_ORDER,
+        extras: reservedTotalExtras,
         with: LIST_ITEM_WITH_ITEM,
       },
     },

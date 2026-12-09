@@ -124,10 +124,6 @@ export function findReservationByListItemAndUser(
   })
 }
 
-export function findReservationsByUserId(userId: string, tx: DbOrTx = db): Promise<Reservation[]> {
-  return tx.query.reservations.findMany({ where: eq(reservations.userId, userId) })
-}
-
 export async function countReservationsForUser(userId: string): Promise<number> {
   const [row] = await db
     .select({ count: count() })

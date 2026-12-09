@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
+import { ItemStatuses } from '@keimelion/sdk/enums'
 import {
   listItemsUpdateResponseSchema,
   MAX_CUSTOM_NAME_LENGTH,
@@ -63,7 +64,6 @@ const MOCK_LIST_ITEM = {
   itemId: ITEM_ID,
   quantityDesired: 1,
   quantityReservedTotal: 0,
-  itemStatus: 'available',
   sortOrder: null,
   creatorNote: null,
   customName: null,
@@ -147,6 +147,48 @@ describe('PATCH /v1/list-items/:id', () => {
     listItemsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.listItem.quantityDesired).toBe(3)
+  })
+
+  it('flips itemStatus from reserved to available when quantityDesired is raised above the reserved total', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListItemOwnershipChain()
+    mockUpdateReturning({ ...MOCK_LIST_ITEM, quantityDesired: 3, quantityReservedTotal: 2 })
+
+    const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { quantityDesired: 3 },
+    })
+
+    const body = listItemsUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.listItem).toMatchObject({
+      quantityDesired: 3,
+      quantityReservedTotal: 2,
+      itemStatus: ItemStatuses.AVAILABLE,
+    })
+  })
+
+  it('flips itemStatus from available to reserved when quantityDesired is lowered below the reserved total', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListItemOwnershipChain()
+    mockUpdateReturning({ ...MOCK_LIST_ITEM, quantityDesired: 1, quantityReservedTotal: 2 })
+
+    const response = await apiRequest(`/v1/list-items/${LIST_ITEM_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { quantityDesired: 1 },
+    })
+
+    const body = listItemsUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.listItem).toMatchObject({
+      quantityDesired: 1,
+      quantityReservedTotal: 2,
+      itemStatus: ItemStatuses.RESERVED,
+    })
   })
 
   it('returns 200 when updating creatorNote to null', async () => {

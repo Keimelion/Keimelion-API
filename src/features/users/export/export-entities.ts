@@ -29,8 +29,7 @@ import type { ListTag } from '../../../db/entities/list-tags/list-tags.schema.js
 import type { ReservationDigest } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 import type { ListDetailWithoutCollaborators } from '../../../shared/types/list.js'
 import type { ItemSource } from '../../../db/entities/item-sources/item-sources.schema.js'
-import type { ItemSourceDetail, ListItemDetail } from '../../../shared/types/item.js'
-import type { ListItem } from '../../../db/entities/list-items/list-items.schema.js'
+import type { ItemSourceDetail, ListItemDetail, ListItemRowWithReservedTotal } from '../../../shared/types/item.js'
 import type { ItemContributionChangesParsed } from '@keimelion/sdk/schemas'
 import type {
   InviteStatus,
@@ -153,7 +152,7 @@ export interface ExportListItemRow extends ListItemDetail {
   isAddedByMe: boolean
 }
 
-export function toExportListItemRow(listItem: ListItem, userId: string): ExportListItemRow {
+export function toExportListItemRow(listItem: ListItemRowWithReservedTotal, userId: string): ExportListItemRow {
   return { ...toListItemDetail(listItem), isAddedByMe: listItem.addedByUserId === userId }
 }
 

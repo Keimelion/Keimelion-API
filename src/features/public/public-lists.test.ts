@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { env } from '../../config/env.js'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
+import { ItemStatuses } from '@keimelion/sdk/enums'
 import {
   publicListsGetResponseSchema,
 } from '@keimelion/sdk/schemas'
@@ -74,7 +75,6 @@ const PUBLIC_LIST_ROW = {
       itemId: ITEM_ID,
       quantityDesired: 1,
       quantityReservedTotal: 0,
-      itemStatus: 'available' as const,
       sortOrder: null,
       creatorNote: null,
       customName: null,
@@ -208,24 +208,25 @@ describe('GET /v1/public/lists/:slug', () => {
     expect(body.list.items[0]?.item.sources).toEqual([])
   })
 
-  it('surfaces the stored itemStatus so reserved items appear as reserved', async () => {
+  it('computes itemStatus from the reserved total: reserved once every desired unit is booked', async () => {
+    const [listItem] = PUBLIC_LIST_ROW.listItems
     const reservedRow = {
       ...PUBLIC_LIST_ROW,
       listItems: [
-        {
-          ...PUBLIC_LIST_ROW.listItems[0],
-          quantityReservedTotal: 1,
-          itemStatus: 'reserved' as const,
-        },
+        { ...listItem, id: LIST_ITEM_ID, quantityDesired: 2, quantityReservedTotal: 2 },
+        { ...listItem, id: OTHER_LIST_ITEM_ID, quantityDesired: 2, quantityReservedTotal: 1 },
       ],
     }
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(reservedRow)
 
     const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
-    const body = await response.json() as PublicListResponse
+    const body = publicListsGetResponseSchema.parse(await response.json())
 
     expect(response.status).toBe(200)
-    expect(body.list.items[0]?.itemStatus).toBe('reserved')
+    expect(body.list.items.map((item) => [item.quantityReservedTotal, item.itemStatus])).toEqual([
+      [2, ItemStatuses.RESERVED],
+      [1, ItemStatuses.AVAILABLE],
+    ])
   })
 
   describe('inspiration flag', () => {

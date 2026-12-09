@@ -3,6 +3,7 @@ import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
 import { makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import { ItemStatuses } from '@keimelion/sdk/enums'
 import {
   adminListsListItemsResponseSchema,
 } from '@keimelion/sdk/schemas'
@@ -130,7 +131,6 @@ interface ListItemRow {
   itemId: string
   quantityDesired: number
   quantityReservedTotal: number
-  itemStatus: string
   sortOrder: number | null
   creatorNote: string | null
   customName: string | null
@@ -151,6 +151,7 @@ interface BuildListItemRowOptions {
   itemTags?: TagLinkRow[]
   customName?: string | null
   customUrl?: string | null
+  quantityReservedTotal?: number
 }
 
 function buildListItemRow(
@@ -164,8 +165,7 @@ function buildListItemRow(
     listId: LIST_ROW.id,
     itemId: ITEM_ROW.id,
     quantityDesired: 1,
-    quantityReservedTotal: 0,
-    itemStatus: 'available',
+    quantityReservedTotal: options.quantityReservedTotal ?? 0,
     sortOrder,
     creatorNote: null,
     customName: options.customName ?? null,
@@ -468,6 +468,26 @@ describe('GET /v1/admin/lists/:id/items', () => {
     }
     expect(response.status).toBe(200)
     expect(body.items[0]?.sources).toEqual([])
+  })
+
+  it('returns the reserved total and computes itemStatus from it', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindListById(LIST_ROW)
+    mockFindListItems([
+      buildListItemRow('00000000-0000-0000-0000-0000000000e1', null, [], { quantityReservedTotal: 1 }),
+      LIST_ITEM_WITHOUT_SOURCES,
+    ])
+    mockCountChain(2)
+
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
+
+    const body = adminListsListItemsResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items.map((listItem) => [listItem.quantityReservedTotal, listItem.itemStatus])).toEqual([
+      [1, ItemStatuses.RESERVED],
+      [0, ItemStatuses.AVAILABLE],
+    ])
   })
 
   it('returns the per-list customName alongside the catalogue item name', async () => {

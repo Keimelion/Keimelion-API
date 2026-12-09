@@ -1,5 +1,4 @@
 import type { db as Db } from '../../client.js'
-import { ItemStatuses } from '@keimelion/sdk/enums'
 import { ITEM_IDS } from '../items/items.fixture.js'
 import { LIST_IDS } from '../lists/lists.fixture.js'
 import { listItems } from './list-items.schema.js'
@@ -152,7 +151,6 @@ export async function seedListItems(db: typeof Db): Promise<void> {
     customName: fixture.customName,
     customUrl: fixture.customUrl,
     sortOrder: fixture.sortOrder,
-    itemStatus: ItemStatuses.AVAILABLE,
   }))
 
   const inserted = await db
