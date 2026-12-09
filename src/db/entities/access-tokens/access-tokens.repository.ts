@@ -3,7 +3,6 @@ import { eq, lt } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { accessTokens } from './access-tokens.schema.js'
 
-
 export async function isTokenActive(tokenId: string): Promise<boolean> {
   const entry = await db.query.accessTokens.findFirst({ where: eq(accessTokens.tokenId, tokenId) })
   return entry !== undefined

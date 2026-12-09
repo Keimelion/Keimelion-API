@@ -59,8 +59,13 @@ describe('processImage', () => {
     const { processImage } = await import('./image.pipeline.js')
     const result = await processImage(Buffer.from([1, 2, 3, 4]), USER_ID)
     expect('image' in result).toBe(true)
-    expect(mockLockImageHash).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^[0-9a-f]{64}$/), expect.anything())
-    expect(mockLockImageHash.mock.invocationCallOrder[0]).toBeLessThan(mockToFile.mock.invocationCallOrder[0] ?? 0)
+    expect(mockLockImageHash).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      expect.anything(),
+    )
+    expect(mockLockImageHash.mock.invocationCallOrder[0]).toBeLessThan(
+      mockToFile.mock.invocationCallOrder[0] ?? 0,
+    )
     if ('image' in result) {
       expect(result.image.id).toBe(INSERTED_IMAGE.id)
       expect(result.image.mime).toBe('image/png')

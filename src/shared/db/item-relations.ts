@@ -6,7 +6,6 @@ import { replaceItemCategories } from '../../db/entities/item-categories/item-ca
 import { upsertTagsBySlugs } from '../../db/entities/tags/tags.repository.js'
 import { replaceItemTags } from '../../db/entities/item-tags/item-tags.repository.js'
 
-
 // null = leave the relation untouched; [] = clear it.
 export interface ItemRelations {
   tagSlugs: string[] | null
@@ -39,7 +38,10 @@ async function areAllCategoriesFound(categoryIds: string[]): Promise<boolean> {
   return found.length === categoryIds.length
 }
 
-export async function writeItemRelations(write: ItemRelationsWrite, tx: DbTransaction): Promise<void> {
+export async function writeItemRelations(
+  write: ItemRelationsWrite,
+  tx: DbTransaction,
+): Promise<void> {
   const { itemId, tagCreatorId, relations } = write
   if (relations.tagSlugs !== null) {
     const tagIds = await upsertTagsBySlugs(relations.tagSlugs, tagCreatorId, tx)

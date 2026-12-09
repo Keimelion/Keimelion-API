@@ -13,9 +13,9 @@ export async function replaceItemCategories(
   const run = async (tx: DbClient): Promise<void> => {
     await tx.delete(itemCategories).where(eq(itemCategories.itemId, itemId))
     if (categoryIds.length === 0) return
-    await tx.insert(itemCategories).values(
-      categoryIds.map((categoryId) => ({ itemId, categoryId })),
-    )
+    await tx
+      .insert(itemCategories)
+      .values(categoryIds.map((categoryId) => ({ itemId, categoryId })))
   }
   if (client === db) {
     await db.transaction(run)

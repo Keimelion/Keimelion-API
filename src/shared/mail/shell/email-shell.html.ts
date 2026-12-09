@@ -144,7 +144,9 @@ function renderContentModules(content: EmailShellContent, copy: EmailShellCopy):
     renderModule(renderRibbonDivider(), SECONDARY_GAP_PX),
     ...(content.closingNote === null
       ? []
-      : [renderModule(renderMutedParagraph(renderTextRuns(content.closingNote)), SECONDARY_GAP_PX)]),
+      : [
+          renderModule(renderMutedParagraph(renderTextRuns(content.closingNote)), SECONDARY_GAP_PX),
+        ]),
     renderModule(renderSignature(copy), 0),
   ].join('\n')
 }

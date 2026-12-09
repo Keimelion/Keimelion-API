@@ -44,7 +44,8 @@ const RESERVATION_DIGEST_COPY: Record<Locale, ReservationDigestCopy> = {
       { strong: listTitle },
       ' » depuis notre dernier message. Pour garder la surprise, nous ne vous disons jamais quels cadeaux ont été réservés, ni par qui.',
     ],
-    reservations: (count) => formatQuantity(count, 'nouvelle réservation', 'nouvelles réservations'),
+    reservations: (count) =>
+      formatQuantity(count, 'nouvelle réservation', 'nouvelles réservations'),
     cta: 'Voir ma liste',
     groupedHighlight: 'Un e-mail par jour au plus.',
     groupedText: 'Les nouvelles réservations sont regroupées, liste par liste.',

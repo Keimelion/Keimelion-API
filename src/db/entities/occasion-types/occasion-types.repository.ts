@@ -9,10 +9,15 @@ import type { PaginationQueryParsed } from '@keimelion/sdk/schemas'
 import type { OccasionType, OccasionTypeTranslation } from './occasion-types.schema.js'
 import type { OccasionTypeRowWithTranslations } from '../../../shared/types/occasion-type.js'
 
+type InsertOccasionTypeFields = Omit<
+  typeof occasionTypes.$inferInsert,
+  'id' | 'createdAt' | 'updatedAt'
+>
 
-type InsertOccasionTypeFields = Omit<typeof occasionTypes.$inferInsert, 'id' | 'createdAt' | 'updatedAt'>
-
-interface InsertTranslationFields { locale: OccasionTypeTranslation['locale']; label: string }
+interface InsertTranslationFields {
+  locale: OccasionTypeTranslation['locale']
+  label: string
+}
 
 type UpdateOccasionTypeFields = Partial<
   Pick<typeof occasionTypes.$inferInsert, 'emoji' | 'sortOrder' | 'isActive'>
@@ -40,10 +45,7 @@ export function listActiveOccasionTypes(locale: Locale): Promise<OccasionTypeWit
     .from(occasionTypes)
     .leftJoin(
       sql`${occasionTypeTranslations} AS t`,
-      and(
-        eq(sql`t.occasion_type_id`, occasionTypes.id),
-        eq(sql`t.locale`, locale),
-      ),
+      and(eq(sql`t.occasion_type_id`, occasionTypes.id), eq(sql`t.locale`, locale)),
     )
     .leftJoin(
       sql`${occasionTypeTranslations} AS t_fallback`,
@@ -95,9 +97,9 @@ export async function insertOccasionType(
   return db.transaction(async (tx) => {
     const [row] = await tx.insert(occasionTypes).values(fields).returning()
     if (!row) return undefined
-    await tx.insert(occasionTypeTranslations).values(
-      translations.map((translation) => ({ occasionTypeId: row.id, ...translation })),
-    )
+    await tx
+      .insert(occasionTypeTranslations)
+      .values(translations.map((translation) => ({ occasionTypeId: row.id, ...translation })))
     return row
   })
 }

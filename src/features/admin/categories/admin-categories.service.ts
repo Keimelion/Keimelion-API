@@ -29,7 +29,6 @@ import type {
 
 const MAX_ALLOWED_DEPTH = MAX_CATEGORY_DEPTH - 1
 
-
 interface NameTranslationsPatch {
   fr?: string | undefined
   en?: string | undefined

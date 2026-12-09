@@ -1,4 +1,17 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, lte, notInArray, or, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  type SQL,
+} from 'drizzle-orm'
 import { db } from '../../client.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { InviteStatuses } from '@keimelion/sdk/enums'
@@ -38,7 +51,9 @@ export function findInviteByTokenHash(tokenHash: string): Promise<ListInvite | u
 }
 
 export function findInviteById(inviteId: string): Promise<ListInvite | undefined> {
-  return db.query.listInvites.findFirst({ where: and(eq(listInvites.id, inviteId), isSentByActiveAccount()) })
+  return db.query.listInvites.findFirst({
+    where: and(eq(listInvites.id, inviteId), isSentByActiveAccount()),
+  })
 }
 
 export function findInviteByTokenHashWithListAndInviter(
@@ -66,7 +81,10 @@ export function findActivePendingInvitesForEmail(
   })
 }
 
-export async function countActivePendingInvitesForEmail(invitedEmail: string, now: Date): Promise<number> {
+export async function countActivePendingInvitesForEmail(
+  invitedEmail: string,
+  now: Date,
+): Promise<number> {
   const [row] = await db
     .select({ count: count() })
     .from(listInvites)
@@ -90,7 +108,10 @@ export function findOpenInvitesForLists(listIds: string[]): Promise<ListInvite[]
   })
 }
 
-export function findExpiredInviteForEmail(listId: string, invitedEmail: string): Promise<ListInvite | undefined> {
+export function findExpiredInviteForEmail(
+  listId: string,
+  invitedEmail: string,
+): Promise<ListInvite | undefined> {
   return db.query.listInvites.findFirst({
     where: and(
       eq(listInvites.listId, listId),
@@ -162,7 +183,10 @@ export async function rotateInviteToken(
         eq(listInvites.listId, listId),
         or(
           eq(listInvites.inviteStatus, InviteStatuses.EXPIRED),
-          and(eq(listInvites.inviteStatus, InviteStatuses.PENDING), lte(listInvites.inviteTokenExpiresAt, window.now)),
+          and(
+            eq(listInvites.inviteStatus, InviteStatuses.PENDING),
+            lte(listInvites.inviteTokenExpiresAt, window.now),
+          ),
           and(
             eq(listInvites.inviteStatus, InviteStatuses.PENDING),
             lte(listInvites.updatedAt, window.lastSentBefore),
@@ -204,7 +228,9 @@ export async function transitionPendingInvite(
           ? inArray(listInvites.inviteStatus, OPEN_INVITE_STATUSES)
           : eq(listInvites.inviteStatus, InviteStatuses.PENDING),
         options.listId === undefined ? undefined : eq(listInvites.listId, options.listId),
-        options.unexpiredAt === undefined ? undefined : gt(listInvites.inviteTokenExpiresAt, options.unexpiredAt),
+        options.unexpiredAt === undefined
+          ? undefined
+          : gt(listInvites.inviteTokenExpiresAt, options.unexpiredAt),
       ),
     )
     .returning()
@@ -243,7 +269,9 @@ export async function countListInvites(filters: ListInviteFilters): Promise<numb
 
 // An invitation past its expiry keeps its row (product owner decision, KEI-240) and leaves the
 // pending state, which frees the single pending slot of its list.
-export async function markExpiredPendingListInvites(options: { listId?: string; now?: Date } = {}): Promise<number> {
+export async function markExpiredPendingListInvites(
+  options: { listId?: string; now?: Date } = {},
+): Promise<number> {
   const now = options.now ?? new Date()
   const expired = await db
     .update(listInvites)
@@ -299,7 +327,10 @@ function buildActivePendingForEmailWhere(invitedEmail: string, now: Date): SQL |
     eq(listInvites.invitedEmail, invitedEmail),
     eq(listInvites.inviteStatus, InviteStatuses.PENDING),
     gt(listInvites.inviteTokenExpiresAt, now),
-    inArray(listInvites.listId, db.select({ id: lists.id }).from(lists).where(isNull(lists.deletedAt))),
+    inArray(
+      listInvites.listId,
+      db.select({ id: lists.id }).from(lists).where(isNull(lists.deletedAt)),
+    ),
     isSentByActiveAccount(),
   )
 }

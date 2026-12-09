@@ -110,7 +110,11 @@ const INVITEE_ACCESS_TOKEN_ENTRY = makeAccessTokenEntry(INVITEE_USER.id)
 function rowWithOwner(row: object, owner: unknown): object {
   if (owner === null) return { ...row, listUsers: [], listTags: [] }
   const ownerId = (owner as { id: string }).id
-  return { ...row, listUsers: [{ userId: ownerId, role: "owner" as const, user: owner }], listTags: [] }
+  return {
+    ...row,
+    listUsers: [{ userId: ownerId, role: 'owner' as const, user: owner }],
+    listTags: [],
+  }
 }
 
 const dialect = new PgDialect()
@@ -167,8 +171,18 @@ function mockListWithOwnerAndEditor(): void {
   vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
     ...MOCK_LIST,
     listUsers: [
-      { userId: OWNER_USER.id, role: 'owner' as const, createdAt: new Date('2024-01-01'), user: OWNER_USER },
-      { userId: INVITEE_USER.id, role: 'editor' as const, createdAt: new Date('2024-01-02'), user: INVITEE_USER },
+      {
+        userId: OWNER_USER.id,
+        role: 'owner' as const,
+        createdAt: new Date('2024-01-01'),
+        user: OWNER_USER,
+      },
+      {
+        userId: INVITEE_USER.id,
+        role: 'editor' as const,
+        createdAt: new Date('2024-01-02'),
+        user: INVITEE_USER,
+      },
     ],
     listTags: [],
   } as never)
@@ -249,7 +263,10 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     const body = (await response.json()) as { inviteToken: string }
     const mail = await waitForSentMail()
     const acceptUrl = `${WEB_APP_URL}/invites/accept#token=${body.inviteToken}`
-    const inserted = valuesSpy.mock.calls[0]?.[0] as { inviteToken: string; inviteTokenExpiresAt: Date }
+    const inserted = valuesSpy.mock.calls[0]?.[0] as {
+      inviteToken: string
+      inviteTokenExpiresAt: Date
+    }
     expect(response.status).toBe(201)
     expect(mail.to).toBe('invitee@example.com')
     expect(mail.subject).toBe('owner vous invite sur la liste « Birthday wishlist »')
@@ -261,7 +278,9 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     expect(mail.text).toContain("L'invitation est valable 7 jours.")
     expect(inserted.inviteToken).toBe(sha256Hex(body.inviteToken))
     expect(inserted.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
-    expect(inserted.inviteTokenExpiresAt.getTime() - before).toBeLessThan(SEVEN_DAYS_MS + ONE_MINUTE_MS)
+    expect(inserted.inviteTokenExpiresAt.getTime() - before).toBeLessThan(
+      SEVEN_DAYS_MS + ONE_MINUTE_MS,
+    )
   })
 
   it('escapes the list title and names an inviter without username by address', async () => {
@@ -334,7 +353,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
       body: { email: 'Invitee@Example.com' },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       invite: { invitedEmail: string; role: string; inviteStatus: string }
       inviteToken: string
     }
@@ -376,7 +395,10 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     mockListWithOwner()
     vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce(undefined)
     mockMarkExpiredInvites()
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...EXPIRED_INVITE_ROW, inviteStatus: 'expired' })
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+      ...EXPIRED_INVITE_ROW,
+      inviteStatus: 'expired',
+    })
     const rotateSpy = mockInviteUpdate([{ ...BASE_INVITE_ROW, updatedAt: new Date() }])
     vi.mocked(sendMail).mockResolvedValue({ isSuccess: true, messageId: 'message-1' })
 
@@ -406,7 +428,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
       body: { email: 'owner@example.com' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('COLLAB_SELF_INVITE')
   })
@@ -419,7 +441,9 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     mockMarkExpiredInvites()
     vi.mocked(db.insert).mockReturnValueOnce({
       values: vi.fn().mockReturnValueOnce({
-        returning: vi.fn().mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
+        returning: vi
+          .fn()
+          .mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
       }),
     } as never)
 
@@ -429,7 +453,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
       body: { email: 'invitee@example.com' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
     expect(sendMail).not.toHaveBeenCalled()
@@ -454,7 +478,7 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
       body: { email: 'invitee@example.com' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
   })
@@ -549,7 +573,10 @@ describe('POST /v1/collaborators/invites/accept', () => {
         ]),
       }),
     } as never)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...INVITEE_USER, avatarImage: null } as never)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...INVITEE_USER,
+      avatarImage: null,
+    } as never)
 
     const response = await apiRequest('/v1/collaborators/invites/accept', {
       method: 'POST',
@@ -557,7 +584,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       invite: { inviteStatus: string; user: { id: string } | null }
     }
     collaboratorsAcceptInviteResponseSchema.parse(body)
@@ -576,7 +603,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(403)
     expect(body.code).toBe('EMAIL_NOT_VERIFIED')
   })
@@ -592,7 +619,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
@@ -600,9 +627,10 @@ describe('POST /v1/collaborators/invites/accept', () => {
   it('returns 409 COLLAB_INVITE_ALREADY_RESOLVED when the invite is already accepted', async () => {
     const token = await generateTestToken(INVITEE_USER.id)
     mockInviteeAuth()
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce(
-      { ...BASE_INVITE_ROW, inviteStatus: 'accepted' } as never,
-    )
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+      ...BASE_INVITE_ROW,
+      inviteStatus: 'accepted',
+    } as never)
 
     const response = await apiRequest('/v1/collaborators/invites/accept', {
       method: 'POST',
@@ -610,7 +638,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
   })
@@ -620,7 +648,10 @@ describe('POST /v1/collaborators/invites/accept', () => {
     async (inviteStatus) => {
       const token = await generateTestToken(INVITEE_USER.id)
       mockInviteeAuth()
-      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, inviteStatus })
+      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+        ...BASE_INVITE_ROW,
+        inviteStatus,
+      })
 
       const response = await apiRequest('/v1/collaborators/invites/accept', {
         method: 'POST',
@@ -628,7 +659,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
         body: { token: RAW_TOKEN },
       })
 
-      const body = await response.json() as { code: string }
+      const body = (await response.json()) as { code: string }
       expect(response.status).toBe(409)
       expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
@@ -649,7 +680,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(410)
     expect(body.code).toBe('COLLAB_INVITE_EXPIRED')
   })
@@ -668,7 +699,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(403)
     expect(body.code).toBe('COLLAB_EMAIL_MISMATCH')
   })
@@ -695,7 +726,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
   })
@@ -708,7 +739,9 @@ describe('POST /v1/collaborators/invites/accept', () => {
     vi.mocked(db.update).mockReturnValueOnce({
       set: vi.fn().mockReturnValueOnce({
         where: vi.fn().mockReturnValueOnce({
-          returning: vi.fn().mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
+          returning: vi
+            .fn()
+            .mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
         }),
       }),
     } as never)
@@ -719,7 +752,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
   })
@@ -736,7 +769,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
       body: { token: RAW_TOKEN },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -793,7 +826,7 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       list: {
         collaborators: {
           inviteId: string | null
@@ -824,7 +857,12 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...MOCK_LIST,
       listUsers: [
-        { userId: OWNER_USER.id, role: 'owner' as const, createdAt: new Date('2024-01-01'), user: OWNER_USER },
+        {
+          userId: OWNER_USER.id,
+          role: 'owner' as const,
+          createdAt: new Date('2024-01-01'),
+          user: OWNER_USER,
+        },
         {
           userId: INVITEE_USER.id,
           role: 'editor' as const,
@@ -839,7 +877,9 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
 
     const body = listsGetResponseSchema.parse(await response.json())
     expect(response.status).toBe(200)
-    expect(body.list.collaborators.map((collaborator) => collaborator.user?.id)).toEqual([OWNER_USER.id])
+    expect(body.list.collaborators.map((collaborator) => collaborator.user?.id)).toEqual([
+      OWNER_USER.id,
+    ])
   })
 
   it.each([
@@ -856,14 +896,18 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
 
     const body = listsGetResponseSchema.parse(await response.json())
-    const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0] as { where: SQL }
+    const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0] as {
+      where: SQL
+    }
     expect(body.list.collaborators[1]).toMatchObject({
       inviteId: EXPIRED_INVITE_ROW.id,
       status: 'expired',
       expiresAt: EXPIRED_INVITE_ROW.inviteTokenExpiresAt,
     })
     expect(body.list.collaborators[0]?.expiresAt).toBeNull()
-    expect(dialect.sqlToQuery(findManyArgs.where).params).toEqual(expect.arrayContaining(['pending', 'expired']))
+    expect(dialect.sqlToQuery(findManyArgs.where).params).toEqual(
+      expect.arrayContaining(['pending', 'expired']),
+    )
   })
 
   it('lets the editor read the list but only exposes a narrow identity of the owner', async () => {
@@ -872,18 +916,32 @@ describe('GET /v1/lists/:id — embeds collaborators for owner', () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...MOCK_LIST,
       listUsers: [
-        { userId: OWNER_USER.id, role: 'owner' as const, createdAt: new Date('2024-01-01'), user: OWNER_USER },
-        { userId: INVITEE_USER.id, role: 'editor' as const, createdAt: new Date('2024-01-02'), user: INVITEE_USER },
+        {
+          userId: OWNER_USER.id,
+          role: 'owner' as const,
+          createdAt: new Date('2024-01-01'),
+          user: OWNER_USER,
+        },
+        {
+          userId: INVITEE_USER.id,
+          role: 'editor' as const,
+          createdAt: new Date('2024-01-02'),
+          user: INVITEE_USER,
+        },
       ],
       listTags: [],
     } as never)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       list: {
         owner: Record<string, unknown> | null
-        collaborators: { inviteId: string | null; user: Record<string, unknown> | null; role: string }[]
+        collaborators: {
+          inviteId: string | null
+          user: Record<string, unknown> | null
+          role: string
+        }[]
       }
     }
     expect(response.status).toBe(200)
@@ -966,7 +1024,7 @@ describe('POST /v1/collaborators/invites/decline', () => {
 
     const response = await postDecline()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -980,7 +1038,7 @@ describe('POST /v1/collaborators/invites/decline', () => {
 
     const response = await postDecline()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(410)
     expect(body.code).toBe('COLLAB_INVITE_EXPIRED')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -989,11 +1047,14 @@ describe('POST /v1/collaborators/invites/decline', () => {
   it.each(['accepted', 'declined', 'revoked'] as const)(
     'returns 409 COLLAB_INVITE_ALREADY_RESOLVED when the invite is already %s',
     async (inviteStatus) => {
-      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, inviteStatus })
+      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+        ...BASE_INVITE_ROW,
+        inviteStatus,
+      })
 
       const response = await postDecline()
 
-      const body = await response.json() as { code: string }
+      const body = (await response.json()) as { code: string }
       expect(response.status).toBe(409)
       expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
       expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -1006,7 +1067,7 @@ describe('POST /v1/collaborators/invites/decline', () => {
 
     const response = await postDecline()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
   })
@@ -1017,7 +1078,7 @@ describe('POST /v1/collaborators/invites/decline', () => {
   ])('returns 422 when the token is %s', async (_label, body) => {
     const response = await postDecline({ body })
 
-    const responseBody = await response.json() as { code: string }
+    const responseBody = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(responseBody.code).toBe('UNPROCESSABLE_ENTITY')
     expect(vi.mocked(db.query.listInvites.findFirst)).not.toHaveBeenCalled()
@@ -1057,7 +1118,9 @@ describe('DELETE /v1/lists/:id/collaborators/invites/:inviteId', () => {
 
     const whereSql = firstUpdateWhere()
     expect(response.status).toBe(204)
-    expect(dialect.sqlToQuery(whereSql).params).toEqual(expect.arrayContaining(['pending', 'expired']))
+    expect(dialect.sqlToQuery(whereSql).params).toEqual(
+      expect.arrayContaining(['pending', 'expired']),
+    )
   })
 
   it('returns 404 COLLAB_INVITE_NOT_FOUND when the invite does not exist on this list', async () => {
@@ -1069,7 +1132,7 @@ describe('DELETE /v1/lists/:id/collaborators/invites/:inviteId', () => {
 
     const response = await apiRequest(REVOKE_PATH, { method: 'DELETE', token })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
@@ -1081,11 +1144,14 @@ describe('DELETE /v1/lists/:id/collaborators/invites/:inviteId', () => {
       mockOwnerAuth()
       mockListWithOwner()
       mockInviteUpdate([])
-      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, inviteStatus })
+      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+        ...BASE_INVITE_ROW,
+        inviteStatus,
+      })
 
       const response = await apiRequest(REVOKE_PATH, { method: 'DELETE', token })
 
-      const body = await response.json() as { code: string }
+      const body = (await response.json()) as { code: string }
       expect(response.status).toBe(409)
       expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
     },
@@ -1148,7 +1214,10 @@ describe('DELETE /v1/lists/:id/collaborators/:userId', () => {
 
     expect(response.status).toBe(204)
     expect(vi.mocked(db.transaction)).toHaveBeenCalledOnce()
-    expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([listUsers, listInvites])
+    expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([
+      listUsers,
+      listInvites,
+    ])
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
     expect(logger.info).toHaveBeenCalledWith(
       { ownerId: OWNER_USER.id, listId: LIST_ID, editorId: INVITEE_USER.id },
@@ -1165,9 +1234,12 @@ describe('DELETE /v1/lists/:id/collaborators/:userId', () => {
     mockListWithOwner()
     mockMembershipDelete([])
 
-    const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/${userId}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/${userId}`, {
+      method: 'DELETE',
+      token,
+    })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_MEMBER_NOT_FOUND')
     expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([listUsers])
@@ -1194,7 +1266,10 @@ describe('DELETE /v1/lists/:id/collaborators/:userId', () => {
     const token = await generateTestToken(OWNER_USER.id)
     mockOwnerAuth()
 
-    const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/not-a-uuid`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/not-a-uuid`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(422)
   })
@@ -1217,7 +1292,10 @@ describe('DELETE /v1/lists/:id/collaborators/me', () => {
 
     expect(response.status).toBe(204)
     expect(vi.mocked(db.transaction)).toHaveBeenCalledOnce()
-    expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([listUsers, listInvites])
+    expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([
+      listUsers,
+      listInvites,
+    ])
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
     expect(logger.info).toHaveBeenCalledWith(
       { editorId: INVITEE_USER.id, listId: LIST_ID },
@@ -1232,7 +1310,7 @@ describe('DELETE /v1/lists/:id/collaborators/me', () => {
 
     const response = await apiRequest(LEAVE_PATH, { method: 'DELETE', token })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('COLLAB_OWNER_CANNOT_LEAVE')
     expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
@@ -1257,7 +1335,7 @@ describe('DELETE /v1/lists/:id/collaborators/me', () => {
 
     const response = await apiRequest(LEAVE_PATH, { method: 'DELETE', token })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_MEMBER_NOT_FOUND')
     expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([listUsers])
@@ -1288,10 +1366,21 @@ function mockCountChain(total: number): void {
 }
 
 function mockAcceptWrites(): void {
-  mockInviteUpdate([{ ...BASE_INVITE_ROW, inviteStatus: 'accepted', acceptedByUserId: INVITEE_USER.id, acceptedAt: new Date() }])
+  mockInviteUpdate([
+    {
+      ...BASE_INVITE_ROW,
+      inviteStatus: 'accepted',
+      acceptedByUserId: INVITEE_USER.id,
+      acceptedAt: new Date(),
+    },
+  ])
   vi.mocked(db.insert).mockReturnValueOnce({
     values: vi.fn().mockReturnValueOnce({
-      returning: vi.fn().mockResolvedValueOnce([{ ...EDITOR_MEMBERSHIP, id: '00000000-0000-0000-0000-00000000d200' }]),
+      returning: vi
+        .fn()
+        .mockResolvedValueOnce([
+          { ...EDITOR_MEMBERSHIP, id: '00000000-0000-0000-0000-00000000d200' },
+        ]),
     }),
   } as never)
 }
@@ -1316,7 +1405,11 @@ describe('POST /v1/collaborators/invites/preview', () => {
     expect(response.status).toBe(200)
     expect(body.invite).toEqual({
       id: BASE_INVITE_ROW.id,
-      list: { id: LIST_ID, title: MOCK_LIST.title, occasionTypeId: RECEIVED_INVITE_ROW.list.occasionTypeId },
+      list: {
+        id: LIST_ID,
+        title: MOCK_LIST.title,
+        occasionTypeId: RECEIVED_INVITE_ROW.list.occasionTypeId,
+      },
       inviter: { id: OWNER_USER.id, username: 'owner', avatar: null },
       invitedEmail: 'invitee@example.com',
       role: 'editor',
@@ -1352,7 +1445,7 @@ describe('POST /v1/collaborators/invites/preview', () => {
 
     const response = await postPreview()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
@@ -1365,7 +1458,7 @@ describe('POST /v1/collaborators/invites/preview', () => {
 
     const response = await postPreview()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
@@ -1373,11 +1466,14 @@ describe('POST /v1/collaborators/invites/preview', () => {
   it.each(['accepted', 'declined', 'revoked'] as const)(
     'returns 409 COLLAB_INVITE_ALREADY_RESOLVED when the invite is %s',
     async (inviteStatus) => {
-      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...RECEIVED_INVITE_ROW, inviteStatus })
+      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+        ...RECEIVED_INVITE_ROW,
+        inviteStatus,
+      })
 
       const response = await postPreview()
 
-      const body = await response.json() as { code: string }
+      const body = (await response.json()) as { code: string }
       expect(response.status).toBe(409)
       expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
     },
@@ -1391,7 +1487,7 @@ describe('POST /v1/collaborators/invites/preview', () => {
 
     const response = await postPreview()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(410)
     expect(body.code).toBe('COLLAB_INVITE_EXPIRED')
   })
@@ -1423,7 +1519,10 @@ describe('GET /v1/collaborators/invites', () => {
     const response = await apiRequest(`${MY_INVITES_PATH}?page=2&limit=1`, { token })
 
     const body = collaboratorsListInvitesResponseSchema.parse(await response.json())
-    const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0] as { limit: number; offset: number }
+    const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0] as {
+      limit: number
+      offset: number
+    }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
     expect(body.items[0]?.list.title).toBe(MOCK_LIST.title)
@@ -1452,7 +1551,7 @@ describe('GET /v1/collaborators/invites', () => {
 
     const response = await apiRequest(MY_INVITES_PATH, { token })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(403)
     expect(body.code).toBe('EMAIL_NOT_VERIFIED')
     expect(vi.mocked(db.query.listInvites.findMany)).not.toHaveBeenCalled()
@@ -1481,7 +1580,10 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
     vi.clearAllMocks()
   })
 
-  async function postAccept(user: typeof INVITEE_USER = INVITEE_USER, path: string = ACCEPT_BY_ID_PATH): Promise<Response> {
+  async function postAccept(
+    user: typeof INVITEE_USER = INVITEE_USER,
+    path: string = ACCEPT_BY_ID_PATH,
+  ): Promise<Response> {
     const token = await generateTestToken(user.id)
     mockInviteeAuth(user)
     return apiRequest(path, { method: 'POST', token })
@@ -1491,7 +1593,10 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
     vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce(BASE_INVITE_ROW)
     mockInviteListExists()
     mockAcceptWrites()
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...INVITEE_USER, avatarImage: null } as never)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...INVITEE_USER,
+      avatarImage: null,
+    } as never)
 
     const response = await postAccept({ ...INVITEE_USER, email: 'INVITEE@example.com' })
 
@@ -1504,11 +1609,14 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
   })
 
   it('returns 404 COLLAB_INVITE_NOT_FOUND when the invite is addressed to another email', async () => {
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, invitedEmail: 'someone@example.com' })
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+      ...BASE_INVITE_ROW,
+      invitedEmail: 'someone@example.com',
+    })
 
     const response = await postAccept()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -1522,7 +1630,7 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
 
     const response = await postAccept()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
 
@@ -1531,7 +1639,7 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
 
     const response = await postAccept()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
@@ -1542,17 +1650,20 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
 
     const response = await postAccept()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
 
   it('returns 409 COLLAB_INVITE_ALREADY_RESOLVED when the invite was declined', async () => {
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, inviteStatus: 'declined' })
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+      ...BASE_INVITE_ROW,
+      inviteStatus: 'declined',
+    })
 
     const response = await postAccept()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
   })
@@ -1564,7 +1675,7 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
 
     const response = await postAccept()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
@@ -1575,7 +1686,7 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
 
     const response = await postAccept()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(410)
     expect(body.code).toBe('COLLAB_INVITE_EXPIRED')
   })
@@ -1583,7 +1694,7 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
   it('returns 403 EMAIL_NOT_VERIFIED for an unverified caller', async () => {
     const response = await postAccept(UNVERIFIED_USER)
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(403)
     expect(body.code).toBe('EMAIL_NOT_VERIFIED')
     expect(vi.mocked(db.query.listInvites.findFirst)).not.toHaveBeenCalled()
@@ -1627,11 +1738,14 @@ describe('POST /v1/collaborators/invites/:inviteId/decline', () => {
   })
 
   it('returns 404 COLLAB_INVITE_NOT_FOUND when the invite is addressed to another email', async () => {
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, invitedEmail: 'someone@example.com' })
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+      ...BASE_INVITE_ROW,
+      invitedEmail: 'someone@example.com',
+    })
 
     const response = await postDecline()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -1643,7 +1757,7 @@ describe('POST /v1/collaborators/invites/:inviteId/decline', () => {
 
     const response = await postDecline()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
   })
@@ -1653,7 +1767,7 @@ describe('POST /v1/collaborators/invites/:inviteId/decline', () => {
 
     const response = await postDecline()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(410)
     expect(body.code).toBe('COLLAB_INVITE_EXPIRED')
   })
@@ -1661,7 +1775,7 @@ describe('POST /v1/collaborators/invites/:inviteId/decline', () => {
   it('returns 403 EMAIL_NOT_VERIFIED for an unverified caller', async () => {
     const response = await postDecline(UNVERIFIED_USER)
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(403)
     expect(body.code).toBe('EMAIL_NOT_VERIFIED')
   })
@@ -1695,9 +1809,12 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     const before = Date.now()
     const response = await postResend()
 
-    const json = await response.json() as { inviteToken: string }
+    const json = (await response.json()) as { inviteToken: string }
     const body = collaboratorsResendInviteResponseSchema.parse(json)
-    const rotation = setSpy.mock.calls[0]?.[0] as { inviteToken: string; inviteTokenExpiresAt: Date }
+    const rotation = setSpy.mock.calls[0]?.[0] as {
+      inviteToken: string
+      inviteTokenExpiresAt: Date
+    }
     const mail = await waitForSentMail()
     expect(response.status).toBe(200)
     expect(body.invite.id).toBe(BASE_INVITE_ROW.id)
@@ -1705,7 +1822,9 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     expect(json.inviteToken).not.toBe(RAW_TOKEN)
     expect(rotation.inviteToken).toBe(sha256Hex(json.inviteToken))
     expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
-    expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeLessThan(SEVEN_DAYS_MS + ONE_MINUTE_MS)
+    expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeLessThan(
+      SEVEN_DAYS_MS + ONE_MINUTE_MS,
+    )
     expect(mail.to).toBe('invitee@example.com')
     expect(mail.html).toContain(`href="${WEB_APP_URL}/invites/accept#token=${json.inviteToken}"`)
     expect(logger.info).toHaveBeenCalledWith(
@@ -1717,11 +1836,17 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
   it('returns 429 COLLAB_INVITE_RESEND_TOO_SOON with the remaining delay inside the cooldown', async () => {
     mockInviteUpdate([])
     const lastSentAt = new Date(Date.now() - 60_000)
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, updatedAt: lastSentAt })
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+      ...BASE_INVITE_ROW,
+      updatedAt: lastSentAt,
+    })
 
     const response = await postResend()
 
-    const body = await response.json() as { code: string; metadata: { retryAfterSeconds: number } }
+    const body = (await response.json()) as {
+      code: string
+      metadata: { retryAfterSeconds: number }
+    }
     expect(response.status).toBe(429)
     expect(body.code).toBe('COLLAB_INVITE_RESEND_TOO_SOON')
     expect(body.metadata.retryAfterSeconds).toBeGreaterThan(0)
@@ -1735,7 +1860,7 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
 
     const response = await postResend()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
@@ -1744,11 +1869,14 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     'returns 409 COLLAB_INVITE_ALREADY_RESOLVED when the invite is %s',
     async (inviteStatus) => {
       mockInviteUpdate([])
-      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({ ...BASE_INVITE_ROW, inviteStatus })
+      vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
+        ...BASE_INVITE_ROW,
+        inviteStatus,
+      })
 
       const response = await postResend()
 
-      const body = await response.json() as { code: string }
+      const body = (await response.json()) as { code: string }
       expect(response.status).toBe(409)
       expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
       expect(sendMail).not.toHaveBeenCalled()
@@ -1758,22 +1886,29 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
   it.each([
     ['expired', { ...EXPIRED_INVITE_ROW, inviteStatus: 'expired' as const }],
     ['still pending past its expiry', EXPIRED_INVITE_ROW],
-  ])('returns 200 for an invite %s: back to pending with a new token and a new 7-day expiry', async (_label, row) => {
-    const setSpy = mockInviteUpdate([{ ...row, inviteStatus: 'pending', updatedAt: new Date() }])
+  ])(
+    'returns 200 for an invite %s: back to pending with a new token and a new 7-day expiry',
+    async (_label, row) => {
+      const setSpy = mockInviteUpdate([{ ...row, inviteStatus: 'pending', updatedAt: new Date() }])
 
-    const before = Date.now()
-    const response = await postResend()
+      const before = Date.now()
+      const response = await postResend()
 
-    const json = await response.json() as { inviteToken: string }
-    const body = collaboratorsResendInviteResponseSchema.parse(json)
-    const rotation = setSpy.mock.calls[0]?.[0] as { inviteToken: string; inviteTokenExpiresAt: Date; inviteStatus: string }
-    expect(response.status).toBe(200)
-    expect(body.invite.inviteStatus).toBe('pending')
-    expect(rotation.inviteStatus).toBe('pending')
-    expect(rotation.inviteToken).toBe(sha256Hex(json.inviteToken))
-    expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
-    expect((await waitForSentMail()).html).toContain(`#token=${json.inviteToken}`)
-  })
+      const json = (await response.json()) as { inviteToken: string }
+      const body = collaboratorsResendInviteResponseSchema.parse(json)
+      const rotation = setSpy.mock.calls[0]?.[0] as {
+        inviteToken: string
+        inviteTokenExpiresAt: Date
+        inviteStatus: string
+      }
+      expect(response.status).toBe(200)
+      expect(body.invite.inviteStatus).toBe('pending')
+      expect(rotation.inviteStatus).toBe('pending')
+      expect(rotation.inviteToken).toBe(sha256Hex(json.inviteToken))
+      expect(rotation.inviteTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(SEVEN_DAYS_MS)
+      expect((await waitForSentMail()).html).toContain(`#token=${json.inviteToken}`)
+    },
+  )
 
   it('lets an expired invite skip the cooldown and keeps the cooldown for a live pending one', async () => {
     mockInviteUpdate([{ ...BASE_INVITE_ROW, updatedAt: new Date() }])
@@ -1791,7 +1926,7 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
 
     const response = await postResend()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -1802,14 +1937,16 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     vi.mocked(db.update).mockReturnValueOnce({
       set: vi.fn().mockReturnValueOnce({
         where: vi.fn().mockReturnValueOnce({
-          returning: vi.fn().mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
+          returning: vi
+            .fn()
+            .mockRejectedValueOnce(Object.assign(new Error('unique'), { code: '23505' })),
         }),
       }),
     } as never)
 
     const response = await postResend()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
     expect(sendMail).not.toHaveBeenCalled()
@@ -1841,10 +1978,13 @@ describe('POST /v1/lists/:id/collaborators/invites/:inviteId/resend', () => {
     const token = await generateTestToken(OWNER_USER.id)
     mockOwnerAuth()
 
-    const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/invites/not-a-uuid/resend`, {
-      method: 'POST',
-      token,
-    })
+    const response = await apiRequest(
+      `/v1/lists/${LIST_ID}/collaborators/invites/not-a-uuid/resend`,
+      {
+        method: 'POST',
+        token,
+      },
+    )
 
     expect(response.status).toBe(422)
   })

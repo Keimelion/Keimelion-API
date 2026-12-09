@@ -14,7 +14,11 @@ import { listContributorMiddleware } from '../../../shared/middlewares/list-acce
 import { jsonFieldOnly, multipartOnly, RATE_LIMITS } from '../../../shared/utils/rate-limiter.js'
 import { validationErrorHandler } from '../../../shared/utils/validation.js'
 import { jsonResult, sendError } from '../../../shared/utils/response.js'
-import { multipartJsonSchema, parseJsonOrMultipart, sendParseFailure } from '../../uploads/multipart.js'
+import {
+  multipartJsonSchema,
+  parseJsonOrMultipart,
+  sendParseFailure,
+} from '../../uploads/multipart.js'
 import type { FeatureRouter } from '../../../shared/types/app.js'
 import { addItemToList } from '../add-item.service.js'
 
@@ -51,9 +55,19 @@ export function mountAddItem(router: FeatureRouter): void {
         multipartSchema: multipartAddItemRequestSchema,
       })
       if (!parsed.ok) return sendParseFailure(parsed)
-      if (parsed.imageBuffer !== null && IMAGE_URL_FIELD in parsed.data && parsed.data.imageUrl !== undefined) {
+      if (
+        parsed.imageBuffer !== null &&
+        IMAGE_URL_FIELD in parsed.data &&
+        parsed.data.imageUrl !== undefined
+      ) {
         return sendError(ErrorCode.UNPROCESSABLE_ENTITY, {
-          issues: [{ path: IMAGE_URL_FIELD, message: IMAGE_URL_WITH_IMAGE_FILE_MESSAGE, code: CUSTOM_ISSUE_CODE }],
+          issues: [
+            {
+              path: IMAGE_URL_FIELD,
+              message: IMAGE_URL_WITH_IMAGE_FILE_MESSAGE,
+              code: CUSTOM_ISSUE_CODE,
+            },
+          ],
         })
       }
 
@@ -61,7 +75,12 @@ export function mountAddItem(router: FeatureRouter): void {
       const { id } = context.req.valid('param')
       return jsonResult(
         context,
-        await addItemToList({ listId: id, userId: user.id, request: parsed.data, imageBuffer: parsed.imageBuffer }),
+        await addItemToList({
+          listId: id,
+          userId: user.id,
+          request: parsed.data,
+          imageBuffer: parsed.imageBuffer,
+        }),
       )
     },
   )

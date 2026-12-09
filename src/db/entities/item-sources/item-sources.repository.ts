@@ -17,7 +17,10 @@ export interface InsertItemSourceInput {
 }
 
 type UpdateItemSourceFields = Partial<
-  Pick<typeof itemSources.$inferInsert, 'shopId' | 'sourceUrl' | 'originalUrl' | 'affiliateUrl' | 'price' | 'currency'>
+  Pick<
+    typeof itemSources.$inferInsert,
+    'shopId' | 'sourceUrl' | 'originalUrl' | 'affiliateUrl' | 'price' | 'currency'
+  >
 >
 
 export interface PendingAffiliateSource {
@@ -33,7 +36,10 @@ interface PendingAffiliateSourcesQuery {
   limit: number
 }
 
-export async function insertItemSource(input: InsertItemSourceInput, tx?: DbTransaction): Promise<ItemSource | undefined> {
+export async function insertItemSource(
+  input: InsertItemSourceInput,
+  tx?: DbTransaction,
+): Promise<ItemSource | undefined> {
   const client = tx ?? db
   const [source] = await client.insert(itemSources).values(input).returning()
   return source
@@ -48,9 +54,14 @@ export async function insertItemSourceIfAbsent(
   return source
 }
 
-export function findItemSourceBySourceUrl(sourceUrl: string): Promise<ItemSourceWithShopAndItem | undefined> {
+export function findItemSourceBySourceUrl(
+  sourceUrl: string,
+): Promise<ItemSourceWithShopAndItem | undefined> {
   return db.query.itemSources.findFirst({
-    where: and(eq(sourceUrlHash(itemSources.sourceUrl), sourceUrlHash(sourceUrl)), eq(itemSources.sourceUrl, sourceUrl)),
+    where: and(
+      eq(sourceUrlHash(itemSources.sourceUrl), sourceUrlHash(sourceUrl)),
+      eq(itemSources.sourceUrl, sourceUrl),
+    ),
     with: { shop: true, item: { with: { image: true } } },
   })
 }
@@ -83,17 +94,27 @@ export async function updateItemSource(
   tx?: DbTransaction,
 ): Promise<ItemSource | undefined> {
   const client = tx ?? db
-  const [row] = await client.update(itemSources).set(fields).where(eq(itemSources.id, id)).returning()
+  const [row] = await client
+    .update(itemSources)
+    .set(fields)
+    .where(eq(itemSources.id, id))
+    .returning()
   return row
 }
 
-export async function deleteItemSource(id: string, tx?: DbTransaction): Promise<ItemSource | undefined> {
+export async function deleteItemSource(
+  id: string,
+  tx?: DbTransaction,
+): Promise<ItemSource | undefined> {
   const client = tx ?? db
   const [row] = await client.delete(itemSources).where(eq(itemSources.id, id)).returning()
   return row
 }
 
-export async function countItemSourcesByItemId(itemId: string, tx?: DbTransaction): Promise<number> {
+export async function countItemSourcesByItemId(
+  itemId: string,
+  tx?: DbTransaction,
+): Promise<number> {
   const client = tx ?? db
   const [row] = await client
     .select({ total: count() })
@@ -102,9 +123,16 @@ export async function countItemSourcesByItemId(itemId: string, tx?: DbTransactio
   return row?.total ?? 0
 }
 
-export async function findPendingAffiliateSources(query: PendingAffiliateSourcesQuery): Promise<PendingAffiliateSource[]> {
+export async function findPendingAffiliateSources(
+  query: PendingAffiliateSourcesQuery,
+): Promise<PendingAffiliateSource[]> {
   const rows = await db
-    .select({ id: itemSources.id, shopId: shops.id, shopSlug: shops.slug, sourceUrl: itemSources.sourceUrl })
+    .select({
+      id: itemSources.id,
+      shopId: shops.id,
+      shopSlug: shops.slug,
+      sourceUrl: itemSources.sourceUrl,
+    })
     .from(itemSources)
     .innerJoin(shops, eq(itemSources.shopId, shops.id))
     .where(
@@ -118,7 +146,9 @@ export async function findPendingAffiliateSources(query: PendingAffiliateSources
     )
     .orderBy(asc(itemSources.id))
     .limit(query.limit)
-  return rows.flatMap((row) => (row.sourceUrl === null ? [] : [{ ...row, sourceUrl: row.sourceUrl }]))
+  return rows.flatMap((row) =>
+    row.sourceUrl === null ? [] : [{ ...row, sourceUrl: row.sourceUrl }],
+  )
 }
 
 // Writes only if the source still has the URL and shop the link was built from, and no link yet.

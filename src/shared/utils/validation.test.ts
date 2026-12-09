@@ -13,16 +13,15 @@ interface ValidationErrorBody {
 
 describe('validationErrorHandler', () => {
   it('returns undefined on success without modifying anything', () => {
-    const result = validationErrorHandler(
-      { success: true } as never,
-      {} as never,
-    )
+    const result = validationErrorHandler({ success: true } as never, {} as never)
     expect(result).toBeUndefined()
   })
 
   it('maps a flat ZodError issue to metadata.issues', async () => {
     const schema = z.object({ slug: z.string().regex(/^[a-z]+$/, 'slug must be lowercase') })
-    const app = new Hono().post('/', zValidator('json', schema, validationErrorHandler), (c) => c.text('ok'))
+    const app = new Hono().post('/', zValidator('json', schema, validationErrorHandler), (c) =>
+      c.text('ok'),
+    )
 
     const response = await app.request('/', {
       method: 'POST',
@@ -31,7 +30,7 @@ describe('validationErrorHandler', () => {
     })
 
     expect(response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY)
-    const body = await response.json() as ValidationErrorBody
+    const body = (await response.json()) as ValidationErrorBody
     expect(body.code).toBe(ErrorCode.UNPROCESSABLE_ENTITY)
     expect(body.message).toBe('Validation failed')
     expect(body.metadata.issues).toHaveLength(1)
@@ -46,7 +45,9 @@ describe('validationErrorHandler', () => {
     const schema = z.object({
       translations: z.array(z.object({ locale: z.enum(['en', 'fr']) })),
     })
-    const app = new Hono().post('/', zValidator('json', schema, validationErrorHandler), (c) => c.text('ok'))
+    const app = new Hono().post('/', zValidator('json', schema, validationErrorHandler), (c) =>
+      c.text('ok'),
+    )
 
     const response = await app.request('/', {
       method: 'POST',
@@ -55,13 +56,15 @@ describe('validationErrorHandler', () => {
     })
 
     expect(response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY)
-    const body = await response.json() as ValidationErrorBody
+    const body = (await response.json()) as ValidationErrorBody
     expect(body.metadata.issues[0]?.path).toBe('translations.0.locale')
   })
 
   it('maps an empty path (root issue) to "<root>"', async () => {
     const schema = z.object({ a: z.string() }).refine(() => false, 'root-level invariant failed')
-    const app = new Hono().post('/', zValidator('json', schema, validationErrorHandler), (c) => c.text('ok'))
+    const app = new Hono().post('/', zValidator('json', schema, validationErrorHandler), (c) =>
+      c.text('ok'),
+    )
 
     const response = await app.request('/', {
       method: 'POST',
@@ -70,7 +73,7 @@ describe('validationErrorHandler', () => {
     })
 
     expect(response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY)
-    const body = await response.json() as ValidationErrorBody
+    const body = (await response.json()) as ValidationErrorBody
     const rootIssue = body.metadata.issues.find((issue) => issue.path === '<root>')
     expect(rootIssue).toBeDefined()
     expect(rootIssue?.message).toBe('root-level invariant failed')

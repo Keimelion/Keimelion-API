@@ -60,11 +60,14 @@ export async function generateAffiliateUrl(
 
 // The affiliate link replaces the source URL only while the shop is affiliated; a stored URL that
 // is not http(s) is never returned, so it can be used as a redirect target.
-export function resolveItemSourceDestination(source: ItemSourceWithShop): ItemSourceDestination | null {
+export function resolveItemSourceDestination(
+  source: ItemSourceWithShop,
+): ItemSourceDestination | null {
   const sourceUrl = toRedirectableUrl(source.sourceUrl)
   if (sourceUrl === null) return null
 
-  const affiliateUrl = source.shop?.isAffiliated === true ? toRedirectableUrl(source.affiliateUrl) : null
+  const affiliateUrl =
+    source.shop?.isAffiliated === true ? toRedirectableUrl(source.affiliateUrl) : null
   if (affiliateUrl === null) return { url: sourceUrl, isAffiliated: false }
   return { url: affiliateUrl, isAffiliated: true }
 }

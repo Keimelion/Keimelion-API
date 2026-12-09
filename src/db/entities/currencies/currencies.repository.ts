@@ -4,7 +4,6 @@ import { db } from '../../client.js'
 import { currencies } from './currencies.schema.js'
 import { SupportedCurrencies } from '@keimelion/sdk/enums'
 
-
 interface CurrencyRateUpdate {
   code: string
   usdRate: string
@@ -18,7 +17,10 @@ export function findAllNonUsdCurrencyCodes(): Promise<{ code: string }[]> {
     .where(ne(currencies.code, SupportedCurrencies.USD))
 }
 
-export async function updateCurrencyRate(tx: DbTransaction, update: CurrencyRateUpdate): Promise<void> {
+export async function updateCurrencyRate(
+  tx: DbTransaction,
+  update: CurrencyRateUpdate,
+): Promise<void> {
   await tx
     .update(currencies)
     .set({ usdRate: update.usdRate, usdRateAsOf: update.usdRateAsOf })

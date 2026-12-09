@@ -50,13 +50,41 @@ function buildAllFieldCombinations(): UserStatusFields[] {
 
 describe('computeUserStatus', () => {
   it.each<[string, Partial<UserStatusFields>, UserStatus]>([
-    ['a soft-deleted account, whatever else it matches', { deletedAt: NOW, bannedAt: NOW, activatedAt: null }, UserStatuses.PENDING_DELETION],
-    ['a banned account still pending its invitation', { bannedAt: NOW, activatedAt: null }, UserStatuses.BANNED],
-    ['a staff account that never set a password', { activatedAt: null, emailVerifiedAt: null, lastActiveAt: null }, UserStatuses.INVITED],
-    ['an activated account with an unverified email', { emailVerifiedAt: null, lastActiveAt: THIRTEEN_MONTHS_AGO }, UserStatuses.UNVERIFIED],
-    ['an account last active more than 12 months ago', { lastActiveAt: THIRTEEN_MONTHS_AGO }, UserStatuses.INACTIVE],
-    ['an account never active, created more than 12 months ago', { lastActiveAt: null }, UserStatuses.INACTIVE],
-    ['an account never active, created less than 12 months ago', { lastActiveAt: null, createdAt: ELEVEN_MONTHS_AGO }, UserStatuses.ACTIVE],
+    [
+      'a soft-deleted account, whatever else it matches',
+      { deletedAt: NOW, bannedAt: NOW, activatedAt: null },
+      UserStatuses.PENDING_DELETION,
+    ],
+    [
+      'a banned account still pending its invitation',
+      { bannedAt: NOW, activatedAt: null },
+      UserStatuses.BANNED,
+    ],
+    [
+      'a staff account that never set a password',
+      { activatedAt: null, emailVerifiedAt: null, lastActiveAt: null },
+      UserStatuses.INVITED,
+    ],
+    [
+      'an activated account with an unverified email',
+      { emailVerifiedAt: null, lastActiveAt: THIRTEEN_MONTHS_AGO },
+      UserStatuses.UNVERIFIED,
+    ],
+    [
+      'an account last active more than 12 months ago',
+      { lastActiveAt: THIRTEEN_MONTHS_AGO },
+      UserStatuses.INACTIVE,
+    ],
+    [
+      'an account never active, created more than 12 months ago',
+      { lastActiveAt: null },
+      UserStatuses.INACTIVE,
+    ],
+    [
+      'an account never active, created less than 12 months ago',
+      { lastActiveAt: null, createdAt: ELEVEN_MONTHS_AGO },
+      UserStatuses.ACTIVE,
+    ],
     ['an account active within the last 12 months', {}, UserStatuses.ACTIVE],
   ])('reports %s', (_label, overrides, expected) => {
     expect(computeUserStatus({ ...ACTIVE_FIELDS, ...overrides }, NOW)).toBe(expected)
@@ -112,7 +140,10 @@ describe('buildStatusOnAction', () => {
   it('agrees with computeUserStatus on every account once the action and the activity are applied', () => {
     const combinations = buildAllFieldCombinations()
     const expectedOnActivation = (fields: UserStatusFields): UserStatus =>
-      computeUserStatus({ ...fields, activatedAt: fields.activatedAt ?? NOW, lastActiveAt: NOW }, NOW)
+      computeUserStatus(
+        { ...fields, activatedAt: fields.activatedAt ?? NOW, lastActiveAt: NOW },
+        NOW,
+      )
     const expectedOnVerification = (fields: UserStatusFields): UserStatus =>
       computeUserStatus({ ...fields, emailVerifiedAt: NOW, lastActiveAt: NOW }, NOW)
 

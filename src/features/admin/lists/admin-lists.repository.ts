@@ -30,13 +30,21 @@ export const listsEntity = defineEntity({
   sortable: LIST_SORTABLE_FIELDS,
   defaultSort: LIST_DEFAULT_SORT,
   filterable: {
-    id:             { column: lists.id,             operators: ['eq', 'in'] },
-    title:          { column: lists.title,          operators: ['eq', 'ilike'] },
-    listStatus:     { column: lists.listStatus,     operators: ['eq', 'in'],   valueSchema: listStatusSchema },
-    occasionTypeId: { column: lists.occasionTypeId, operators: ['eq', 'isNull'], valueSchema: occasionTypeIdSchema },
-    createdAt:      { column: lists.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
-    updatedAt:      { column: lists.updatedAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
-    deletedAt:      { column: lists.deletedAt, operators: ['isNull'] },
+    id: { column: lists.id, operators: ['eq', 'in'] },
+    title: { column: lists.title, operators: ['eq', 'ilike'] },
+    listStatus: {
+      column: lists.listStatus,
+      operators: ['eq', 'in'],
+      valueSchema: listStatusSchema,
+    },
+    occasionTypeId: {
+      column: lists.occasionTypeId,
+      operators: ['eq', 'isNull'],
+      valueSchema: occasionTypeIdSchema,
+    },
+    createdAt: { column: lists.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
+    updatedAt: { column: lists.updatedAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
+    deletedAt: { column: lists.deletedAt, operators: ['isNull'] },
   },
 })
 
@@ -63,10 +71,7 @@ export function findAllListsWithOwner(
 }
 
 export async function countLists(filters: ListListsFilters): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(lists)
-    .where(buildListsWhere(filters))
+  const [row] = await db.select({ count: count() }).from(lists).where(buildListsWhere(filters))
   return row?.count ?? 0
 }
 
@@ -165,6 +170,7 @@ export async function findListIdsByOwnerUserId(ownerUserId: string): Promise<str
 function buildListsWhere(filters: ListListsFilters): SQL | undefined {
   const generic = filters.genericFilters ?? []
   const genericClause = generic.length > 0 ? listsEntity.buildWhere(generic) : undefined
-  const ownerClause = filters.ownerListIds !== undefined ? inArray(lists.id, filters.ownerListIds) : undefined
+  const ownerClause =
+    filters.ownerListIds !== undefined ? inArray(lists.id, filters.ownerListIds) : undefined
   return and(buildSoftDeleteDefault(generic, lists.deletedAt), genericClause, ownerClause)
 }

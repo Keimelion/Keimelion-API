@@ -40,7 +40,10 @@ export async function createReport(
   return { data: { report: toReportDetail(row) }, httpStatus: HttpStatus.CREATED }
 }
 
-function findReportTarget(targetType: ReportTargetType, targetId: string): Promise<ReportTarget | null> {
+function findReportTarget(
+  targetType: ReportTargetType,
+  targetId: string,
+): Promise<ReportTarget | null> {
   switch (targetType) {
     case ReportTargetTypes.USER:
       return findUserTarget(targetId)

@@ -9,8 +9,12 @@ export const reservationDigests = pgTable(
   'reservation_digests',
   {
     id: uuidPrimaryKey(),
-    listId: uuid('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => lists.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     lastSentAt: timestamp('last_sent_at', { withTimezone: true }).notNull(),
     ...timestamps(),
   },

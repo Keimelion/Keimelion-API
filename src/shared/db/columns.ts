@@ -1,7 +1,10 @@
 import { sql } from 'drizzle-orm'
 import { timestamp, uuid } from 'drizzle-orm/pg-core'
 
-export const uuidPrimaryKey = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`)
+export const uuidPrimaryKey = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`gen_random_uuid()`)
 
 export const timestamps = () => ({
   createdAt: timestamp('created_at', { withTimezone: true })

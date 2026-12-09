@@ -15,7 +15,9 @@ const MULTIPART_FIELDS_OVERHEAD_BYTES = 64 * 1024
 const MULTIPART_CONTENT_TYPE = 'multipart/form-data'
 
 export function getClientIp(context: Context): string {
-  return context.req.header('x-forwarded-for') ?? context.req.header('cf-connecting-ip') ?? 'unknown'
+  return (
+    context.req.header('x-forwarded-for') ?? context.req.header('cf-connecting-ip') ?? 'unknown'
+  )
 }
 
 export function createRateLimiter(limit: number, windowMs: number = ONE_MINUTE_MS) {
@@ -115,7 +117,9 @@ async function runUploadBodyLimit(
 // Per-user when authenticated (keyed on user.id so a single account cannot bypass by rotating IPs),
 // per-IP for anonymous callers. Must be mounted AFTER optionalAuthMiddleware so that
 // HonoContextKey.USER is populated.
-function feedbackKeyGenerator(prefix: string): (context: Context<{ Variables: AppVariables }>) => string {
+function feedbackKeyGenerator(
+  prefix: string,
+): (context: Context<{ Variables: AppVariables }>) => string {
   return (context) => {
     // optionalAuthMiddleware may skip setting USER when the request is anonymous,
     // so the typed value can be undefined at runtime despite the AppVariables shape.

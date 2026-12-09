@@ -107,7 +107,8 @@ export async function createListInvite(
     { fallbackErrorCode: ErrorCode.INTERNAL_ERROR },
   )
   if ('errorCode' in outcome) {
-    if (outcome.errorCode === ErrorCode.CONFLICT) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
+    if (outcome.errorCode === ErrorCode.CONFLICT)
+      return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
     return serviceError(outcome.errorCode)
   }
 
@@ -165,7 +166,8 @@ export async function acceptListInvite(
 
   const lookup = await findPendingInviteByToken(input.token)
   if ('errorCode' in lookup) return serviceError(lookup.errorCode)
-  if (!isInviteAddressedTo(lookup.invite, acceptor)) return serviceError(ErrorCode.COLLAB_EMAIL_MISMATCH)
+  if (!isInviteAddressedTo(lookup.invite, acceptor))
+    return serviceError(ErrorCode.COLLAB_EMAIL_MISMATCH)
   return acceptPendingInvite(acceptor, lookup.invite)
 }
 
@@ -188,7 +190,10 @@ export async function declineListInvite(
   return declinePendingInvite(lookup.invite)
 }
 
-export async function declineListInviteById(invitee: User, inviteId: string): Promise<ServiceResult<null>> {
+export async function declineListInviteById(
+  invitee: User,
+  inviteId: string,
+): Promise<ServiceResult<null>> {
   if (!invitee.emailVerifiedAt) return serviceError(ErrorCode.EMAIL_NOT_VERIFIED)
 
   const lookup = await findPendingInviteForInvitee(inviteId, invitee)
@@ -229,7 +234,10 @@ export async function removeListCollaborator(
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
 }
 
-export async function leaveList(list: ListRowWithOwner, userId: string): Promise<ServiceResult<null>> {
+export async function leaveList(
+  list: ListRowWithOwner,
+  userId: string,
+): Promise<ServiceResult<null>> {
   if (isListOwner(list.listUsers, userId)) return serviceError(ErrorCode.COLLAB_OWNER_CANNOT_LEAVE)
 
   // Only reachable when a concurrent remove deleted the membership after the access check.
@@ -291,12 +299,22 @@ async function reissueInvite(
 ): Promise<ServiceResult<CreateInviteResponse>> {
   const now = new Date()
   const { rawToken, tokenHash, expiresAt } = issueInviteToken()
-  const rotation = await rotateInviteTokenOrSlotTaken(inviteId, list.id, { tokenHash, expiresAt }, now)
+  const rotation = await rotateInviteTokenOrSlotTaken(
+    inviteId,
+    list.id,
+    { tokenHash, expiresAt },
+    now,
+  )
   if (rotation === 'slot-taken') return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
   if (!rotation) return explainRejectedResend(inviteId, list.id, now)
 
   logInviteResent(owner.id, list.id, rotation.id)
-  sendListInvitationEmail({ list, owner, invitedEmail: rotation.invitedEmail, inviteToken: rawToken })
+  sendListInvitationEmail({
+    list,
+    owner,
+    invitedEmail: rotation.invitedEmail,
+    inviteToken: rawToken,
+  })
   return { data: buildInviteResponse(rotation, rawToken), httpStatus }
 }
 
@@ -328,7 +346,8 @@ async function explainRejectedResend(
 ): Promise<ServiceResult<CreateInviteResponse>> {
   const invite = await findInviteByIdForList(inviteId, listId)
   if (!invite) return serviceError(ErrorCode.COLLAB_INVITE_NOT_FOUND)
-  if (invite.inviteStatus !== InviteStatuses.PENDING) return serviceError(ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED)
+  if (invite.inviteStatus !== InviteStatuses.PENDING)
+    return serviceError(ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED)
   const nextResendAt = invite.updatedAt.getTime() + COLLAB_INVITE_RESEND_COOLDOWN_MS
   const retryAfterSeconds = Math.max(1, Math.ceil((nextResendAt - now.getTime()) / ONE_SECOND_MS))
   return serviceError(ErrorCode.COLLAB_INVITE_RESEND_TOO_SOON, { retryAfterSeconds })
@@ -359,7 +378,8 @@ async function findPendingInviteByToken(token: string): Promise<PendingInviteLoo
 
 function findPendingInviteRejection(invite: ListInvite): ErrorCode | null {
   if (invite.inviteStatus === InviteStatuses.EXPIRED) return ErrorCode.COLLAB_INVITE_EXPIRED
-  if (invite.inviteStatus !== InviteStatuses.PENDING) return ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED
+  if (invite.inviteStatus !== InviteStatuses.PENDING)
+    return ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED
   if (invite.inviteTokenExpiresAt.getTime() <= Date.now()) return ErrorCode.COLLAB_INVITE_EXPIRED
   return null
 }
@@ -370,9 +390,13 @@ function isInviteAddressedTo(invite: ListInvite, user: User): boolean {
 
 // An invitation addressed to someone else answers like an unknown id: its existence and state
 // stay hidden from other accounts.
-async function findPendingInviteForInvitee(inviteId: string, invitee: User): Promise<PendingInviteLookup> {
+async function findPendingInviteForInvitee(
+  inviteId: string,
+  invitee: User,
+): Promise<PendingInviteLookup> {
   const invite = await findInviteById(inviteId)
-  if (!invite || !isInviteAddressedTo(invite, invitee)) return { errorCode: ErrorCode.COLLAB_INVITE_NOT_FOUND }
+  if (!invite || !isInviteAddressedTo(invite, invitee))
+    return { errorCode: ErrorCode.COLLAB_INVITE_NOT_FOUND }
   const rejection = findPendingInviteRejection(invite)
   if (rejection) return { errorCode: rejection }
   return { invite }

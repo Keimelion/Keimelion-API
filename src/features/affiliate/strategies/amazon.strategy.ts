@@ -25,7 +25,8 @@ export function createAmazonUrlStrategy(config: AmazonStrategyConfig): ShopUrlSt
 
   return {
     normalize: normalizeAmazonUrl,
-    buildAffiliateUrl: (sourceUrl) => Promise.resolve(buildAmazonAffiliateUrl(sourceUrl, associateTag)),
+    buildAffiliateUrl: (sourceUrl) =>
+      Promise.resolve(buildAmazonAffiliateUrl(sourceUrl, associateTag)),
   }
 }
 

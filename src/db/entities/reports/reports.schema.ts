@@ -28,7 +28,9 @@ export const reports = pgTable(
     description: text('description'),
     reportStatus: reportStatusEnum('report_status').notNull().default(ReportStatuses.PENDING),
     adminNote: text('admin_note'),
-    reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     ...timestamps(),
   },

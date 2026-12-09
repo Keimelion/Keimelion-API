@@ -28,7 +28,9 @@ export function listOwnershipMiddleware(
 export function listContributorMiddleware(
   options: ListAccessMiddlewareOptions,
 ): MiddlewareHandler<{ Variables: AppVariables }> {
-  return buildListAccessMiddleware(options, (list, userId) => isListContributor(list.listUsers, userId))
+  return buildListAccessMiddleware(options, (list, userId) =>
+    isListContributor(list.listUsers, userId),
+  )
 }
 
 function buildListAccessMiddleware(

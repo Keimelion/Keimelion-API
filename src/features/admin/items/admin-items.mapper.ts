@@ -6,7 +6,10 @@ import type {
   ItemRowWithSourcesAndContributions,
 } from '../../../shared/types/item-contribution.js'
 import type { Locale } from '@keimelion/sdk/enums'
-import type { AdminItemDetailParsed, AdminItemWithContributionsDetailParsed } from '@keimelion/sdk/schemas'
+import type {
+  AdminItemDetailParsed,
+  AdminItemWithContributionsDetailParsed,
+} from '@keimelion/sdk/schemas'
 
 export type AdminItem = AdminItemDetailParsed
 

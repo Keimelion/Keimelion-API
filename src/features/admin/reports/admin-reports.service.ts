@@ -5,7 +5,12 @@ import { serviceError } from '../../../shared/utils/response.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { AdminAction } from '../admin.enums.js'
-import { countReports, findAllReports, findReportById, updateReport } from './admin-reports.repository.js'
+import {
+  countReports,
+  findAllReports,
+  findReportById,
+  updateReport,
+} from './admin-reports.repository.js'
 import { toAdminReport } from './admin-reports.mapper.js'
 import type { UpdateReportFields } from './admin-reports.repository.js'
 import type { AdminReport, ReportRowWithReporter } from './admin-reports.mapper.js'
@@ -50,7 +55,10 @@ export async function updateReportById(
     changedFields: Object.keys(fields),
     status: { from: existing.reportStatus, to: updated.reportStatus },
   })
-  return { data: { report: toAdminReport({ ...updated, reporter: existing.reporter }) }, httpStatus: HttpStatus.OK }
+  return {
+    data: { report: toAdminReport({ ...updated, reporter: existing.reporter }) },
+    httpStatus: HttpStatus.OK,
+  }
 }
 
 function buildReportUpdateFields(
@@ -59,7 +67,13 @@ function buildReportUpdateFields(
   patch: Partial<AdminReportsUpdateRequestParsed>,
 ): UpdateReportFields {
   const fields: UpdateReportFields = {}
-  if (patch.adminNote !== undefined && patch.adminNote !== existing.adminNote) fields.adminNote = patch.adminNote
+  if (patch.adminNote !== undefined && patch.adminNote !== existing.adminNote)
+    fields.adminNote = patch.adminNote
   if (patch.status === undefined || patch.status === existing.reportStatus) return fields
-  return { ...fields, reportStatus: patch.status, reviewedByUserId: adminId, reviewedAt: new Date() }
+  return {
+    ...fields,
+    reportStatus: patch.status,
+    reviewedByUserId: adminId,
+    reviewedAt: new Date(),
+  }
 }

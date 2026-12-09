@@ -24,7 +24,10 @@ import {
   findExistingImageHashes,
   lockImageHash,
 } from '../../db/entities/images/images.repository.js'
-import { deleteStoredImageFiles, listStoredImageHashes } from '../../features/uploads/image.storage.js'
+import {
+  deleteStoredImageFiles,
+  listStoredImageHashes,
+} from '../../features/uploads/image.storage.js'
 import { logger } from '../../shared/utils/logger.js'
 import { ONE_DAY_MS, ONE_HOUR_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { cleanupOrphanImages } from './cleanup-orphan-images.js'
@@ -67,8 +70,13 @@ describe('cleanup-orphan-images cron job', () => {
     await vi.advanceTimersByTimeAsync(ONE_DAY_MS)
 
     const createdBefore = vi.mocked(deleteUnreferencedImages).mock.calls[0]?.[0]
-    expect(createdBefore?.getTime()).toBe(FIRST_RUN_AT.getTime() - env.IMAGE_ORPHAN_GRACE_HOURS * ONE_HOUR_MS)
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 2 }, 'Orphan image cleanup completed')
+    expect(createdBefore?.getTime()).toBe(
+      FIRST_RUN_AT.getTime() - env.IMAGE_ORPHAN_GRACE_HOURS * ONE_HOUR_MS,
+    )
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 2 },
+      'Orphan image cleanup completed',
+    )
   })
 
   it('deletes files of hashes no images row references, under the per-hash lock', async () => {

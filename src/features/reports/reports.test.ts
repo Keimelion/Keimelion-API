@@ -162,7 +162,9 @@ function insertedReport(valuesSpy: ReturnType<typeof vi.fn>, callIndex = 0): Ins
 }
 
 function findSensitiveKeys(snapshot: Record<string, unknown>): string[] {
-  return collectKeys(snapshot).filter((key) => SENSITIVE_SNAPSHOT_KEYS.includes(key) || /token/i.test(key))
+  return collectKeys(snapshot).filter(
+    (key) => SENSITIVE_SNAPSHOT_KEYS.includes(key) || /token/i.test(key),
+  )
 }
 
 function collectKeys(value: unknown): string[] {
@@ -172,7 +174,11 @@ function collectKeys(value: unknown): string[] {
 }
 
 function postReport(token: string | undefined, body: unknown): Promise<Response> {
-  return apiRequest('/v1/reports', { method: 'POST', body, ...(token === undefined ? {} : { token }) })
+  return apiRequest('/v1/reports', {
+    method: 'POST',
+    body,
+    ...(token === undefined ? {} : { token }),
+  })
 }
 
 describe('POST /v1/reports', () => {
@@ -182,17 +188,29 @@ describe('POST /v1/reports', () => {
 
   it('returns 201 with a pending report and a sanitized user snapshot', async () => {
     const token = await authenticateReporter()
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...TARGET_USER, avatarImage: IMAGE } as never)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...TARGET_USER,
+      avatarImage: IMAGE,
+    } as never)
     const valuesSpy = mockInsertReturning(buildReportRow())
 
-    const response = await postReport(token, { targetType: 'user', targetId: TARGET_USER_ID, reason: 'harassment' })
+    const response = await postReport(token, {
+      targetType: 'user',
+      targetId: TARGET_USER_ID,
+      reason: 'harassment',
+    })
 
     expect(response.status).toBe(201)
     const body = reportsCreateResponseSchema.parse(await response.json())
     expect(body.report.status).toBe('pending')
     expect(body.report.description).toBeNull()
     const inserted = insertedReport(valuesSpy)
-    expect(inserted).toMatchObject({ userId: REPORTER.id, targetType: 'user', targetId: TARGET_USER_ID, description: null })
+    expect(inserted).toMatchObject({
+      userId: REPORTER.id,
+      targetType: 'user',
+      targetId: TARGET_USER_ID,
+      description: null,
+    })
     expect(inserted.targetImageId).toBe(IMAGE_ID)
     expect(inserted.targetSnapshot).toMatchObject({ id: TARGET_USER_ID, username: 'target' })
     expect(Object.keys(inserted.targetSnapshot).sort()).toEqual(['avatar', 'id', 'username'])
@@ -206,21 +224,35 @@ describe('POST /v1/reports', () => {
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(buildListRow() as never)
     const valuesSpy = mockInsertReturning(buildReportRow({ targetType: 'list', targetId: LIST_ID }))
 
-    const response = await postReport(token, { targetType: 'list', targetId: LIST_ID, reason: 'hate_violence' })
+    const response = await postReport(token, {
+      targetType: 'list',
+      targetId: LIST_ID,
+      reason: 'hate_violence',
+    })
 
     expect(response.status).toBe(201)
     const inserted = insertedReport(valuesSpy)
     expect(inserted.targetImageId).toBeNull()
-    expect(inserted.targetSnapshot).toMatchObject({ id: LIST_ID, listStatus: 'active', owner: { id: TARGET_USER_ID } })
+    expect(inserted.targetSnapshot).toMatchObject({
+      id: LIST_ID,
+      listStatus: 'active',
+      owner: { id: TARGET_USER_ID },
+    })
     expect(inserted.targetSnapshot).not.toHaveProperty('items')
-    expect(Object.keys(inserted.targetSnapshot.owner as object).sort()).toEqual(['avatar', 'id', 'username'])
+    expect(Object.keys(inserted.targetSnapshot.owner as object).sort()).toEqual([
+      'avatar',
+      'id',
+      'username',
+    ])
     expect(findSensitiveKeys(inserted.targetSnapshot)).toEqual([])
   })
 
   it('returns 201 for an item and keeps its image id as evidence', async () => {
     const token = await authenticateReporter()
     vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(buildItemRow() as never)
-    const valuesSpy = mockInsertReturning(buildReportRow({ targetType: 'item', targetId: ITEM_ID, reason: 'scam_fraud' }))
+    const valuesSpy = mockInsertReturning(
+      buildReportRow({ targetType: 'item', targetId: ITEM_ID, reason: 'scam_fraud' }),
+    )
 
     const response = await postReport(token, {
       targetType: 'item',
@@ -247,7 +279,11 @@ describe('POST /v1/reports', () => {
     vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(buildItemRow() as never)
     const valuesSpy = mockInsertReturning(buildReportRow({ reason: 'other' }))
 
-    const response = await postReport(token, { targetType: 'item', targetId: ITEM_ID, reason: 'other' })
+    const response = await postReport(token, {
+      targetType: 'item',
+      targetId: ITEM_ID,
+      reason: 'other',
+    })
 
     expect(response.status).toBe(201)
     expect(insertedReport(valuesSpy).description).toBeNull()
@@ -270,54 +306,90 @@ describe('POST /v1/reports', () => {
 
   it('returns 201 when users report themselves', async () => {
     const token = await authenticateReporter()
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...REPORTER, avatarImage: null } as never)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...REPORTER,
+      avatarImage: null,
+    } as never)
     const valuesSpy = mockInsertReturning(buildReportRow({ targetId: REPORTER.id }))
 
-    const response = await postReport(token, { targetType: 'user', targetId: REPORTER.id, reason: 'privacy' })
+    const response = await postReport(token, {
+      targetType: 'user',
+      targetId: REPORTER.id,
+      reason: 'privacy',
+    })
 
     expect(response.status).toBe(201)
-    expect(insertedReport(valuesSpy)).toMatchObject({ userId: REPORTER.id, targetId: REPORTER.id, targetImageId: null })
+    expect(insertedReport(valuesSpy)).toMatchObject({
+      userId: REPORTER.id,
+      targetId: REPORTER.id,
+      targetImageId: null,
+    })
   })
 
   it('returns 401 without an access token', async () => {
-    const response = await postReport(undefined, { targetType: 'user', targetId: TARGET_USER_ID, reason: 'spam' })
+    const response = await postReport(undefined, {
+      targetType: 'user',
+      targetId: TARGET_USER_ID,
+      reason: 'spam',
+    })
 
     expect(response.status).toBe(401)
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
   })
 
   it('returns 401 with an invalid access token', async () => {
-    const response = await postReport('not-a-jwt', { targetType: 'user', targetId: TARGET_USER_ID, reason: 'spam' })
+    const response = await postReport('not-a-jwt', {
+      targetType: 'user',
+      targetId: TARGET_USER_ID,
+      reason: 'spam',
+    })
 
     expect(response.status).toBe(401)
   })
 
   it('returns 403 ACCOUNT_BANNED for a banned reporter', async () => {
-    const token = await authenticateReporter(makeAdminUser({ ...REPORTER, bannedAt: new Date('2024-01-01') }))
+    const token = await authenticateReporter(
+      makeAdminUser({ ...REPORTER, bannedAt: new Date('2024-01-01') }),
+    )
 
-    const response = await postReport(token, { targetType: 'user', targetId: TARGET_USER_ID, reason: 'spam' })
+    const response = await postReport(token, {
+      targetType: 'user',
+      targetId: TARGET_USER_ID,
+      reason: 'spam',
+    })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(403)
     expect(body.code).toBe('ACCOUNT_BANNED')
   })
 
   it.each([
-    ['an unknown targetType', { targetType: 'reservation', targetId: TARGET_USER_ID, reason: 'spam' }],
+    [
+      'an unknown targetType',
+      { targetType: 'reservation', targetId: TARGET_USER_ID, reason: 'spam' },
+    ],
     ['an unknown reason', { targetType: 'user', targetId: TARGET_USER_ID, reason: 'boring' }],
     ['a non-uuid targetId', { targetType: 'user', targetId: 'not-a-uuid', reason: 'spam' }],
     ['a missing targetId', { targetType: 'user', reason: 'spam' }],
     [
       'a description over the maximum length',
-      { targetType: 'user', targetId: TARGET_USER_ID, reason: 'spam', description: 'a'.repeat(REPORT_DESCRIPTION_MAX_LENGTH + 1) },
+      {
+        targetType: 'user',
+        targetId: TARGET_USER_ID,
+        reason: 'spam',
+        description: 'a'.repeat(REPORT_DESCRIPTION_MAX_LENGTH + 1),
+      },
     ],
-    ['an unknown field', { targetType: 'user', targetId: TARGET_USER_ID, reason: 'spam', status: 'upheld' }],
+    [
+      'an unknown field',
+      { targetType: 'user', targetId: TARGET_USER_ID, reason: 'spam', status: 'upheld' },
+    ],
   ])('returns 422 for %s', async (_label, payload) => {
     const token = await authenticateReporter()
 
     const response = await postReport(token, payload)
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('UNPROCESSABLE_ENTITY')
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
@@ -339,29 +411,62 @@ describe('POST /v1/reports', () => {
   })
 
   it.each([
-    ['a nonexistent user', 'user', TARGET_USER_ID, (): void => { vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined) }],
+    [
+      'a nonexistent user',
+      'user',
+      TARGET_USER_ID,
+      (): void => {
+        vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+      },
+    ],
     [
       'a soft-deleted user',
       'user',
       TARGET_USER_ID,
       (): void => {
-        vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...TARGET_USER, deletedAt: new Date(), avatarImage: null } as never)
+        vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+          ...TARGET_USER,
+          deletedAt: new Date(),
+          avatarImage: null,
+        } as never)
       },
     ],
-    ['a nonexistent list', 'list', LIST_ID, (): void => { vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined) }],
+    [
+      'a nonexistent list',
+      'list',
+      LIST_ID,
+      (): void => {
+        vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
+      },
+    ],
     [
       'a soft-deleted list',
       'list',
       LIST_ID,
-      (): void => { vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(buildListRow({ deletedAt: new Date() }) as never) },
+      (): void => {
+        vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+          buildListRow({ deletedAt: new Date() }) as never,
+        )
+      },
     ],
-    ['a deleted item', 'item', ITEM_ID, (): void => { vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(undefined) }],
+    [
+      'a deleted item',
+      'item',
+      ITEM_ID,
+      (): void => {
+        vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(undefined)
+      },
+    ],
     [
       'a banned user (shadow ban)',
       'user',
       TARGET_USER_ID,
       (): void => {
-        vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...TARGET_USER, bannedAt: new Date(), avatarImage: null } as never)
+        vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+          ...TARGET_USER,
+          bannedAt: new Date(),
+          avatarImage: null,
+        } as never)
       },
     ],
     [
@@ -372,30 +477,44 @@ describe('POST /v1/reports', () => {
         const banned = buildListRow()
         const [ownerMembership] = banned.listUsers as Record<string, unknown>[]
         vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-          buildListRow({ listUsers: [{ ...ownerMembership, user: { ...TARGET_USER, bannedAt: new Date(), avatarImage: null } }] }) as never,
+          buildListRow({
+            listUsers: [
+              {
+                ...ownerMembership,
+                user: { ...TARGET_USER, bannedAt: new Date(), avatarImage: null },
+              },
+            ],
+          }) as never,
         )
       },
     ],
-  ])('returns 404 REPORT_TARGET_NOT_FOUND for %s', async (_label, targetType, targetId, mockTarget) => {
-    const token = await authenticateReporter()
-    mockTarget()
+  ])(
+    'returns 404 REPORT_TARGET_NOT_FOUND for %s',
+    async (_label, targetType, targetId, mockTarget) => {
+      const token = await authenticateReporter()
+      mockTarget()
 
-    const response = await postReport(token, { targetType, targetId, reason: 'spam' })
+      const response = await postReport(token, { targetType, targetId, reason: 'spam' })
 
-    const body = await response.json() as { code: string }
-    expect(response.status).toBe(404)
-    expect(body.code).toBe('REPORT_TARGET_NOT_FOUND')
-    expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
-  })
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(404)
+      expect(body.code).toBe('REPORT_TARGET_NOT_FOUND')
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+    },
+  )
 
   it('returns 500 INTERNAL_ERROR when the insert returns no row', async () => {
     const token = await authenticateReporter()
     vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(buildItemRow() as never)
     mockInsertReturning(undefined)
 
-    const response = await postReport(token, { targetType: 'item', targetId: ITEM_ID, reason: 'spam' })
+    const response = await postReport(token, {
+      targetType: 'item',
+      targetId: ITEM_ID,
+      reason: 'spam',
+    })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(500)
     expect(body.code).toBe('INTERNAL_ERROR')
   })
@@ -409,7 +528,11 @@ describe('user-facing report moderation', () => {
   it('exposes no endpoint to change a report status', async () => {
     const token = await authenticateReporter()
 
-    const response = await apiRequest(`/v1/reports/${REPORT_ID}`, { method: 'PATCH', token, body: { status: 'dismissed' } })
+    const response = await apiRequest(`/v1/reports/${REPORT_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { status: 'dismissed' },
+    })
 
     expect(response.status).toBe(404)
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()

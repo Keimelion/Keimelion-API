@@ -5,7 +5,10 @@ import {
   findExistingImageHashes,
   lockImageHash,
 } from '../../db/entities/images/images.repository.js'
-import { deleteStoredImageFiles, listStoredImageHashes } from '../../features/uploads/image.storage.js'
+import {
+  deleteStoredImageFiles,
+  listStoredImageHashes,
+} from '../../features/uploads/image.storage.js'
 import { logger } from '../../shared/utils/logger.js'
 import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { createCronJob } from '../create-cron-job.js'

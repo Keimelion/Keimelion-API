@@ -4,9 +4,7 @@ import { deleteImageById } from '../../db/entities/images/images.repository.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { ErrorCode } from '@keimelion/sdk/enums'
 
-export type OptionalImageOutcome =
-  | { image: Image | null }
-  | { errorCode: ErrorCode }
+export type OptionalImageOutcome = { image: Image | null } | { errorCode: ErrorCode }
 
 export async function processOptionalImage(
   buffer: Buffer | null,

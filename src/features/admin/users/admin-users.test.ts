@@ -9,7 +9,10 @@ import { NodeEnvs } from '../../../shared/enums/node-env.js'
 import { sendMail } from '../../../shared/mail/mail.sender.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { images } from '../../../db/entities/images/images.schema.js'
 import {
@@ -53,7 +56,6 @@ async function waitForSentMail(): Promise<SentMail> {
   })
   return vi.mocked(sendMail).mock.calls[0]?.[0] as SentMail
 }
-
 
 const TARGET_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
@@ -118,7 +120,10 @@ describe('GET /v1/admin/users', () => {
 
     const response = await apiRequest('/v1/admin/users', { token })
 
-    const body = await response.json() as { items: { email: string }[]; pagination: { total: number } }
+    const body = (await response.json()) as {
+      items: { email: string }[]
+      pagination: { total: number }
+    }
     adminUsersListResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(2)
@@ -140,7 +145,11 @@ describe('GET /v1/admin/users', () => {
       createdAt: new Date('2024-02-01'),
       updatedAt: new Date('2024-02-01'),
     }
-    const userWithAvatar = { ...TARGET_USER, avatarImageId: avatarImageRow.id, avatarImage: avatarImageRow }
+    const userWithAvatar = {
+      ...TARGET_USER,
+      avatarImageId: avatarImageRow.id,
+      avatarImage: avatarImageRow,
+    }
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
     mockListUsers([userWithAvatar])
     mockCountChain(1)
@@ -148,7 +157,7 @@ describe('GET /v1/admin/users', () => {
 
     const response = await apiRequest('/v1/admin/users', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { avatar: { urls: { sm: string; md: string; lg: string } } | null }[]
     }
     expect(response.status).toBe(200)
@@ -167,7 +176,7 @@ describe('GET /v1/admin/users', () => {
 
     const response = await apiRequest('/v1/admin/users', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
     expect(body.pagination.total).toBe(1)
@@ -183,7 +192,7 @@ describe('GET /v1/admin/users', () => {
 
     const response = await apiRequest('/v1/admin/users?deletedAt%5BisNull%5D=false', { token })
 
-    const body = await response.json() as { items: { deletedAt: string | null }[] }
+    const body = (await response.json()) as { items: { deletedAt: string | null }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.deletedAt).not.toBeNull()
   })
@@ -196,7 +205,10 @@ describe('GET /v1/admin/users', () => {
 
     const response = await apiRequest('/v1/admin/users?email%5Bilike%5D=nomatch', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number; totalPages: number } }
+    const body = (await response.json()) as {
+      items: unknown[]
+      pagination: { total: number; totalPages: number }
+    }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -213,7 +225,7 @@ describe('GET /v1/admin/users', () => {
     const response = await apiRequest('/v1/admin/users?role%5Beq%5D=admin', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { pagination: { total: number } }
+    const body = (await response.json()) as { pagination: { total: number } }
     expect(body.pagination.total).toBe(1)
   })
 
@@ -228,7 +240,7 @@ describe('GET /v1/admin/users', () => {
     const response = await apiRequest('/v1/admin/users?bannedAt%5BisNull%5D=false', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { bannedAt: string | null }[] }
+    const body = (await response.json()) as { items: { bannedAt: string | null }[] }
     expect(body.items[0]?.bannedAt).not.toBeNull()
   })
 
@@ -242,7 +254,7 @@ describe('GET /v1/admin/users', () => {
     const response = await apiRequest('/v1/admin/users?bannedAt%5BisNull%5D=true', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { bannedAt: string | null }[] }
+    const body = (await response.json()) as { items: { bannedAt: string | null }[] }
     expect(body.items.every((item) => item.bannedAt === null)).toBe(true)
   })
 
@@ -298,7 +310,7 @@ describe('GET /v1/admin/users', () => {
     )
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { pagination: { page: number; limit: number } }
+    const body = (await response.json()) as { pagination: { page: number; limit: number } }
     expect(body.pagination.page).toBe(1)
     expect(body.pagination.limit).toBe(50)
   })
@@ -312,7 +324,7 @@ describe('GET /v1/admin/users', () => {
 
     const response = await apiRequest('/v1/admin/users?role%5Beq%5D=admin', { token })
 
-    const body = await response.json() as { pagination: { total: number } }
+    const body = (await response.json()) as { pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.pagination.total).toBe(1)
   })
@@ -326,7 +338,7 @@ describe('GET /v1/admin/users', () => {
 
     const response = await apiRequest('/v1/admin/users', { token })
 
-    const body = await response.json() as { items: Record<string, unknown>[] }
+    const body = (await response.json()) as { items: Record<string, unknown>[] }
     expect(response.status).toBe(200)
     const item = body.items[0]
     expect(item).not.toHaveProperty('passwordHash')
@@ -418,7 +430,7 @@ describe('GET /v1/admin/users', () => {
     const response = await apiRequest('/v1/admin/users?email%5Bilike%5D=admin', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { email: string }[] }
+    const body = (await response.json()) as { items: { email: string }[] }
     expect(body.items[0]?.email).toBe('admin@example.com')
   })
 
@@ -432,7 +444,7 @@ describe('GET /v1/admin/users', () => {
     const response = await apiRequest(`/v1/admin/users?id%5Beq%5D=${TARGET_USER.id}`, { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { id: string }[] }
+    const body = (await response.json()) as { items: { id: string }[] }
     expect(body.items[0]?.id).toBe(TARGET_USER.id)
   })
 
@@ -446,7 +458,7 @@ describe('GET /v1/admin/users', () => {
     const response = await apiRequest('/v1/admin/users?username%5Bilike%5D=regular', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { username: string }[] }
+    const body = (await response.json()) as { items: { username: string }[] }
     expect(body.items[0]?.username).toBe('regularuser')
   })
 
@@ -469,7 +481,9 @@ describe('GET /v1/admin/users', () => {
     mockCountChain(1)
     mockReservationCountsByUserIds()
 
-    const response = await apiRequest('/v1/admin/users?role%5Beq%5D=admin&email%5Bilike%5D=admin', { token })
+    const response = await apiRequest('/v1/admin/users?role%5Beq%5D=admin&email%5Bilike%5D=admin', {
+      token,
+    })
 
     expect(response.status).toBe(200)
   })
@@ -556,7 +570,7 @@ describe('GET /v1/admin/users/:id', () => {
 
     const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, { token })
 
-    const body = await response.json() as { user: { email: string; reservationsCount: number } }
+    const body = (await response.json()) as { user: { email: string; reservationsCount: number } }
     adminUsersGetResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.user.email).toBe('user@example.com')
@@ -571,7 +585,7 @@ describe('GET /v1/admin/users/:id', () => {
 
     const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, { token })
 
-    const body = await response.json() as { user: { reservationsCount: number } }
+    const body = (await response.json()) as { user: { reservationsCount: number } }
     expect(response.status).toBe(200)
     expect(body.user.reservationsCount).toBe(3)
   })
@@ -585,7 +599,7 @@ describe('GET /v1/admin/users/:id', () => {
 
     const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, { token })
 
-    const body = await response.json() as { user: { deletedAt: string | null } }
+    const body = (await response.json()) as { user: { deletedAt: string | null } }
     expect(response.status).toBe(200)
     expect(body.user.deletedAt).not.toBeNull()
   })
@@ -651,7 +665,7 @@ describe('PATCH /v1/admin/users/:id', () => {
       body: { role: 'moderator' },
     })
 
-    const body = await response.json() as { user: { role: string } }
+    const body = (await response.json()) as { user: { role: string } }
     adminUsersUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.user.role).toBe('moderator')
@@ -659,7 +673,12 @@ describe('PATCH /v1/admin/users/:id', () => {
 
   it('returns 400 INVALID_OPERATION when demoting a staff account whose invitation is pending', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    const invitedStaff = { ...TARGET_USER, role: 'moderator' as const, activatedAt: null, userStatus: 'invited' as const }
+    const invitedStaff = {
+      ...TARGET_USER,
+      role: 'moderator' as const,
+      activatedAt: null,
+      userStatus: 'invited' as const,
+    }
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(invitedStaff)
 
@@ -669,7 +688,7 @@ describe('PATCH /v1/admin/users/:id', () => {
       body: { role: 'user' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(400)
     expect(body.code).toBe('INVALID_OPERATION')
     expect(db.transaction).not.toHaveBeenCalled()
@@ -885,8 +904,13 @@ describe('PATCH /v1/admin/users/:id', () => {
     })
 
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...TARGET_USER, avatarImageId: previousImageId })
-    vi.mocked(db.transaction).mockImplementationOnce(async (callback) => callback({ update: vi.fn(() => ({ set })) } as never))
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...TARGET_USER,
+      avatarImageId: previousImageId,
+    })
+    vi.mocked(db.transaction).mockImplementationOnce(async (callback) =>
+      callback({ update: vi.fn(() => ({ set })) } as never),
+    )
     mockPendingReportImageGuardSubquery()
     mockReservationCountForUser()
 
@@ -953,9 +977,12 @@ describe('DELETE /v1/admin/users/:id', () => {
     })
     vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as never)
 
-    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
-    const body = await response.json() as { message: string }
+    const body = (await response.json()) as { message: string }
     const stored = setSpy.mock.calls[0]?.[0] as {
       deletedAt: Date
       userStatus: string
@@ -985,7 +1012,10 @@ describe('DELETE /v1/admin/users/:id', () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
 
-    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(404)
   })
@@ -994,7 +1024,10 @@ describe('DELETE /v1/admin/users/:id', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
 
-    const response = await apiRequest(`/v1/admin/users/${ADMIN_USER.id}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/admin/users/${ADMIN_USER.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(403)
   })
@@ -1003,7 +1036,10 @@ describe('DELETE /v1/admin/users/:id', () => {
     const token = await generateTestToken(TARGET_USER.id)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(TARGET_USER)
 
-    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, { method: 'DELETE', token })
+    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(403)
   })
@@ -1025,7 +1061,10 @@ describe('POST /v1/admin/users', () => {
   }
 
   it('returns 401 when no authorization header is provided', async () => {
-    const response = await apiRequest('/v1/admin/users', { method: 'POST', body: { email: 'new@example.com', role: 'moderator' } })
+    const response = await apiRequest('/v1/admin/users', {
+      method: 'POST',
+      body: { email: 'new@example.com', role: 'moderator' },
+    })
     expect(response.status).toBe(401)
   })
 
@@ -1131,7 +1170,10 @@ describe('POST /v1/admin/users', () => {
       body: { email: 'new@example.com', role: 'moderator' },
     })
 
-    const body = await response.json() as { user: Record<string, unknown>; passwordResetToken: string }
+    const body = (await response.json()) as {
+      user: Record<string, unknown>
+      passwordResetToken: string
+    }
     adminUsersCreateResponseSchema.parse(body)
     expect(response.status).toBe(201)
     expect(body.user).toBeDefined()
@@ -1151,7 +1193,7 @@ describe('POST /v1/admin/users', () => {
       body: { email: 'new@example.com', role: 'moderator' },
     })
 
-    const body = await response.json() as { user: Record<string, unknown> }
+    const body = (await response.json()) as { user: Record<string, unknown> }
     expect(response.status).toBe(201)
     expect(body.user).not.toHaveProperty('passwordHash')
     expect(body.user).not.toHaveProperty('passwordResetToken')
@@ -1210,33 +1252,38 @@ describe('POST /v1/admin/users', () => {
   it.each([
     ['moderator', 'modérateur'],
     ['admin', 'administrateur'],
-  ] as const)('sends the %s a French staff invitation with the Backoffice set-password link', async (role, roleLabel) => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
-    mockInsertUser()
+  ] as const)(
+    'sends the %s a French staff invitation with the Backoffice set-password link',
+    async (role, roleLabel) => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+      mockInsertUser()
 
-    const response = await apiRequest('/v1/admin/users', {
-      method: 'POST',
-      token,
-      body: { email: 'new@example.com', role },
-    })
+      const response = await apiRequest('/v1/admin/users', {
+        method: 'POST',
+        token,
+        body: { email: 'new@example.com', role },
+      })
 
-    const body = (await response.json()) as { passwordResetToken: string }
-    const mail = await waitForSentMail()
-    const setPasswordUrl = `${BACKOFFICE_URL}/reset-password?token=${body.passwordResetToken}`
-    expect(response.status).toBe(201)
-    expect(mail.to).toBe('new@example.com')
-    expect(mail.subject).toBe('Votre accès au Backoffice Keimêlion')
-    expect(mail.html).toContain('<html lang="fr">')
-    expect(mail.html).toContain(`<strong>${roleLabel}</strong>`)
-    expect(mail.html).toContain(`href="${setPasswordUrl}"`)
-    expect(mail.html).toContain('banner-staff.png')
-    expect(mail.text).toContain(
-      `un compte ${roleLabel} sur le Backoffice, avec l'adresse new@example.com.`,
-    )
-    expect(mail.text).toContain(`Définir mon mot de passe :\n${setPasswordUrl}`)
-    expect(mail.text).toContain("Ce lien est valable 24 heures et ne fonctionne qu'une seule fois.")
-  })
+      const body = (await response.json()) as { passwordResetToken: string }
+      const mail = await waitForSentMail()
+      const setPasswordUrl = `${BACKOFFICE_URL}/reset-password?token=${body.passwordResetToken}`
+      expect(response.status).toBe(201)
+      expect(mail.to).toBe('new@example.com')
+      expect(mail.subject).toBe('Votre accès au Backoffice Keimêlion')
+      expect(mail.html).toContain('<html lang="fr">')
+      expect(mail.html).toContain(`<strong>${roleLabel}</strong>`)
+      expect(mail.html).toContain(`href="${setPasswordUrl}"`)
+      expect(mail.html).toContain('banner-staff.png')
+      expect(mail.text).toContain(
+        `un compte ${roleLabel} sur le Backoffice, avec l'adresse new@example.com.`,
+      )
+      expect(mail.text).toContain(`Définir mon mot de passe :\n${setPasswordUrl}`)
+      expect(mail.text).toContain(
+        "Ce lien est valable 24 heures et ne fonctionne qu'une seule fois.",
+      )
+    },
+  )
 
   it('stores the hash of the emailed token, valid 24 hours', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
@@ -1254,10 +1301,19 @@ describe('POST /v1/admin/users', () => {
     })
 
     const emailedToken = /\?token=([a-f0-9]+)/.exec((await waitForSentMail()).text)?.[1] ?? ''
-    const inserted = valuesMock.mock.calls[0]?.[0] as { passwordResetToken: string; passwordResetTokenExpiresAt: Date }
-    expect(inserted.passwordResetToken).toBe(createHash('sha256').update(emailedToken).digest('hex'))
-    expect(inserted.passwordResetTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(TWENTY_FOUR_HOURS_MS)
-    expect(inserted.passwordResetTokenExpiresAt.getTime() - before).toBeLessThan(TWENTY_FOUR_HOURS_MS + ONE_MINUTE_MS)
+    const inserted = valuesMock.mock.calls[0]?.[0] as {
+      passwordResetToken: string
+      passwordResetTokenExpiresAt: Date
+    }
+    expect(inserted.passwordResetToken).toBe(
+      createHash('sha256').update(emailedToken).digest('hex'),
+    )
+    expect(inserted.passwordResetTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(
+      TWENTY_FOUR_HOURS_MS,
+    )
+    expect(inserted.passwordResetTokenExpiresAt.getTime() - before).toBeLessThan(
+      TWENTY_FOUR_HOURS_MS + ONE_MINUTE_MS,
+    )
   })
 
   it('still returns 201 when the provider fails, logging neither recipient nor link', async () => {
@@ -1396,7 +1452,11 @@ describe('GET /v1/admin/users — stored status', () => {
       activatedAt: null,
       userStatus: 'invited',
     })
-    const bannedUser = { ...TARGET_USER, bannedAt: new Date('2024-06-01'), userStatus: 'banned' as const }
+    const bannedUser = {
+      ...TARGET_USER,
+      bannedAt: new Date('2024-06-01'),
+      userStatus: 'banned' as const,
+    }
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
     mockListUsers([invitedStaff, bannedUser, ADMIN_USER])
     mockCountChain(3)
@@ -1430,7 +1490,10 @@ describe('GET /v1/admin/users — stored status', () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
     mockEmptyList()
 
-    const response = await apiRequest('/v1/admin/users?status[in][]=invited&status[in][]=inactive', { token })
+    const response = await apiRequest(
+      '/v1/admin/users?status[in][]=invited&status[in][]=inactive',
+      { token },
+    )
 
     const where = renderQuery(lastFindManyWhere())
     expect(response.status).toBe(200)
@@ -1486,14 +1549,22 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(target as never)
   }
 
-  function mockTokenRenewal(renewedRows: unknown[]): { set: ReturnType<typeof vi.fn>; where: ReturnType<typeof vi.fn> } {
-    const where = vi.fn().mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce(renewedRows) })
+  function mockTokenRenewal(renewedRows: unknown[]): {
+    set: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
+  } {
+    const where = vi
+      .fn()
+      .mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce(renewedRows) })
     const set = vi.fn().mockReturnValueOnce({ where })
     vi.mocked(db.update).mockReturnValueOnce({ set } as never)
     return { set, where }
   }
 
-  function mockSuccessfulRenewal(): { set: ReturnType<typeof vi.fn>; where: ReturnType<typeof vi.fn> } {
+  function mockSuccessfulRenewal(): {
+    set: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
+  } {
     mockTargetUser(PENDING_STAFF)
     return mockTokenRenewal([{ ...PENDING_STAFF, passwordResetToken: 'new-token-hash' }])
   }
@@ -1508,7 +1579,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
 
     const response = await postResend()
 
-    const rawBody = await response.json() as { passwordResetToken: string }
+    const rawBody = (await response.json()) as { passwordResetToken: string }
     const body = adminUsersResendInvitationResponseSchema.parse(rawBody)
     const mail = await waitForSentMail()
     const setPasswordUrl = `${BACKOFFICE_URL}/reset-password?token=${rawBody.passwordResetToken}`
@@ -1530,11 +1601,18 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     await postResend()
 
     const emailedToken = /\?token=([a-f0-9]+)/.exec((await waitForSentMail()).text)?.[1] ?? ''
-    const stored = set.mock.calls[0]?.[0] as { passwordResetToken: string; passwordResetTokenExpiresAt: Date }
+    const stored = set.mock.calls[0]?.[0] as {
+      passwordResetToken: string
+      passwordResetTokenExpiresAt: Date
+    }
     expect(stored.passwordResetToken).toBe(createHash('sha256').update(emailedToken).digest('hex'))
     expect(stored.passwordResetToken).not.toBe(PENDING_STAFF.passwordResetToken)
-    expect(stored.passwordResetTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(TWENTY_FOUR_HOURS_MS)
-    expect(stored.passwordResetTokenExpiresAt.getTime() - before).toBeLessThan(TWENTY_FOUR_HOURS_MS + ONE_MINUTE_MS)
+    expect(stored.passwordResetTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(
+      TWENTY_FOUR_HOURS_MS,
+    )
+    expect(stored.passwordResetTokenExpiresAt.getTime() - before).toBeLessThan(
+      TWENTY_FOUR_HOURS_MS + ONE_MINUTE_MS,
+    )
   })
 
   it('renews the token only while the staff invitation is still pending', async () => {
@@ -1587,7 +1665,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
 
       const response = await postResend()
 
-      const body = await response.json() as { passwordResetToken?: string }
+      const body = (await response.json()) as { passwordResetToken?: string }
       expect(response.status).toBe(200)
       expect(body.passwordResetToken).toBeUndefined()
       await waitForSentMail()
@@ -1602,7 +1680,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
 
     const response = await postResend()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe(ErrorCode.STAFF_INVITATION_NOT_PENDING)
     expect(sendMail).not.toHaveBeenCalled()
@@ -1613,7 +1691,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
 
     const response = await postResend(`/v1/admin/users/${TARGET_USER.id}/resend-invitation`)
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe(ErrorCode.STAFF_INVITATION_NOT_STAFF_ACCOUNT)
     expect(db.update).not.toHaveBeenCalled()
@@ -1625,7 +1703,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
 
     const response = await postResend()
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe(ErrorCode.NOT_FOUND)
     expect(sendMail).not.toHaveBeenCalled()

@@ -1,7 +1,10 @@
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
 import { serviceError } from '../../shared/utils/response.js'
 import { pickDefined } from '../../shared/utils/partial-update.js'
-import { deleteListItem, updateListItem } from '../../db/entities/list-items/list-items.repository.js'
+import {
+  deleteListItem,
+  updateListItem,
+} from '../../db/entities/list-items/list-items.repository.js'
 import { toListItemDetail } from '../../shared/types/item.js'
 import type { ListItemDetail, ListItemWrite } from '../../shared/types/item.js'
 import type { ServiceResult } from '../../shared/types/service.js'

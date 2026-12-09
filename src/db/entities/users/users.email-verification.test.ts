@@ -1,7 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { env } from '../../../config/env.js'
 import { ONE_DAY_MS } from '../../../shared/utils/time.js'
-import { computeEmailVerificationDeadline, isEmailVerificationOverdue } from './users.email-verification.js'
+import {
+  computeEmailVerificationDeadline,
+  isEmailVerificationOverdue,
+} from './users.email-verification.js'
 
 const CREATED_AT = new Date('2026-11-01T10:00:00Z')
 const UNVERIFIED = { emailVerifiedAt: null, createdAt: CREATED_AT }
@@ -43,7 +46,9 @@ describe('isEmailVerificationOverdue', () => {
     const deadline = computeExpectedDeadline()
 
     expect(isEmailVerificationOverdue(UNVERIFIED, deadline)).toBe(true)
-    expect(isEmailVerificationOverdue(UNVERIFIED, new Date(deadline.getTime() + ONE_DAY_MS))).toBe(true)
+    expect(isEmailVerificationOverdue(UNVERIFIED, new Date(deadline.getTime() + ONE_DAY_MS))).toBe(
+      true,
+    )
   })
 
   it('is never true for a verified account', () => {

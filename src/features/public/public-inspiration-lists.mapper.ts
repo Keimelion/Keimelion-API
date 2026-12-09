@@ -6,7 +6,10 @@ import { toImageDetail } from '../uploads/images.mapper.js'
 
 export type InspirationListSummary = InspirationListSummaryParsed
 
-export function toInspirationListSummary(row: InspirationListRow, locale: Locale): InspirationListSummary {
+export function toInspirationListSummary(
+  row: InspirationListRow,
+  locale: Locale,
+): InspirationListSummary {
   const cover = row.listItems.find((listItem) => listItem.item.image !== null)?.item.image ?? null
   return {
     id: row.id,

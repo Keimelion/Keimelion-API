@@ -3,8 +3,14 @@ import { extractDomainCandidates } from './host.js'
 
 describe('extractDomainCandidates', () => {
   it('walks parent domains from the most specific to the registrable one', () => {
-    expect(extractDomainCandidates('https://www.amazon.fr/dp/123')).toEqual(['www.amazon.fr', 'amazon.fr'])
-    expect(extractDomainCandidates('https://m.amazon.fr/dp/123')).toEqual(['m.amazon.fr', 'amazon.fr'])
+    expect(extractDomainCandidates('https://www.amazon.fr/dp/123')).toEqual([
+      'www.amazon.fr',
+      'amazon.fr',
+    ])
+    expect(extractDomainCandidates('https://m.amazon.fr/dp/123')).toEqual([
+      'm.amazon.fr',
+      'amazon.fr',
+    ])
   })
 
   it('returns the bare host when it has exactly two labels', () => {
@@ -21,7 +27,10 @@ describe('extractDomainCandidates', () => {
   })
 
   it('lowercases the host and strips a trailing dot', () => {
-    expect(extractDomainCandidates('https://WWW.Amazon.FR./x')).toEqual(['www.amazon.fr', 'amazon.fr'])
+    expect(extractDomainCandidates('https://WWW.Amazon.FR./x')).toEqual([
+      'www.amazon.fr',
+      'amazon.fr',
+    ])
   })
 
   it('ignores port, credentials, path, query and fragment', () => {

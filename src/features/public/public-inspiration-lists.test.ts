@@ -14,7 +14,11 @@ const IMAGE_ID = '00000000-0000-0000-0000-000000000070'
 const ENDPOINT = '/v1/public/inspiration-lists'
 const MAX_INSPIRATION_LISTS = 24
 
-const INSPIRATION_OWNER = makeAdminUser({ id: INSPIRATION_OWNER_ID, role: 'user', username: 'keimelion' })
+const INSPIRATION_OWNER = makeAdminUser({
+  id: INSPIRATION_OWNER_ID,
+  role: 'user',
+  username: 'keimelion',
+})
 
 const COVER_IMAGE: Image = {
   id: IMAGE_ID,
@@ -38,8 +42,20 @@ const OCCASION_TYPE = {
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
   translations: [
-    { occasionTypeId: OCCASION_TYPE_ID, locale: 'en' as const, label: 'Birthday', createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01') },
-    { occasionTypeId: OCCASION_TYPE_ID, locale: 'fr' as const, label: 'Anniversaire', createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01') },
+    {
+      occasionTypeId: OCCASION_TYPE_ID,
+      locale: 'en' as const,
+      label: 'Birthday',
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-01'),
+    },
+    {
+      occasionTypeId: OCCASION_TYPE_ID,
+      locale: 'fr' as const,
+      label: 'Anniversaire',
+      createdAt: new Date('2026-01-01'),
+      updatedAt: new Date('2026-01-01'),
+    },
   ],
 }
 
@@ -57,9 +73,18 @@ const INSPIRATION_LIST_ROW: InspirationListRow = {
   updatedAt: new Date('2026-02-02'),
   occasionType: OCCASION_TYPE,
   listItems: [
-    { id: '00000000-0000-0000-0000-000000000031', item: { id: '00000000-0000-0000-0000-000000000021', image: null } },
-    { id: '00000000-0000-0000-0000-000000000032', item: { id: '00000000-0000-0000-0000-000000000022', image: COVER_IMAGE } },
-    { id: '00000000-0000-0000-0000-000000000033', item: { id: '00000000-0000-0000-0000-000000000023', image: null } },
+    {
+      id: '00000000-0000-0000-0000-000000000031',
+      item: { id: '00000000-0000-0000-0000-000000000021', image: null },
+    },
+    {
+      id: '00000000-0000-0000-0000-000000000032',
+      item: { id: '00000000-0000-0000-0000-000000000022', image: COVER_IMAGE },
+    },
+    {
+      id: '00000000-0000-0000-0000-000000000033',
+      item: { id: '00000000-0000-0000-0000-000000000023', image: null },
+    },
   ],
 }
 
@@ -159,7 +184,7 @@ describe('GET /v1/public/inspiration-lists', () => {
     vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([INSPIRATION_LIST_ROW] as never)
 
     const response = await apiRequest(ENDPOINT)
-    const body = await response.json() as { lists: Record<string, unknown>[] }
+    const body = (await response.json()) as { lists: Record<string, unknown>[] }
 
     expect(body.lists[0]).not.toHaveProperty('visibility')
     expect(body.lists[0]).not.toHaveProperty('owner')

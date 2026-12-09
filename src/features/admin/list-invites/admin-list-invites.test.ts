@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
 import {
-  adminCollaboratorInvitesListResponseSchema,
-} from '@keimelion/sdk/schemas'
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
+import { adminCollaboratorInvitesListResponseSchema } from '@keimelion/sdk/schemas'
 
 const NON_ADMIN_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
@@ -91,7 +92,7 @@ describe('GET /v1/admin/collaborator-invites', () => {
 
     const response = await apiRequest('/v1/admin/collaborator-invites', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: {
         id: string
         role: string
@@ -120,7 +121,9 @@ describe('GET /v1/admin/collaborator-invites', () => {
     vi.mocked(db.query.listInvites.findMany).mockResolvedValueOnce([PENDING_INVITE_ROW] as never)
     mockCountChain(1)
 
-    const response = await apiRequest('/v1/admin/collaborator-invites?inviteStatus=pending', { token })
+    const response = await apiRequest('/v1/admin/collaborator-invites?inviteStatus=pending', {
+      token,
+    })
 
     expect(response.status).toBe(200)
     const findManyArgs = vi.mocked(db.query.listInvites.findMany).mock.calls[0]?.[0]
@@ -132,7 +135,9 @@ describe('GET /v1/admin/collaborator-invites', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    const response = await apiRequest('/v1/admin/collaborator-invites?inviteStatus=bogus', { token })
+    const response = await apiRequest('/v1/admin/collaborator-invites?inviteStatus=bogus', {
+      token,
+    })
     expect(response.status).toBe(422)
   })
 

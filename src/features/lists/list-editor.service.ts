@@ -1,11 +1,18 @@
 import { db } from '../../db/client.js'
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
-import type { ListsGetItemsResponseParsed, ListsReorderItemsRequestParsed } from '@keimelion/sdk/schemas'
+import type {
+  ListsGetItemsResponseParsed,
+  ListsReorderItemsRequestParsed,
+} from '@keimelion/sdk/schemas'
 import { serviceError } from '../../shared/utils/response.js'
 import { toContributorListItemDetail } from '../../shared/types/list.js'
 import type { ServiceResult } from '../../shared/types/service.js'
-import { findListItemsWithAddedBy, lockListItemIds, updateListItemSortOrders } from './lists.repository.js'
+import {
+  findListItemsWithAddedBy,
+  lockListItemIds,
+  updateListItemSortOrders,
+} from './lists.repository.js'
 
 export async function getContributorListItems(
   listId: string,

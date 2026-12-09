@@ -11,6 +11,7 @@ import { createCronJob } from '../create-cron-job.js'
 const FX_REFRESH_SCHEDULE = '45 3 * * *'
 const USD_RATE_DECIMALS = 8
 const JOB_NAME = 'FX rates refresh'
+// FX_PROVIDER_URL is never logged: a paid provider may carry its API key in the URL query string.
 
 interface EcbSnapshot {
   asOf: Date
@@ -30,7 +31,10 @@ export async function refreshFxRates(): Promise<number> {
   const codes = await findAllNonUsdCurrencyCodes()
   const updates = buildCurrencyUpdates(codes, snapshot, usdPerEur)
   if (updates.length === 0) {
-    logger.info({ job: JOB_NAME, asOf: snapshot.asOf.toISOString() }, 'FX refresh: no rows to update')
+    logger.info(
+      { job: JOB_NAME, asOf: snapshot.asOf.toISOString() },
+      'FX refresh: no rows to update',
+    )
     return 0
   }
 
@@ -39,7 +43,11 @@ export async function refreshFxRates(): Promise<number> {
   })
 
   logger.info(
-    { job: JOB_NAME, updatedCount: updates.length, asOf: snapshot.asOf.toISOString(), provider: env.FX_PROVIDER_URL },
+    {
+      job: JOB_NAME,
+      updatedCount: updates.length,
+      asOf: snapshot.asOf.toISOString(),
+    },
     'FX refresh: rates updated',
   )
   return updates.length
@@ -50,7 +58,7 @@ async function fetchEcbSnapshot(): Promise<EcbSnapshot | null> {
     const response = await fetch(env.FX_PROVIDER_URL)
     if (!response.ok) {
       logger.error(
-        { job: JOB_NAME, status: response.status, provider: env.FX_PROVIDER_URL },
+        { job: JOB_NAME, status: response.status },
         'FX provider returned non-2xx; keeping previous rates',
       )
       return null
@@ -58,7 +66,7 @@ async function fetchEcbSnapshot(): Promise<EcbSnapshot | null> {
     const xml = await response.text()
     return parseEcbXml(xml)
   } catch (error) {
-    logger.error({ job: JOB_NAME, error, provider: env.FX_PROVIDER_URL }, 'FX provider fetch failed; keeping previous rates')
+    logger.error({ job: JOB_NAME, error }, 'FX provider fetch failed; keeping previous rates')
     return null
   }
 }
@@ -66,12 +74,18 @@ async function fetchEcbSnapshot(): Promise<EcbSnapshot | null> {
 export function parseEcbXml(xml: string): EcbSnapshot | null {
   const dateMatch = /<Cube\s+time=['"]([\d-]+)['"]/.exec(xml)
   if (!dateMatch?.[1]) {
-    logger.error({ job: JOB_NAME }, 'FX provider payload missing time attribute; keeping previous rates')
+    logger.error(
+      { job: JOB_NAME },
+      'FX provider payload missing time attribute; keeping previous rates',
+    )
     return null
   }
   const asOf = new Date(`${dateMatch[1]}T00:00:00Z`)
   if (Number.isNaN(asOf.getTime())) {
-    logger.error({ job: JOB_NAME, raw: dateMatch[1] }, 'FX provider payload has invalid time; keeping previous rates')
+    logger.error(
+      { job: JOB_NAME, raw: dateMatch[1] },
+      'FX provider payload has invalid time; keeping previous rates',
+    )
     return null
   }
 
@@ -86,7 +100,10 @@ export function parseEcbXml(xml: string): EcbSnapshot | null {
   }
 
   if (eurRatesByCode.size === 0) {
-    logger.error({ job: JOB_NAME }, 'FX provider payload contained no usable rates; keeping previous rates')
+    logger.error(
+      { job: JOB_NAME },
+      'FX provider payload contained no usable rates; keeping previous rates',
+    )
     return null
   }
   return { asOf, eurRatesByCode }
@@ -100,7 +117,10 @@ function buildCurrencyUpdates(
   return codes.flatMap(({ code }) => {
     const usdRate = computeUsdRate(code, snapshot, usdPerEur)
     if (usdRate === null) {
-      logger.error({ job: JOB_NAME, code }, 'FX provider did not return a rate for currency; skipping row')
+      logger.error(
+        { job: JOB_NAME, code },
+        'FX provider did not return a rate for currency; skipping row',
+      )
       return []
     }
     return [{ code, usdRate: usdRate.toFixed(USD_RATE_DECIMALS), usdRateAsOf: snapshot.asOf }]

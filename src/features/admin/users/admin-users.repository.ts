@@ -22,21 +22,21 @@ const statusSchema = z.enum(USER_STATUS_VALUES)
 export const usersEntity = defineEntity({
   idColumn: users.id,
   sortable: {
-    createdAt:   users.createdAt,
-    email:       users.email,
-    username:    users.username,
+    createdAt: users.createdAt,
+    email: users.email,
+    username: users.username,
     lastActiveAt: users.lastActiveAt,
   } satisfies Record<(typeof ADMIN_USERS_SORT_FIELDS)[number], AnyColumn>,
   defaultSort: [{ field: 'createdAt', direction: 'desc' }],
   filterable: {
-    id:        { column: users.id,        operators: ['eq', 'in'] },
-    email:     { column: users.email,     operators: ['eq', 'ilike'] },
-    username:  { column: users.username,  operators: ['eq', 'ilike'] },
+    id: { column: users.id, operators: ['eq', 'in'] },
+    email: { column: users.email, operators: ['eq', 'ilike'] },
+    username: { column: users.username, operators: ['eq', 'ilike'] },
     createdAt: { column: users.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
-    bannedAt:  { column: users.bannedAt,  operators: ['isNull'] },
+    bannedAt: { column: users.bannedAt, operators: ['isNull'] },
     deletedAt: { column: users.deletedAt, operators: ['isNull'] },
-    role:      { column: users.role,      operators: ['eq', 'in'], valueSchema: roleSchema },
-    status:    { column: users.userStatus, operators: ['eq', 'in'], valueSchema: statusSchema },
+    role: { column: users.role, operators: ['eq', 'in'], valueSchema: roleSchema },
+    status: { column: users.userStatus, operators: ['eq', 'in'], valueSchema: statusSchema },
   },
 })
 
@@ -61,7 +61,9 @@ interface AdminInsertUserFields {
   passwordResetTokenExpiresAt: Date
 }
 
-type AdminUpdateUserFields = Partial<Pick<typeof users.$inferInsert, 'avatarImageId' | 'isMarketingOptedIn' | 'role'>>
+type AdminUpdateUserFields = Partial<
+  Pick<typeof users.$inferInsert, 'avatarImageId' | 'isMarketingOptedIn' | 'role'>
+>
 
 function buildUsersWhere(filters: ListUsersFilters): SQL | undefined {
   const generic = filters.genericFilters ?? []
@@ -72,10 +74,7 @@ function buildUsersWhere(filters: ListUsersFilters): SQL | undefined {
 }
 
 export async function countUsers(filters: ListUsersFilters): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(users)
-    .where(buildUsersWhere(filters))
+  const [row] = await db.select({ count: count() }).from(users).where(buildUsersWhere(filters))
   return row?.count ?? 0
 }
 
@@ -99,11 +98,7 @@ export async function adminUpdateUser(
   input: AdminUpdateUserFields,
   tx?: DbTransaction,
 ): Promise<User | undefined> {
-  const [user] = await (tx ?? db)
-    .update(users)
-    .set(input)
-    .where(eq(users.id, id))
-    .returning()
+  const [user] = await (tx ?? db).update(users).set(input).where(eq(users.id, id)).returning()
 
   return user
 }

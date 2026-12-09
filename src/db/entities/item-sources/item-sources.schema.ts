@@ -18,12 +18,16 @@ export const itemSources = pgTable(
   'item_sources',
   {
     id: uuidPrimaryKey(),
-    itemId: uuid('item_id').notNull().references(() => items.id, { onDelete: 'cascade' }),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => items.id, { onDelete: 'cascade' }),
     shopId: uuid('shop_id').references(() => shops.id, { onDelete: 'set null' }),
     sourceUrl: text('source_url'),
     originalUrl: text('original_url'),
     affiliateUrl: text('affiliate_url'),
-    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     price: numeric('price', { precision: 10, scale: 2 }),
     currency: char('currency', { length: 3 })
       .notNull()

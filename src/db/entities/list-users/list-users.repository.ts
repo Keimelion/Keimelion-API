@@ -49,5 +49,10 @@ export function selectListIdsWithActiveOwner(): SQLWrapper {
   return db
     .select({ listId: listUsers.listId })
     .from(listUsers)
-    .where(and(eq(listUsers.role, ListUserRoles.OWNER), inArray(listUsers.userId, selectActiveAccountIds())))
+    .where(
+      and(
+        eq(listUsers.role, ListUserRoles.OWNER),
+        inArray(listUsers.userId, selectActiveAccountIds()),
+      ),
+    )
 }

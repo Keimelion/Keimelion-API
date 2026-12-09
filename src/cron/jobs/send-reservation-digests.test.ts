@@ -77,7 +77,10 @@ describe('send-reservation-digests cron job', () => {
 
   it('claims the digests due over the last day and emails each recipient in their own language at the top of the hour', async () => {
     vi.mocked(findDueReservationDigests).mockResolvedValueOnce([OWNER_DIGEST, EDITOR_DIGEST])
-    vi.mocked(claimReservationDigests).mockResolvedValueOnce([toKey(OWNER_DIGEST), toKey(EDITOR_DIGEST)])
+    vi.mocked(claimReservationDigests).mockResolvedValueOnce([
+      toKey(OWNER_DIGEST),
+      toKey(EDITOR_DIGEST),
+    ])
 
     sendReservationDigestsJob.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
@@ -94,7 +97,10 @@ describe('send-reservation-digests cron job', () => {
       ['owner@example.com', '2 nouvelles réservations sur « Noël »'],
       ['editor@example.com', '1 new reservation on “Noël”'],
     ])
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 2 }, 'Reservation digest emails completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 2 },
+      'Reservation digest emails completed',
+    )
   })
 
   it('only emails the digests it claimed, so a digest already sent today is never sent twice', async () => {
@@ -109,14 +115,20 @@ describe('send-reservation-digests cron job', () => {
 
   it('counts only the digests the provider accepted', async () => {
     vi.mocked(findDueReservationDigests).mockResolvedValueOnce([OWNER_DIGEST, EDITOR_DIGEST])
-    vi.mocked(claimReservationDigests).mockResolvedValueOnce([toKey(OWNER_DIGEST), toKey(EDITOR_DIGEST)])
+    vi.mocked(claimReservationDigests).mockResolvedValueOnce([
+      toKey(OWNER_DIGEST),
+      toKey(EDITOR_DIGEST),
+    ])
     vi.mocked(sendMail).mockResolvedValueOnce({ isSuccess: false, reason: 'provider_error' })
 
     sendReservationDigestsJob.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(sendMail).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 1 }, 'Reservation digest emails completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 1 },
+      'Reservation digest emails completed',
+    )
   })
 
   it('sends nothing when no digest is due', async () => {
@@ -127,7 +139,10 @@ describe('send-reservation-digests cron job', () => {
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(sendMail).not.toHaveBeenCalled()
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 0 }, 'Reservation digest emails completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 0 },
+      'Reservation digest emails completed',
+    )
   })
 
   it('logs the error and keeps running when the query fails', async () => {
@@ -139,7 +154,10 @@ describe('send-reservation-digests cron job', () => {
     sendReservationDigestsJob.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS * 2)
 
-    expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Reservation digest emails failed')
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      { error },
+      'Reservation digest emails failed',
+    )
     expect(vi.mocked(findDueReservationDigests)).toHaveBeenCalledTimes(2)
   })
 })

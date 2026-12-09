@@ -60,7 +60,12 @@ const baseEnvSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   EMAIL_VERIFY_TOKEN_TTL_HOURS: z.coerce.number().int().positive().default(24),
-  EMAIL_VERIFICATION_GRACE_DAYS: z.coerce.number().int().min(1).max(MAX_EMAIL_VERIFICATION_GRACE_DAYS).default(7),
+  EMAIL_VERIFICATION_GRACE_DAYS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_EMAIL_VERIFICATION_GRACE_DAYS)
+    .default(7),
   BCRYPT_ROUNDS: z.coerce.number().int().positive().default(12),
   APP_URL: z.url().default('http://localhost:3000'),
   LANDING_URL: z.url().default('http://localhost:4321'),
@@ -76,9 +81,7 @@ const baseEnvSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
-  FX_PROVIDER_URL: z
-    .url()
-    .default('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'),
+  FX_PROVIDER_URL: z.url().default('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'),
   FEEDBACK_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(5),
   FEEDBACK_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(20),
   UPLOADS_DIR: z.string().min(1).default('./uploads'),
@@ -89,7 +92,10 @@ const baseEnvSchema = z.object({
   GUEST_RESERVATION_RETENTION_MONTHS: z.coerce.number().int().min(1).default(6),
   AMAZON_ASSOCIATE_TAG: z
     .string()
-    .regex(AMAZON_ASSOCIATE_TAG_REGEX, 'AMAZON_ASSOCIATE_TAG must only contain letters, digits, _ or -')
+    .regex(
+      AMAZON_ASSOCIATE_TAG_REGEX,
+      'AMAZON_ASSOCIATE_TAG must only contain letters, digits, _ or -',
+    )
     .optional(),
   INSPIRATION_OWNER_USER_ID: z
     .guid('INSPIRATION_OWNER_USER_ID must be a user uuid')

@@ -17,12 +17,14 @@ const VERIFIED_USER = {
 }
 
 const app = createFeatureRouter()
-app.get('/whoami', optionalAuthMiddleware, (context) => context.json({ userId: getOptionalAuthUser(context)?.id ?? null }))
+app.get('/whoami', optionalAuthMiddleware, (context) =>
+  context.json({ userId: getOptionalAuthUser(context)?.id ?? null }),
+)
 
 async function requestWhoAmI(): Promise<{ userId: string | null }> {
   const token = await generateTestToken(USER_ID)
   const response = await app.request('/whoami', { headers: { Authorization: `Bearer ${token}` } })
-  return await response.json() as { userId: string | null }
+  return (await response.json()) as { userId: string | null }
 }
 
 describe('optionalAuthMiddleware', () => {
@@ -39,14 +41,22 @@ describe('optionalAuthMiddleware', () => {
 
   it('resolves an unverified account before its verification deadline', async () => {
     const createdAt = new Date(Date.now() - ONE_DAY_MS)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...VERIFIED_USER, emailVerifiedAt: null, createdAt } as never)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...VERIFIED_USER,
+      emailVerifiedAt: null,
+      createdAt,
+    } as never)
 
     expect(await requestWhoAmI()).toEqual({ userId: USER_ID })
   })
 
   it('treats an unverified account as anonymous from its verification deadline on', async () => {
     const createdAt = new Date(Date.now() - env.EMAIL_VERIFICATION_GRACE_DAYS * ONE_DAY_MS)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...VERIFIED_USER, emailVerifiedAt: null, createdAt } as never)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...VERIFIED_USER,
+      emailVerifiedAt: null,
+      createdAt,
+    } as never)
 
     expect(await requestWhoAmI()).toEqual({ userId: null })
   })

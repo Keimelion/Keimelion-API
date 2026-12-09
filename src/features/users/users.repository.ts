@@ -23,8 +23,13 @@ import type { RegisterRequestParsed } from '@keimelion/sdk/schemas'
 import type { ReservationProfileRow } from '../reservations/reservations.types.js'
 import { buildStatusOnAction } from '../../db/entities/users/users.status.js'
 
-type SetPasswordResetTokenFields = Partial<Pick<typeof users.$inferInsert, 'passwordResetToken' | 'passwordResetTokenExpiresAt'>>
-type ResetPasswordFields = Pick<typeof users.$inferInsert, 'passwordHash' | 'passwordResetToken' | 'passwordResetTokenExpiresAt'>
+type SetPasswordResetTokenFields = Partial<
+  Pick<typeof users.$inferInsert, 'passwordResetToken' | 'passwordResetTokenExpiresAt'>
+>
+type ResetPasswordFields = Pick<
+  typeof users.$inferInsert,
+  'passwordHash' | 'passwordResetToken' | 'passwordResetTokenExpiresAt'
+>
 
 type UpdateUserProfileFields = Partial<
   Pick<
@@ -143,11 +148,7 @@ export async function updateUserProfile(
   userId: string,
   input: UpdateUserProfileFields,
 ): Promise<User | undefined> {
-  const [user] = await db
-    .update(users)
-    .set(input)
-    .where(eq(users.id, userId))
-    .returning()
+  const [user] = await db.update(users).set(input).where(eq(users.id, userId)).returning()
 
   return user
 }
@@ -156,7 +157,10 @@ export function findUserByPasswordResetToken(tokenHash: string): Promise<User | 
   return db.query.users.findFirst({ where: eq(users.passwordResetToken, tokenHash) })
 }
 
-export async function setPasswordResetToken(userId: string, input: SetPasswordResetTokenFields): Promise<void> {
+export async function setPasswordResetToken(
+  userId: string,
+  input: SetPasswordResetTokenFields,
+): Promise<void> {
   await db.update(users).set(input).where(eq(users.id, userId))
 }
 
@@ -204,10 +208,7 @@ function myReservationsWhere(userId: string): ReturnType<typeof and> {
     .from(listItems)
     .innerJoin(lists, eq(listItems.listId, lists.id))
     .where(isNull(lists.deletedAt))
-  return and(
-    eq(reservations.userId, userId),
-    inArray(reservations.listItemId, activeListItemIds),
-  )
+  return and(eq(reservations.userId, userId), inArray(reservations.listItemId, activeListItemIds))
 }
 
 export async function findMyReservationsPaged(

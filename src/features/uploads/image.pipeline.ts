@@ -50,7 +50,15 @@ export async function processImage(
     await lockImageHash(hash, tx)
     await writeAllVariants(buffer, fileKey)
     return insertImage(
-      { hash, fileKey, mime, sizeBytes: buffer.length, width: metadata.width, height: metadata.height, uploadedBy },
+      {
+        hash,
+        fileKey,
+        mime,
+        sizeBytes: buffer.length,
+        width: metadata.width,
+        height: metadata.height,
+        uploadedBy,
+      },
       tx,
     )
   })

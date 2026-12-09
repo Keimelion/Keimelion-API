@@ -136,10 +136,7 @@ describe('refreshFxRates — happy path', () => {
   })
 
   it('skips rows whose currency is not present in the provider payload (and logs)', async () => {
-    const xmlWithoutJpy = ECB_SAMPLE_XML.replace(
-      "<Cube currency='JPY' rate='161.4600'/>",
-      '',
-    )
+    const xmlWithoutJpy = ECB_SAMPLE_XML.replace("<Cube currency='JPY' rate='161.4600'/>", '')
     mockFetchResponse(xmlWithoutJpy)
 
     const updatedCount = await refreshFxRates()
@@ -153,7 +150,7 @@ describe('refreshFxRates — happy path', () => {
     )
   })
 
-  it('emits a success log line with updatedCount, asOf, and provider', async () => {
+  it('emits a success log line with updatedCount and asOf, never the provider URL', async () => {
     mockFetchResponse(ECB_SAMPLE_XML)
 
     await refreshFxRates()
@@ -163,10 +160,10 @@ describe('refreshFxRates — happy path', () => {
         job: 'FX rates refresh',
         updatedCount: NON_USD_CODES.length,
         asOf: '2026-10-20T00:00:00.000Z',
-        provider: env.FX_PROVIDER_URL,
       }),
       'FX refresh: rates updated',
     )
+    expect(JSON.stringify(vi.mocked(logger.info).mock.calls)).not.toContain(env.FX_PROVIDER_URL)
   })
 })
 
@@ -219,10 +216,7 @@ describe('refreshFxRates — failure modes leave the DB untouched', () => {
   })
 
   it('does not open a transaction when the provider payload omits USD', async () => {
-    const xmlWithoutUsd = ECB_SAMPLE_XML.replace(
-      "<Cube currency='USD' rate='1.0800'/>",
-      '',
-    )
+    const xmlWithoutUsd = ECB_SAMPLE_XML.replace("<Cube currency='USD' rate='1.0800'/>", '')
     mockFetchResponse(xmlWithoutUsd)
 
     const updatedCount = await refreshFxRates()

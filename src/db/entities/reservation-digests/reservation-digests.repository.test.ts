@@ -11,7 +11,10 @@ import {
 
 const PERIOD_START = new Date('2026-06-01T00:00:00.000Z')
 const SENT_AT = new Date('2026-06-02T00:00:00.000Z')
-const KEY = { listId: '00000000-0000-0000-0000-0000000000a1', userId: '00000000-0000-0000-0000-0000000000b1' }
+const KEY = {
+  listId: '00000000-0000-0000-0000-0000000000a1',
+  userId: '00000000-0000-0000-0000-0000000000b1',
+}
 
 function mockSelectChain(): { where: ReturnType<typeof vi.fn>; groupBy: ReturnType<typeof vi.fn> } {
   const groupBy = vi.fn().mockResolvedValueOnce([])
@@ -69,7 +72,9 @@ describe('claimReservationDigests', () => {
   })
 
   it('does not touch the database when nothing is due', async () => {
-    await expect(claimReservationDigests([], { sentAt: SENT_AT, periodStart: PERIOD_START })).resolves.toEqual([])
+    await expect(
+      claimReservationDigests([], { sentAt: SENT_AT, periodStart: PERIOD_START }),
+    ).resolves.toEqual([])
 
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
   })
@@ -80,9 +85,16 @@ describe('claimReservationDigests', () => {
     const values = vi.fn().mockReturnValueOnce({ onConflictDoUpdate })
     vi.mocked(db.insert).mockReturnValueOnce({ values } as never)
 
-    const claimed = await claimReservationDigests([KEY], { sentAt: SENT_AT, periodStart: PERIOD_START })
+    const claimed = await claimReservationDigests([KEY], {
+      sentAt: SENT_AT,
+      periodStart: PERIOD_START,
+    })
 
-    const conflict = onConflictDoUpdate.mock.calls[0]?.[0] as { target: unknown; set: unknown; setWhere: SQL }
+    const conflict = onConflictDoUpdate.mock.calls[0]?.[0] as {
+      target: unknown
+      set: unknown
+      setWhere: SQL
+    }
     const setWhere = new PgDialect().sqlToQuery(conflict.setWhere)
     expect(claimed).toEqual([KEY])
     expect(vi.mocked(db.insert)).toHaveBeenCalledWith(reservationDigests)

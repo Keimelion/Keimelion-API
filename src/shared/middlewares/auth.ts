@@ -20,7 +20,10 @@ export function getJwtPayload(context: Context<{ Variables: AppVariables }>): Jw
   return context.get(HonoContextKey.JWT_PAYLOAD)
 }
 
-export const authMiddleware: MiddlewareHandler<{ Variables: AppVariables }> = async (context, next) => {
+export const authMiddleware: MiddlewareHandler<{ Variables: AppVariables }> = async (
+  context,
+  next,
+) => {
   const payload = await resolveTokenPayload(context.req.header('Authorization'))
 
   if (!payload) {

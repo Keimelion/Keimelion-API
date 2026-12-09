@@ -22,4 +22,3 @@ export const listCollaboratorParamSchema = z.object({
   id: z.guid(),
   userId: z.guid(),
 })
-
