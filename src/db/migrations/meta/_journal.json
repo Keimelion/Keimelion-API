@@ -351,6 +351,13 @@
       "when": 1796595390202,
       "tag": "0049_invite_status_expired",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796780525342,
+      "tag": "0050_daily-stats",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,10 @@ export const ONE_DAY_MS = 24 * ONE_HOUR_MS
 
 const ISO_DATE_LENGTH = 'YYYY-MM-DD'.length
 
+export function subtractDays(date: Date, days: number): Date {
+  return new Date(date.getTime() - days * ONE_DAY_MS)
+}
+
 // Calendar months, clamped to the target month's last day: Aug 31 minus 6 months is Feb 28, not the
 // Mar 3 that a bare setUTCMonth overflows to.
 export function subtractMonths(date: Date, months: number): Date {

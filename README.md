@@ -183,6 +183,7 @@ The API bootstraps a small in-process scheduler (`src/cron/`) that runs lightwei
 | Waitlist entries purge | `WAITLIST_PURGE_INTERVAL_MS`, `WAITLIST_CONFIRMATION_VALIDITY_DAYS` | 1 h / 7 d | Deletes unconfirmed signups once their link lapses, and entries 12 months after the launch email |
 | Affiliate URL generation | `AFFILIATE_URL_GENERATION_INTERVAL_MS`, `AMAZON_ASSOCIATE_TAG` | 15 min | Fills `item_sources.affiliate_url` for sources of affiliated shops whose strategy builds links; without `AMAZON_ASSOCIATE_TAG` no Amazon link is generated |
 | **FX rates refresh** | `FX_REFRESH_ENABLED`, `FX_REFRESH_INTERVAL_MS`, `FX_PROVIDER_URL` | 24 h | Refreshes `currencies.usd_rate` from an FX provider |
+| Daily stats | none (constant in the job file) | 10 min | Stores the previous UTC day's activity counters in `daily_stats` on the first tick after midnight UTC; later ticks find the row and skip |
 
 ### FX rates refresh
 
@@ -208,6 +209,19 @@ The job keeps `currencies.usd_rate` + `currencies.usd_rate_as_of` current for ev
 - **Idempotent.** Re-running the job within the same day overwrites each row with the same values (modulo intraday provider revisions). Safe to re-trigger from cron, from the CLI, or from a manual invocation.
 
 **Observability.** On success the job logs `FX refresh: rates updated` with `{ updatedCount, asOf, provider }`. On failure it logs an error with the HTTP status / parsed payload hint. The shared cron wrapper additionally emits a generic completion line per tick.
+
+### Daily stats
+
+`daily_stats` holds one row per UTC day (new users, active users, items, reservations, lists and list items created that day), read by `GET /v1/admin/stats`. It is a snapshot: rows deleted later (purges, cancellations) do not rewrite past days. Active users are users whose `last_active_at` falls in the day; that column is overwritten on each activity, which is why the job stores a day right after it ends.
+
+To compute (or re-compute) one past day by hand, e.g. after downtime over midnight:
+
+```bash
+npm run stats:compute               # yesterday (UTC)
+npm run stats:compute -- 2026-12-01 # a given day that is over
+```
+
+Re-running a day overwrites its row (upsert on the date). For an older day the active users figure only counts users whose last activity is still on that day.
 
 ---
 
