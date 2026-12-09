@@ -301,6 +301,7 @@ export async function exportUserData(
     findImagesByUploaderForExport(userId),
   ])
 
+  const now = new Date()
   return {
     kind: 'json',
     payload: {
@@ -313,7 +314,7 @@ export async function exportUserData(
       tags: rawTags.map(toTagDetail),
       listTags: rawListTags.map(toExportListTagRow),
       listUsers: rawListUsers.map(toExportListUserRow),
-      listInvites: rawListInvites.map(toExportListInviteRow),
+      listInvites: rawListInvites.map((row) => toExportListInviteRow(row, now)),
       feedback: rawFeedback.map(toFeedbackDetail),
       reservations: rawReservations,
       reservationDigests: rawReservationDigests.map(toExportReservationDigestRow),

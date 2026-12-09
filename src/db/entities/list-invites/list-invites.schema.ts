@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { index, pgEnum, pgTable, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core'
+import { check, index, pgEnum, pgTable, timestamp, uuid, varchar } from 'drizzle-orm/pg-core'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { INVITE_STATUS_VALUES, InviteStatuses, ListUserRoles } from '@keimelion/sdk/enums'
 import { SHA256_HEX_LENGTH } from '../../../shared/utils/hash.js'
@@ -9,8 +9,8 @@ import { users } from '../users/users.schema.js'
 
 export const inviteStatusEnum = pgEnum('invite_status', INVITE_STATUS_VALUES)
 
-// Interpolated via sql.raw so renaming InviteStatuses.PENDING breaks the build.
-const PENDING_STATUS_LITERAL = sql.raw(`'${InviteStatuses.PENDING}'`)
+// Interpolated via sql.raw so renaming InviteStatuses.EXPIRED breaks the build.
+const EXPIRED_STATUS_LITERAL = sql.raw(`'${InviteStatuses.EXPIRED}'`)
 
 export const listInvites = pgTable(
   'list_invites',
@@ -34,11 +34,15 @@ export const listInvites = pgTable(
     ...timestamps(),
   },
   (table) => [
-    uniqueIndex('uniq_list_invites_pending_per_list')
-      .on(table.listId)
-      .where(sql`${table.inviteStatus} = ${PENDING_STATUS_LITERAL}`),
     index('idx_list_invites_list_status').on(table.listId, table.inviteStatus),
     index('idx_list_invites_invited_email').on(table.invitedEmail),
+    // `expired` is only a response value, derived from a pending invite's expiry (resolveInviteStatus).
+    // One active invitation per list is enforced under the list row lock (claimInviteSlot), as no
+    // partial unique index can compare against now().
+    check(
+      'list_invites_invite_status_not_expired_check',
+      sql`${table.inviteStatus} <> ${EXPIRED_STATUS_LITERAL}`,
+    ),
   ],
 )
 

@@ -372,6 +372,13 @@
       "when": 1796822371483,
       "tag": "0052_hard-delete-lists",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796826363461,
+      "tag": "0053_derive-expired-invite-status",
+      "breakpoints": true
     }
   ]
 }
