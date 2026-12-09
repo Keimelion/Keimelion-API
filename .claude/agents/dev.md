@@ -115,13 +115,15 @@ Do not follow templates — read existing feature code before writing anything. 
 - PK always `id` (uuid), FK = `{table_singular}_id`
 - Booleans prefixed `is_`, timestamps suffixed `_at`, dates without `_at`
 - Counters suffixed `_count`, tokens suffixed `_token`
-- Statuses prefixed: `list_status`, `item_status` (avoid SQL keyword collision)
-- **Soft delete via `deleted_at` on main entities (users, lists, items) — never hard delete these**
+- Statuses prefixed: `user_status`, `invite_status` (avoid SQL keyword collision)
+- **Deletion: only `users` is soft-deleted** — `deleted_at` marks a pending account deletion (row anonymized), the
+  hard-delete cron removes it after the grace period. Lists and items are hard-deleted (`DELETE`, FK cascades clean
+  their children): never add `deleted_at` or a deleted status to them (KEI-246)
 - No magic strings for typed columns — use `pgEnum` for fields with a fixed set of values
 
 ### DB schema checklist (apply on every schema task)
 
-- [ ] `deleted_at` present on every main entity table (users, lists, items)
+- [ ] No `deleted_at` / deleted status added to lists, items or other tables (only `users` is soft-deleted)
 - [ ] `pgEnum` used for every column with a fixed set of values
 - [ ] All FK columns have explicit `references()` and `onDelete` behaviour
 - [ ] `created_at` and `updated_at` on every table
@@ -280,14 +282,15 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 
 - [ ] Drizzle migration generated and present in `src/db/migrations/` — read the `.sql` file and confirm it matches the schema changes
 - [ ] FK constraints present for all relational fields
-- [ ] Soft delete (`deleted_at`) used on main entities (users, lists, items) — no hard deletes
+- [ ] Deletion follows the rule: users soft-deleted then hard-deleted by the cron; lists and items hard-deleted with
+      FK cascades
 - [ ] Multi-step DB operations wrapped in transactions where needed
 - [ ] No risk of orphaned records (cascades or explicit cleanup)
 - [ ] `uuid` used for all PKs — no sequential IDs exposed
 
 ### DB schema (if schema files were modified)
 
-- [ ] `deleted_at` present on every main entity table
+- [ ] No `deleted_at` / deleted status on tables other than `users`
 - [ ] `pgEnum` used for every column with a fixed set of values — no magic string defaults
 - [ ] All FK columns have explicit `onDelete` behaviour
 - [ ] UNIQUE constraints and partial indexes match the spec
