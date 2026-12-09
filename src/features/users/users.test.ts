@@ -6,6 +6,7 @@ import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.
 import { ONE_DAY_MS, ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { EXPORT_ENTITY_REGISTRY } from './export/export-entities.js'
 import type { ExportEntityDescriptor } from './export/export-entities.js'
+import { createEntityStringifier } from './export/csv-archive-writer.js'
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import { itemContributions } from '../../db/entities/item-contributions/item-contributions.schema.js'
 import { reservationDigests } from '../../db/entities/reservation-digests/reservation-digests.schema.js'
@@ -2809,5 +2810,36 @@ describe('first name and last name (KEI-232)', () => {
 
     expect(descriptor?.columns).toEqual(expect.arrayContaining(columns))
     expect(chunks.join('')).toBe('firstName,lastName\nJane,Doe\n')
+  })
+})
+
+describe('RGPD export — CSV value formatting', () => {
+  async function renderCsv(columns: string[], row: Record<string, unknown>): Promise<string> {
+    const stringifier = createEntityStringifier(columns)
+    stringifier.write(row)
+    stringifier.end()
+    const chunks: string[] = []
+    for await (const chunk of stringifier) chunks.push(String(chunk))
+    return chunks.join('')
+  }
+
+  it('writes dates as ISO 8601, like the JSON export', async () => {
+    const createdAt = new Date('2026-03-04T05:06:07.000Z')
+
+    const csv = await renderCsv(['createdAt'], { createdAt })
+
+    expect(csv).toBe('createdAt\n2026-03-04T05:06:07.000Z\n')
+  })
+
+  it('writes booleans as true / false, never as 1 or an empty cell', async () => {
+    const csv = await renderCsv(['isAddedByMe', 'isMarketingOptedIn'], { isAddedByMe: true, isMarketingOptedIn: false })
+
+    expect(csv).toBe('isAddedByMe,isMarketingOptedIn\ntrue,false\n')
+  })
+
+  it('keeps null as an empty cell', async () => {
+    const csv = await renderCsv(['deletedAt'], { deletedAt: null })
+
+    expect(csv).toBe('deletedAt\n\n')
   })
 })

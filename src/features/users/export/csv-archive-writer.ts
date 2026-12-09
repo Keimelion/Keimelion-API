@@ -35,12 +35,23 @@ async function buildEntityCsvStream(
   userId: string,
 ): Promise<Readable> {
   const rows = await entity.fetchRows(userId)
-  const stringifier = new Stringifier({
-    header: true,
-    columns: entity.columns,
-    escape_formulas: true,
-  })
+  const stringifier = createEntityStringifier(entity.columns)
   rows.forEach((row) => stringifier.write(row))
   stringifier.end()
   return stringifier
+}
+
+// csv-stringify defaults would write dates as epoch milliseconds and booleans as '1' / '' (false
+// reads as an empty cell). Cast them to the JSON export's representation instead: ISO 8601 and
+// 'true' / 'false', so both formats of the archive carry the same values.
+export function createEntityStringifier(columns: ExportEntityDescriptor['columns']): Stringifier {
+  return new Stringifier({
+    header: true,
+    columns,
+    escape_formulas: true,
+    cast: {
+      date: (value) => value.toISOString(),
+      boolean: (value) => String(value),
+    },
+  })
 }
