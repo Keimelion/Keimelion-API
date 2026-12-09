@@ -4,7 +4,10 @@ import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
 import { currencies } from '../../../db/entities/currencies/currencies.schema.js'
 import { reservedTotalExtras } from '../../../db/entities/list-items/list-items.repository.js'
-import type { ItemRowWithSources, ListItemRowWithReservedTotal } from '../../../shared/types/item.js'
+import type {
+  ItemRowWithSources,
+  ListItemRowWithReservedTotal,
+} from '../../../shared/types/item.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import type { SupportedCurrency } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed } from '@keimelion/sdk/schemas'

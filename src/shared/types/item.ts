@@ -17,7 +17,12 @@ import { resolveCategoryName, toCategoryPublic } from './category.js'
 import type { CategoryPublic } from './category.js'
 import { toTagPublic } from './tag.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
-import type { ItemDetailParsed, ItemSourceDetailParsed, ItemWithSourcesDetailParsed, ListItemDetailParsed } from '@keimelion/sdk/schemas'
+import type {
+  ItemDetailParsed,
+  ItemSourceDetailParsed,
+  ItemWithSourcesDetailParsed,
+  ListItemDetailParsed,
+} from '@keimelion/sdk/schemas'
 
 export type ItemDetail = ItemDetailParsed
 
@@ -131,7 +136,10 @@ export function toItemCategoriesPublic(
   )
 }
 
-export function resolveItemStatus(quantityReservedTotal: number, quantityDesired: number): ItemStatus {
+export function resolveItemStatus(
+  quantityReservedTotal: number,
+  quantityDesired: number,
+): ItemStatus {
   return quantityReservedTotal >= quantityDesired ? ItemStatuses.RESERVED : ItemStatuses.AVAILABLE
 }
 

@@ -73,7 +73,8 @@ export async function seedReservations(db: typeof Db): Promise<void> {
   const userIdByEmail = new Map(userRows.map((row) => [row.email, row.id]))
 
   const values = RESERVATION_FIXTURES.flatMap((fixture) => {
-    const userId = fixture.reserverUserEmail === null ? null : userIdByEmail.get(fixture.reserverUserEmail)
+    const userId =
+      fixture.reserverUserEmail === null ? null : userIdByEmail.get(fixture.reserverUserEmail)
     if (userId === undefined) return []
     return [
       {
@@ -82,7 +83,8 @@ export async function seedReservations(db: typeof Db): Promise<void> {
         userId,
         reserverName: fixture.reserverName,
         reserverEmail: fixture.reserverEmail,
-        anonymousTokenHash: fixture.rawAnonymousToken === null ? null : hashSha256Hex(fixture.rawAnonymousToken),
+        anonymousTokenHash:
+          fixture.rawAnonymousToken === null ? null : hashSha256Hex(fixture.rawAnonymousToken),
         quantityBooked: fixture.quantityBooked,
       },
     ]

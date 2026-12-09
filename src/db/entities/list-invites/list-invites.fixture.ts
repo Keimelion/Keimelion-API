@@ -18,8 +18,7 @@ interface ListInviteFixture {
  * They would never ship in production; the hash is what is stored.
  */
 export const DEV_INVITE_TOKENS = {
-  BIRTHDAY_PENDING:
-    '0000000000000000000000000000000000000000000000000000000000000001',
+  BIRTHDAY_PENDING: '0000000000000000000000000000000000000000000000000000000000000001',
 }
 
 const LIST_INVITE_FIXTURES: readonly ListInviteFixture[] = [

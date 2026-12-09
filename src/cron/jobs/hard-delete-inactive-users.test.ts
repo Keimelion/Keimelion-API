@@ -14,7 +14,11 @@ vi.mock('../../shared/utils/logger.js', () => ({
   },
 }))
 
-import { findUsersEligibleForHardDelete, hardDeleteUser, insertDeletionAudit } from '../../db/entities/users/users.repository.js'
+import {
+  findUsersEligibleForHardDelete,
+  hardDeleteUser,
+  insertDeletionAudit,
+} from '../../db/entities/users/users.repository.js'
 import { db } from '../../db/client.js'
 import { logger } from '../../shared/utils/logger.js'
 import { ONE_HOUR_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
@@ -173,9 +177,7 @@ describe('hard-delete-inactive-users cron job', () => {
     const firstRunPromise = new Promise((resolve) => {
       resolveFirst = resolve
     })
-    vi.mocked(findUsersEligibleForHardDelete).mockReturnValueOnce(
-      firstRunPromise as Promise<never>,
-    )
+    vi.mocked(findUsersEligibleForHardDelete).mockReturnValueOnce(firstRunPromise as Promise<never>)
     vi.mocked(findUsersEligibleForHardDelete).mockResolvedValue([])
     hardDeleteInactiveUsers.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)

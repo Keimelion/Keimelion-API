@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminReservationsGetResponseSchema,
@@ -197,9 +200,9 @@ function mockAdminCancelTransaction(options: MockAdminCancelOptions = {}): void 
       select,
       delete: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValueOnce(
-            deletedReservation === null ? [] : [deletedReservation],
-          ),
+          returning: vi
+            .fn()
+            .mockResolvedValueOnce(deletedReservation === null ? [] : [deletedReservation]),
         }),
       }),
     }
@@ -221,13 +224,18 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest('/v1/admin/reservations', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: {
         id: string
         quantityBooked: number
         user: { id: string; email: string }
         listItem: { id: string; quantityDesired: number; item: { id: string; name: string } }
-        list: { id: string; slug: string; title: string; owner: { id: string; email: string } | null }
+        list: {
+          id: string
+          slug: string
+          title: string
+          owner: { id: string; email: string } | null
+        }
       }[]
       pagination: { total: number }
     }
@@ -271,7 +279,7 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest('/v1/admin/reservations', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -298,7 +306,7 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest(`/v1/admin/reservations?listId=${LIST_ID}`, { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -313,7 +321,7 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest(`/v1/admin/reservations?itemId=${ITEM_ID}`, { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
     expect(body.pagination.total).toBe(1)
@@ -376,7 +384,7 @@ describe('GET /v1/admin/reservations/:id', () => {
 
     const response = await apiRequest(`/v1/admin/reservations/${RESERVATION_ID}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       reservation: {
         id: string
         quantityBooked: number
@@ -398,9 +406,11 @@ describe('GET /v1/admin/reservations/:id', () => {
     mockAdminAuth()
     mockFindReservationFirst(ANONYMOUS_RESERVATION_ROW)
 
-    const response = await apiRequest(`/v1/admin/reservations/${ANONYMOUS_RESERVATION_ROW.id}`, { token })
+    const response = await apiRequest(`/v1/admin/reservations/${ANONYMOUS_RESERVATION_ROW.id}`, {
+      token,
+    })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       reservation: { user: unknown; reserverName: string; reserverEmail: string }
     }
     expect(response.status).toBe(200)

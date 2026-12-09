@@ -36,7 +36,11 @@ import {
   updateListItem,
 } from '../../db/entities/list-items/list-items.repository.js'
 import { toItemDetail, toItemSourceDetail, toListItemDetail } from '../../shared/types/item.js'
-import { processOptionalImage, rollbackImage, runWithImageRollback } from '../uploads/images.service.js'
+import {
+  processOptionalImage,
+  rollbackImage,
+  runWithImageRollback,
+} from '../uploads/images.service.js'
 import { isSupportedImage } from '../uploads/image.pipeline.js'
 import { downloadPublicImage } from '../../shared/utils/public-image.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
@@ -102,14 +106,21 @@ interface WrittenListItem {
   source: ItemSourceWithShop | null
 }
 
-type ListItemPersonalFields = Pick<Parameters<typeof insertListItemIfAbsent>[0], 'customName' | 'customUrl'>
+type ListItemPersonalFields = Pick<
+  Parameters<typeof insertListItemIfAbsent>[0],
+  'customName' | 'customUrl'
+>
 
-type KnownItemOutcome = { duplicate: ListItem | undefined } | { written: WrittenListItem; item: ItemRowWithImage }
+type KnownItemOutcome =
+  { duplicate: ListItem | undefined } | { written: WrittenListItem; item: ItemRowWithImage }
 
 const DEFAULT_QUANTITY_DESIRED = 1
 const ADD_PRODUCT_CONTEXT = 'list.add-product'
 const COMPLETE_ITEM_CONTEXT = 'list.complete-item'
-const CONCURRENT_PRODUCT_CONSTRAINTS = new Set([ITEMS_GTIN_UNIQUE_INDEX, ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX])
+const CONCURRENT_PRODUCT_CONSTRAINTS = new Set([
+  ITEMS_GTIN_UNIQUE_INDEX,
+  ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX,
+])
 
 export function addItemToList(input: AddItemToListInput): Promise<AddItemResult> {
   if ('itemId' in input.request) return addItemById(input, input.request)
@@ -132,17 +143,24 @@ async function addProductAtSourceUrl(
   return linkKnownProduct(input, { product, sourceUrl, known: concurrentlyCreated })
 }
 
-async function resolveSourceUrl(submittedUrl: string | undefined): Promise<ResolvedSourceUrl | null> {
+async function resolveSourceUrl(
+  submittedUrl: string | undefined,
+): Promise<ResolvedSourceUrl | null> {
   if (submittedUrl === undefined) return null
   return resolveSubmittedUrl(submittedUrl)
 }
 
-async function findUrlHolder(sourceUrl: ResolvedSourceUrl | null): Promise<ItemSourceWithShopAndItem | null> {
+async function findUrlHolder(
+  sourceUrl: ResolvedSourceUrl | null,
+): Promise<ItemSourceWithShopAndItem | null> {
   if (sourceUrl === null) return null
   return (await findItemSourceBySourceUrl(sourceUrl.urlFields.sourceUrl)) ?? null
 }
 
-async function addItemById(input: AddItemToListInput, request: ListsAddItemByIdRequestParsed): Promise<AddItemResult> {
+async function addItemById(
+  input: AddItemToListInput,
+  request: ListsAddItemByIdRequestParsed,
+): Promise<AddItemResult> {
   const item = await findItemByIdWithImage(request.itemId)
   if (!item) return serviceError(ErrorCode.NOT_FOUND)
 
@@ -157,8 +175,14 @@ async function addItemById(input: AddItemToListInput, request: ListsAddItemByIdR
   })
 }
 
-async function addProduct(input: AddItemToListInput, product: ListsAddProductRequestParsed): Promise<AddItemResult> {
-  return addProductAtSourceUrl({ ...input, request: product }, await resolveSourceUrl(product.sourceUrl))
+async function addProduct(
+  input: AddItemToListInput,
+  product: ListsAddProductRequestParsed,
+): Promise<AddItemResult> {
+  return addProductAtSourceUrl(
+    { ...input, request: product },
+    await resolveSourceUrl(product.sourceUrl),
+  )
 }
 
 // The uploaded file, or else the image behind the product's imageUrl. Called only where the image is actually
@@ -197,7 +221,10 @@ interface KnownProductLink {
   known: ProductLookup
 }
 
-function linkKnownProduct(input: AddItemToListInput, link: KnownProductLink): Promise<AddItemResult> {
+function linkKnownProduct(
+  input: AddItemToListInput,
+  link: KnownProductLink,
+): Promise<AddItemResult> {
   const { product, sourceUrl, known } = link
   return linkKnownItem(input, {
     item: known.item,
@@ -209,12 +236,18 @@ function linkKnownProduct(input: AddItemToListInput, link: KnownProductLink): Pr
   })
 }
 
-function resolveKnownProductCustomName(product: ListsAddProductRequestParsed, item: ItemRowWithImage): string | null {
+function resolveKnownProductCustomName(
+  product: ListsAddProductRequestParsed,
+  item: ItemRowWithImage,
+): string | null {
   if (product.customName !== undefined) return product.customName
   return product.name === item.name ? null : product.name
 }
 
-async function linkKnownItem(input: AddItemToListInput, link: KnownItemLink): Promise<AddItemResult> {
+async function linkKnownItem(
+  input: AddItemToListInput,
+  link: KnownItemLink,
+): Promise<AddItemResult> {
   const imageBuffer = link.item.imageId === null ? await loadImageBuffer(input) : null
   const imageOutcome = await processOptionalImage(imageBuffer, input.userId)
   if ('errorCode' in imageOutcome) return serviceError(imageOutcome.errorCode)
@@ -237,8 +270,12 @@ async function writeKnownItemLink(
   tx: DbTransaction,
 ): Promise<KnownItemOutcome> {
   const personalFields = { customName: link.customName, customUrl: link.explicitCustomUrl ?? null }
-  const listItem = await insertListItemIfAbsent(buildListItemValues(input, link.item.id, personalFields), tx)
-  if (!listItem) return { duplicate: await findListItemByListAndItem(input.listId, link.item.id, tx) }
+  const listItem = await insertListItemIfAbsent(
+    buildListItemValues(input, link.item.id, personalFields),
+    tx,
+  )
+  if (!listItem)
+    return { duplicate: await findListItemByListAndItem(input.listId, link.item.id, tx) }
 
   const completion = { ...link.completion, imageId: image?.id ?? null }
   const item = await completeItem({ item: link.item, completion, userId: input.userId }, tx)
@@ -261,21 +298,38 @@ async function completeItem(fill: ItemFill, tx: DbTransaction): Promise<ItemRowW
   if (!locked) return item
   const filled = await fillLockedItem(locked, completion, tx)
   await recordItemContribution(
-    { itemId: item.id, userId: fill.userId, action: ItemContributionActions.FILL, previous: locked, patch: filled },
+    {
+      itemId: item.id,
+      userId: fill.userId,
+      action: ItemContributionActions.FILL,
+      previous: locked,
+      patch: filled,
+    },
     tx,
   )
   return (await findItemByIdWithImage(item.id, tx)) ?? item
 }
 
-function pickMissingFields(item: TrackedItemFields, completion: ItemFill['completion']): MissingItemFields {
+function pickMissingFields(
+  item: TrackedItemFields,
+  completion: ItemFill['completion'],
+): MissingItemFields {
   return {
-    ...(item.description === null && completion.description !== null ? { description: completion.description } : {}),
+    ...(item.description === null && completion.description !== null
+      ? { description: completion.description }
+      : {}),
     ...(item.gtin === null && completion.gtin !== null ? { gtin: completion.gtin } : {}),
-    ...(item.imageId === null && completion.imageId !== null ? { imageId: completion.imageId } : {}),
+    ...(item.imageId === null && completion.imageId !== null
+      ? { imageId: completion.imageId }
+      : {}),
   }
 }
 
-async function fillLockedItem(locked: Item, completion: ItemFill['completion'], tx: DbTransaction): Promise<MissingItemFields> {
+async function fillLockedItem(
+  locked: Item,
+  completion: ItemFill['completion'],
+  tx: DbTransaction,
+): Promise<MissingItemFields> {
   const { gtin, ...withoutGtin } = pickMissingFields(locked, completion)
   if (Object.keys(withoutGtin).length > 0) await fillMissingItemFields(locked.id, withoutGtin, tx)
   if (gtin === undefined || !(await fillMissingGtin(locked.id, gtin, tx))) return withoutGtin
@@ -287,7 +341,8 @@ async function fillMissingGtin(itemId: string, gtin: string, tx: DbTransaction):
     await tx.transaction((savepoint) => fillMissingItemFields(itemId, { gtin }, savepoint))
     return true
   } catch (error) {
-    if (isPgUniqueViolation(error) && findPgConstraintName(error) === ITEMS_GTIN_UNIQUE_INDEX) return false
+    if (isPgUniqueViolation(error) && findPgConstraintName(error) === ITEMS_GTIN_UNIQUE_INDEX)
+      return false
     throw error
   }
 }
@@ -299,7 +354,8 @@ async function writeSourceOffer(
   tx: DbTransaction,
 ): Promise<ItemSourceWithShop | null> {
   const { offer, urlHolder } = link
-  if (urlHolder !== null) return urlHolder.itemId === itemId ? updateSourcePrice(urlHolder, offer, tx) : null
+  if (urlHolder !== null)
+    return urlHolder.itemId === itemId ? updateSourcePrice(urlHolder, offer, tx) : null
 
   const shop = offer.url?.shop
   if (!offer.url || !shop) return null
@@ -337,9 +393,14 @@ async function keepUnattachedUrlAsCustomUrl(
   return updated
 }
 
-function deriveCustomUrl(sourceUrl: ResolvedSourceUrl | null, source: ItemSourceWithShop | null): string | null {
+function deriveCustomUrl(
+  sourceUrl: ResolvedSourceUrl | null,
+  source: ItemSourceWithShop | null,
+): string | null {
   if (sourceUrl === null) return null
-  return source?.sourceUrl === sourceUrl.urlFields.sourceUrl ? null : sourceUrl.urlFields.originalUrl
+  return source?.sourceUrl === sourceUrl.urlFields.sourceUrl
+    ? null
+    : sourceUrl.urlFields.originalUrl
 }
 
 async function updateSourcePrice(
@@ -347,7 +408,8 @@ async function updateSourcePrice(
   offer: SourceOffer,
   tx: DbTransaction,
 ): Promise<ItemSourceWithShop> {
-  if (offer.price === null || offer.price === source.price || offer.currency !== source.currency) return source
+  if (offer.price === null || offer.price === source.price || offer.currency !== source.currency)
+    return source
   const updated = await updateItemSource(source.id, { price: offer.price }, tx)
   return updated ? { ...updated, shop: source.shop } : source
 }
@@ -374,8 +436,10 @@ async function createProduct(
 
   const newProduct = { input, product, sourceUrl, relations, image: imageOutcome.image }
   try {
-    const written = await runWithImageRollback(newProduct.image?.id ?? null, ADD_PRODUCT_CONTEXT, () =>
-      db.transaction((tx) => insertProduct(newProduct, tx)),
+    const written = await runWithImageRollback(
+      newProduct.image?.id ?? null,
+      ADD_PRODUCT_CONTEXT,
+      () => db.transaction((tx) => insertProduct(newProduct, tx)),
     )
     if (!written) return serviceError(ErrorCode.INTERNAL_ERROR)
     return buildCreatedResult(written, written.item)
@@ -418,8 +482,14 @@ async function insertProduct(
 
   const source = await insertProductSource(item.id, newProduct, tx)
   await writeItemRelations({ itemId: item.id, tagCreatorId: input.userId, relations }, tx)
-  const personalFields = { customName: product.customName ?? null, customUrl: product.customUrl ?? null }
-  const listItem = await insertListItemIfAbsent(buildListItemValues(input, item.id, personalFields), tx)
+  const personalFields = {
+    customName: product.customName ?? null,
+    customUrl: product.customUrl ?? null,
+  }
+  const listItem = await insertListItemIfAbsent(
+    buildListItemValues(input, item.id, personalFields),
+    tx,
+  )
   if (!listItem) throw new Error('list_item_insert_failed')
   return { item: { ...item, image }, listItem, source }
 }

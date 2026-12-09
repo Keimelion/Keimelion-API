@@ -50,7 +50,7 @@ const FEEDBACK_FIXTURES: readonly FeedbackFixture[] = [
     authorEmail: null,
     title: 'Feedback anonyme (auteur supprimé)',
     description:
-      "Author was deleted and user_id was SET NULL — covers the orphan feedback admin case.",
+      'Author was deleted and user_id was SET NULL — covers the orphan feedback admin case.',
     status: FeedbackStatuses.OPEN,
     context: null,
   },

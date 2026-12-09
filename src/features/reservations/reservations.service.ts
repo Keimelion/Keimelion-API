@@ -2,7 +2,12 @@ import type { DbTransaction } from '../../db/client.js'
 import { db } from '../../db/client.js'
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
-import { findOwnerUser, isInspirationList, isListOwner, isListVisibleTo } from '../../shared/types/list.js'
+import {
+  findOwnerUser,
+  isInspirationList,
+  isListOwner,
+  isListVisibleTo,
+} from '../../shared/types/list.js'
 import { toReservationDetail } from '../../shared/types/reservation.js'
 import { resolveItemStatus } from '../../shared/types/item.js'
 import { serviceError } from '../../shared/utils/response.js'
@@ -39,7 +44,6 @@ import type {
   ListItemReservationSummary,
   ReservationActionResponse,
 } from './reservations.types.js'
-
 
 const ReservationModes = {
   SELF: 'self',
@@ -86,7 +90,10 @@ interface NamedReservationValues {
   reserverLocale: Locale | null
 }
 
-type AnonymousReservationFields = Pick<NamedReservationValues, 'anonymousTokenHash' | 'reserverLocale'>
+type AnonymousReservationFields = Pick<
+  NamedReservationValues,
+  'anonymousTokenHash' | 'reserverLocale'
+>
 
 const PROXY_RESERVATION_FIELDS: AnonymousReservationFields = {
   anonymousTokenHash: null,
@@ -116,7 +123,8 @@ export async function createOrUpdateReservation(
 
   const list = await findListWithOwner(listItem.listId, { excludeDeleted: true })
   if (!list || !isListVisibleTo(list, input.authUserId)) return serviceError(ErrorCode.NOT_FOUND)
-  if (isInspirationList(list.listUsers)) return serviceError(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
+  if (isInspirationList(list.listUsers))
+    return serviceError(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
 
   const intent = resolveReservationIntent(input, list.listUsers)
   if (typeof intent === 'string') return serviceError(intent)
@@ -239,7 +247,10 @@ async function reserveForSelf(
     )
     if (!reservation) return serviceError(ErrorCode.INTERNAL_ERROR)
 
-    const response = summarizeReservation(reservation, { ...current, quantityReservedTotal: newTotal })
+    const response = summarizeReservation(reservation, {
+      ...current,
+      quantityReservedTotal: newTotal,
+    })
     return { data: response, httpStatus: existing ? HttpStatus.OK : HttpStatus.CREATED }
   })
 }
@@ -333,8 +344,10 @@ function resolveReservationPermission(
 ): ReservationPermission {
   const { reservation, ownerUserId } = target
   if (caller.authUserId !== null) {
-    if (reservation.userId === caller.authUserId) return { accessLevel: ReservationAccessLevels.HOLDER }
-    if (ownerUserId === caller.authUserId) return { accessLevel: ReservationAccessLevels.LIST_OWNER }
+    if (reservation.userId === caller.authUserId)
+      return { accessLevel: ReservationAccessLevels.HOLDER }
+    if (ownerUserId === caller.authUserId)
+      return { accessLevel: ReservationAccessLevels.LIST_OWNER }
     return { errorCode: ErrorCode.FORBIDDEN }
   }
   if (caller.rawReservationToken === null) return { errorCode: ErrorCode.FORBIDDEN }
@@ -369,7 +382,9 @@ function logOwnerCancel(ownerUserId: string | null, reservation: Reservation): v
   })
 }
 
-function toListItemReservationSummary(row: ListItemRowWithReservedTotal): ListItemReservationSummary {
+function toListItemReservationSummary(
+  row: ListItemRowWithReservedTotal,
+): ListItemReservationSummary {
   return {
     id: row.id,
     quantityReservedTotal: row.quantityReservedTotal,

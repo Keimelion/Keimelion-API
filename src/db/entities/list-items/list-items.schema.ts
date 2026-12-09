@@ -17,8 +17,12 @@ export const listItems = pgTable(
   'list_items',
   {
     id: uuidPrimaryKey(),
-    listId: uuid('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
-    itemId: uuid('item_id').notNull().references(() => items.id, { onDelete: 'restrict' }),
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => lists.id, { onDelete: 'cascade' }),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => items.id, { onDelete: 'restrict' }),
     quantityDesired: nonNegativeSmallInt('quantity_desired').notNull().default(1),
     sortOrder: nonNegativeInt('sort_order'),
     creatorNote: text('creator_note'),

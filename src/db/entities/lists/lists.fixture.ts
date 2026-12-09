@@ -87,7 +87,7 @@ export async function seedLists(db: typeof Db): Promise<void> {
     slug: fixture.slug,
     description: fixture.description,
     occasionTypeId:
-      fixture.occasionSlug !== null ? occasionIdBySlug.get(fixture.occasionSlug) ?? null : null,
+      fixture.occasionSlug !== null ? (occasionIdBySlug.get(fixture.occasionSlug) ?? null) : null,
     listStatus: fixture.listStatus,
     deletedAt: fixture.deletedAt,
   }))

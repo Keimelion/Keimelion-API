@@ -15,10 +15,17 @@ import {
   findReservationsForExport,
   findTagsCreatedByUser,
 } from './rgpd-export.repository.js'
-import type { ItemContributionExportSourceRow, ReportExportSourceRow } from './rgpd-export.repository.js'
+import type {
+  ItemContributionExportSourceRow,
+  ReportExportSourceRow,
+} from './rgpd-export.repository.js'
 import { toUserDetail } from '../../../shared/types/user.js'
 import { toFeedbackDetail } from '../../../shared/types/feedback.js'
-import { toItemDetail, toItemSourceDetailWithoutShop, toListItemDetail } from '../../../shared/types/item.js'
+import {
+  toItemDetail,
+  toItemSourceDetailWithoutShop,
+  toListItemDetail,
+} from '../../../shared/types/item.js'
 import { toListDetailWithoutCollaborators } from '../../../shared/types/list.js'
 import { toTagDetail } from '../../../shared/types/tag.js'
 import { toImageDetail } from '../../uploads/images.mapper.js'
@@ -29,7 +36,11 @@ import type { ListTag } from '../../../db/entities/list-tags/list-tags.schema.js
 import type { ReservationDigest } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 import type { ListDetailWithoutCollaborators } from '../../../shared/types/list.js'
 import type { ItemSource } from '../../../db/entities/item-sources/item-sources.schema.js'
-import type { ItemSourceDetail, ListItemDetail, ListItemRowWithReservedTotal } from '../../../shared/types/item.js'
+import type {
+  ItemSourceDetail,
+  ListItemDetail,
+  ListItemRowWithReservedTotal,
+} from '../../../shared/types/item.js'
 import type { ItemContributionChangesParsed } from '@keimelion/sdk/schemas'
 import type {
   InviteStatus,
@@ -48,7 +59,12 @@ export interface ExportListTagRow {
 }
 
 export function toExportListTagRow(row: ListTag): ExportListTagRow {
-  return { listId: row.listId, tagId: row.tagId, createdAt: row.createdAt, updatedAt: row.updatedAt }
+  return {
+    listId: row.listId,
+    tagId: row.tagId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
 }
 
 export interface ExportListUserRow {
@@ -127,7 +143,9 @@ export interface ExportItemContributionRow {
   createdAt: Date
 }
 
-export function toExportItemContributionRow(row: ItemContributionExportSourceRow): ExportItemContributionRow {
+export function toExportItemContributionRow(
+  row: ItemContributionExportSourceRow,
+): ExportItemContributionRow {
   return {
     id: row.id,
     itemId: row.itemId,
@@ -152,7 +170,10 @@ export interface ExportListItemRow extends ListItemDetail {
   isAddedByMe: boolean
 }
 
-export function toExportListItemRow(listItem: ListItemRowWithReservedTotal, userId: string): ExportListItemRow {
+export function toExportListItemRow(
+  listItem: ListItemRowWithReservedTotal,
+  userId: string,
+): ExportListItemRow {
   return { ...toListItemDetail(listItem), isAddedByMe: listItem.addedByUserId === userId }
 }
 
@@ -226,15 +247,7 @@ const profileEntityDescriptor: ExportEntityDescriptor = {
 
 const itemsEntityDescriptor: ExportEntityDescriptor = {
   filename: 'items.csv',
-  columns: [
-    'id',
-    'name',
-    'description',
-    'gtin',
-    'imageId',
-    'createdAt',
-    'updatedAt',
-  ],
+  columns: ['id', 'name', 'description', 'gtin', 'imageId', 'createdAt', 'updatedAt'],
   fetchRows: async (userId: string) => {
     const userItems = await findItemsByCreator(userId)
     return userItems.map((item) => toItemDetail(item))
@@ -315,12 +328,7 @@ const listsEntityDescriptor: ExportEntityDescriptor = {
 
 const tagsEntityDescriptor: ExportEntityDescriptor = {
   filename: 'tags.csv',
-  columns: [
-    'id',
-    'name',
-    'slug',
-    'createdAt',
-  ],
+  columns: ['id', 'name', 'slug', 'createdAt'],
   fetchRows: async (userId: string) => {
     const createdTags = await findTagsCreatedByUser(userId)
     return createdTags.map(toTagDetail)
@@ -347,14 +355,7 @@ const listUsersEntityDescriptor: ExportEntityDescriptor = {
 
 const listInvitesEntityDescriptor: ExportEntityDescriptor = {
   filename: 'list-invites.csv',
-  columns: [
-    'listId',
-    'invitedEmail',
-    'role',
-    'inviteStatus',
-    'acceptedAt',
-    'createdAt',
-  ],
+  columns: ['listId', 'invitedEmail', 'role', 'inviteStatus', 'acceptedAt', 'createdAt'],
   fetchRows: async (userId: string) => {
     const rows = await findListInvitesForExport(userId)
     return rows.map(toExportListInviteRow)
@@ -363,15 +364,7 @@ const listInvitesEntityDescriptor: ExportEntityDescriptor = {
 
 const feedbackEntityDescriptor: ExportEntityDescriptor = {
   filename: 'feedback.csv',
-  columns: [
-    'id',
-    'title',
-    'description',
-    'context',
-    'status',
-    'createdAt',
-    'updatedAt',
-  ],
+  columns: ['id', 'title', 'description', 'context', 'status', 'createdAt', 'updatedAt'],
   fetchRows: async (userId: string) => {
     const rows = await findFeedbackByUser(userId)
     return rows.map(toFeedbackDetail)
@@ -380,14 +373,7 @@ const feedbackEntityDescriptor: ExportEntityDescriptor = {
 
 const reservationsEntityDescriptor: ExportEntityDescriptor = {
   filename: 'my_reservations.csv',
-  columns: [
-    'reservationId',
-    'listItemId',
-    'listTitle',
-    'itemName',
-    'quantityBooked',
-    'createdAt',
-  ],
+  columns: ['reservationId', 'listItemId', 'listTitle', 'itemName', 'quantityBooked', 'createdAt'],
   fetchRows: async (userId: string) => findReservationsForExport(userId),
 }
 

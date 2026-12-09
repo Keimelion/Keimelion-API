@@ -49,7 +49,9 @@ export type ItemContributionExportSourceRow = Pick<
   'id' | 'itemId' | 'action' | 'changes' | 'createdAt'
 >
 
-export async function findItemContributionsByUser(userId: string): Promise<ItemContributionExportSourceRow[]> {
+export async function findItemContributionsByUser(
+  userId: string,
+): Promise<ItemContributionExportSourceRow[]> {
   return db.query.itemContributions.findMany({
     where: eq(itemContributions.userId, userId),
     columns: { id: true, itemId: true, action: true, changes: true, createdAt: true },
@@ -57,14 +59,13 @@ export async function findItemContributionsByUser(userId: string): Promise<ItemC
   })
 }
 
-export async function findListItemsForExport(userId: string): Promise<ListItemRowWithReservedTotal[]> {
+export async function findListItemsForExport(
+  userId: string,
+): Promise<ListItemRowWithReservedTotal[]> {
   const contributorListIds = db
     .select({ id: listUsers.listId })
     .from(listUsers)
-    .where(and(
-      eq(listUsers.userId, userId),
-      inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
-    ))
+    .where(and(eq(listUsers.userId, userId), inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES])))
   return db.query.listItems.findMany({
     where: or(inArray(listItems.listId, contributorListIds), eq(listItems.addedByUserId, userId)),
     extras: reservedTotalExtras,

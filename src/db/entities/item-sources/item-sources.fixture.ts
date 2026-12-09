@@ -95,7 +95,9 @@ const ITEM_SOURCE_FIXTURES: readonly ItemSourceFixture[] = [
 export async function seedItemSources(db: typeof Db): Promise<void> {
   const slugs = Array.from(
     new Set(
-      ITEM_SOURCE_FIXTURES.flatMap((fixture) => (fixture.shopSlug !== null ? [fixture.shopSlug] : [])),
+      ITEM_SOURCE_FIXTURES.flatMap((fixture) =>
+        fixture.shopSlug !== null ? [fixture.shopSlug] : [],
+      ),
     ),
   )
   const shopRows = await db.query.shops.findMany({

@@ -195,11 +195,19 @@ function mockCountChain(total: number): void {
 function rowWithOwner(row: object, owner: unknown): object {
   if (owner === null) return { ...row, listUsers: [], listTags: [] }
   const ownerId = (owner as { id: string }).id
-  return { ...row, listUsers: [{ userId: ownerId, role: "owner" as const, user: owner }], listTags: [] }
+  return {
+    ...row,
+    listUsers: [{ userId: ownerId, role: 'owner' as const, user: owner }],
+    listTags: [],
+  }
 }
 
 function rowWithMember(row: object, role: ListUserRole): object {
-  const otherOwner = { ...AUTH_USER, id: '00000000-0000-0000-0000-000000000002', email: 'owner@example.com' }
+  const otherOwner = {
+    ...AUTH_USER,
+    id: '00000000-0000-0000-0000-000000000002',
+    email: 'owner@example.com',
+  }
   return {
     ...row,
     listUsers: [
@@ -247,7 +255,7 @@ describe('POST /v1/lists', () => {
       body: { title: 'My Wishlist' },
     })
 
-    const body = await response.json() as { list: { title: string; slug: string } }
+    const body = (await response.json()) as { list: { title: string; slug: string } }
     listsCreateResponseSchema.parse(body)
     expect(response.status).toBe(201)
     expect(body.list.title).toBe('My Wishlist')
@@ -262,7 +270,9 @@ describe('POST /v1/lists', () => {
         insert: vi.fn().mockImplementation(() => ({
           values: vi.fn().mockImplementation(() => {
             const chain = {
-              returning: vi.fn().mockImplementationOnce(() => Promise.resolve([MOCK_LIST]))
+              returning: vi
+                .fn()
+                .mockImplementationOnce(() => Promise.resolve([MOCK_LIST]))
                 .mockImplementationOnce(() => Promise.resolve([MOCK_COLLABORATOR])),
               onConflictDoNothing: vi.fn().mockResolvedValue([]),
             }
@@ -278,7 +288,7 @@ describe('POST /v1/lists', () => {
     })
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...MOCK_LIST,
-      listUsers: [{ userId: AUTH_USER.id, role: "owner" as const, user: AUTH_USER }],
+      listUsers: [{ userId: AUTH_USER.id, role: 'owner' as const, user: AUTH_USER }],
       listTags: [listTagLink(TAG_GAMING_ROW)],
     } as never)
 
@@ -288,7 +298,7 @@ describe('POST /v1/lists', () => {
       body: { title: 'My Wishlist', tags: ['Gaming'] },
     })
 
-    const body = await response.json() as { list: { tags: { slug: string }[] } }
+    const body = (await response.json()) as { list: { tags: { slug: string }[] } }
     expect(response.status).toBe(201)
     expect(body.list.tags.map((tag) => tag.slug)).toEqual(['gaming'])
   })
@@ -303,7 +313,7 @@ describe('POST /v1/lists', () => {
       body: { title: 'My Wishlist', tags: ['!!!'] },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('TAG_INVALID_NAME')
   })
@@ -316,7 +326,9 @@ describe('POST /v1/lists', () => {
       let callIndex = 0
       txInsert.mockImplementation(() => ({
         values: vi.fn(() => ({
-          returning: vi.fn().mockResolvedValueOnce(callIndex === 0 ? [MOCK_LIST] : [MOCK_COLLABORATOR]),
+          returning: vi
+            .fn()
+            .mockResolvedValueOnce(callIndex === 0 ? [MOCK_LIST] : [MOCK_COLLABORATOR]),
         })),
       }))
       const tx = {
@@ -353,7 +365,7 @@ describe('POST /v1/lists', () => {
       body: { title: 'My Wishlist' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('SLUG_GENERATION_EXHAUSTED')
     expect(vi.mocked(db.transaction)).toHaveBeenCalledTimes(3)
@@ -386,9 +398,11 @@ describe('POST /v1/lists', () => {
       const tx = {
         insert: vi.fn(() => ({
           values: vi.fn(() => ({
-            returning: vi.fn().mockImplementation(() =>
-              callIndex++ === 0 ? Promise.resolve([MOCK_LIST]) : Promise.resolve([]),
-            ),
+            returning: vi
+              .fn()
+              .mockImplementation(() =>
+                callIndex++ === 0 ? Promise.resolve([MOCK_LIST]) : Promise.resolve([]),
+              ),
           })),
         })),
       }
@@ -407,7 +421,10 @@ describe('POST /v1/lists', () => {
   it('persists and returns eventDate when a valid date is sent', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    const insertedValues = mockTransactionInserts([{ ...MOCK_LIST, eventDate: EVENT_DATE }, MOCK_COLLABORATOR])
+    const insertedValues = mockTransactionInserts([
+      { ...MOCK_LIST, eventDate: EVENT_DATE },
+      MOCK_COLLABORATOR,
+    ])
 
     const response = await apiRequest('/v1/lists', {
       method: 'POST',
@@ -519,7 +536,7 @@ describe('POST /v1/lists', () => {
       body: { title: 'My Wishlist', occasionTypeId: '00000000-0000-0000-0000-000000000099' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('UNPROCESSABLE_ENTITY')
   })
@@ -551,7 +568,7 @@ describe('GET /v1/lists', () => {
 
     const response = await apiRequest('/v1/lists', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { id: string; owner: { id: string } }[]
       pagination: { total: number }
     }
@@ -572,34 +589,38 @@ describe('GET /v1/lists', () => {
 
     const response = await apiRequest('/v1/lists', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
   })
 
-  it.each(['asc', 'desc'])('sorts by eventDate %s with nulls last and an id tiebreaker', async (direction) => {
-    const token = await generateTestToken(AUTH_USER.id)
-    mockAuthChain()
-    mockOwnedListsSubquery([LIST_ID])
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
-      rowWithOwner({ ...MOCK_LIST, eventDate: EVENT_DATE }, AUTH_USER),
-    ] as never)
-    mockCountChain(1)
-    mockOwnedListsSubquery([LIST_ID])
+  it.each(['asc', 'desc'])(
+    'sorts by eventDate %s with nulls last and an id tiebreaker',
+    async (direction) => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+      mockOwnedListsSubquery([LIST_ID])
+      vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+        rowWithOwner({ ...MOCK_LIST, eventDate: EVENT_DATE }, AUTH_USER),
+      ] as never)
+      mockCountChain(1)
+      mockOwnedListsSubquery([LIST_ID])
 
-    const response = await apiRequest(`/v1/lists?sort=eventDate:${direction}`, { token })
+      const response = await apiRequest(`/v1/lists?sort=eventDate:${direction}`, { token })
 
-    expect(response.status).toBe(200)
-    const body = listsListResponseSchema.parse(await response.json())
-    expect(body.items[0]?.eventDate).toBe(EVENT_DATE)
-    const orderBy = (vi.mocked(db.query.lists.findMany).mock.calls[0]?.[0]?.orderBy ?? []) as SQL[]
-    const dialect = new PgDialect()
-    expect(orderBy.map((clause) => dialect.sqlToQuery(clause).sql)).toEqual([
-      `"lists"."event_date" ${direction} nulls last`,
-      '"lists"."id" asc',
-    ])
-  })
+      expect(response.status).toBe(200)
+      const body = listsListResponseSchema.parse(await response.json())
+      expect(body.items[0]?.eventDate).toBe(EVENT_DATE)
+      const orderBy = (vi.mocked(db.query.lists.findMany).mock.calls[0]?.[0]?.orderBy ??
+        []) as SQL[]
+      const dialect = new PgDialect()
+      expect(orderBy.map((clause) => dialect.sqlToQuery(clause).sql)).toEqual([
+        `"lists"."event_date" ${direction} nulls last`,
+        '"lists"."id" asc',
+      ])
+    },
+  )
 
   it('returns 422 when sort field is invalid', async () => {
     const token = await generateTestToken(AUTH_USER.id)
@@ -628,7 +649,9 @@ describe('GET /v1/lists/:id', () => {
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
 
-    const body = await response.json() as { list: { title: string; owner: { id: string } | null } }
+    const body = (await response.json()) as {
+      list: { title: string; owner: { id: string } | null }
+    }
     listsGetResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.list.title).toBe(MOCK_LIST.title)
@@ -696,7 +719,7 @@ describe('PATCH /v1/lists/:id', () => {
       body: { title: 'Updated' },
     })
 
-    const body = await response.json() as { list: { title: string } }
+    const body = (await response.json()) as { list: { title: string } }
     listsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.list.title).toBe('Updated')
@@ -832,18 +855,21 @@ describe('PATCH /v1/lists/:id', () => {
     expect(response.status).toBe(422)
   })
 
-  it.each(['active', 'archived', 'deleted'])('returns 422 when listStatus is sent (%s)', async (listStatus) => {
-    const token = await generateTestToken(AUTH_USER.id)
-    mockAuthChain()
+  it.each(['active', 'archived', 'deleted'])(
+    'returns 422 when listStatus is sent (%s)',
+    async (listStatus) => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
 
-    const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
-      method: 'PATCH',
-      token,
-      body: { listStatus },
-    })
+      const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
+        method: 'PATCH',
+        token,
+        body: { listStatus },
+      })
 
-    expect(response.status).toBe(422)
-  })
+      expect(response.status).toBe(422)
+    },
+  )
 
   it('returns 422 when occasionTypeId FK violation surfaces from the DB', async () => {
     const token = await generateTestToken(AUTH_USER.id)
@@ -903,10 +929,13 @@ describe('PATCH /v1/lists/:id', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     mockListAndOwner()
-    vi.mocked(db.query.tags.findMany).mockResolvedValueOnce([TAG_GAMING_ROW, TAG_READING_ROW] as never)
+    vi.mocked(db.query.tags.findMany).mockResolvedValueOnce([
+      TAG_GAMING_ROW,
+      TAG_READING_ROW,
+    ] as never)
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...MOCK_LIST,
-      listUsers: [{ userId: AUTH_USER.id, role: "owner" as const, user: AUTH_USER }],
+      listUsers: [{ userId: AUTH_USER.id, role: 'owner' as const, user: AUTH_USER }],
       listTags: [listTagLink(TAG_GAMING_ROW), listTagLink(TAG_READING_ROW)],
     } as never)
 
@@ -916,9 +945,11 @@ describe('PATCH /v1/lists/:id', () => {
       body: { tags: ['Gaming', 'Reading'] },
     })
 
-    const body = await response.json() as { list: { tags: { slug: string }[] } }
+    const body = (await response.json()) as { list: { tags: { slug: string }[] } }
     expect(response.status).toBe(200)
-    expect(body.list.tags.map((tag) => tag.slug)).toEqual(expect.arrayContaining(['gaming', 'reading']))
+    expect(body.list.tags.map((tag) => tag.slug)).toEqual(
+      expect.arrayContaining(['gaming', 'reading']),
+    )
   })
 
   it('clears all tags when tags: [] is sent', async () => {
@@ -927,7 +958,7 @@ describe('PATCH /v1/lists/:id', () => {
     mockListAndOwner()
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...MOCK_LIST,
-      listUsers: [{ userId: AUTH_USER.id, role: "owner" as const, user: AUTH_USER }],
+      listUsers: [{ userId: AUTH_USER.id, role: 'owner' as const, user: AUTH_USER }],
       listTags: [],
     } as never)
 
@@ -937,7 +968,7 @@ describe('PATCH /v1/lists/:id', () => {
       body: { tags: [] },
     })
 
-    const body = await response.json() as { list: { tags: unknown[] } }
+    const body = (await response.json()) as { list: { tags: unknown[] } }
     expect(response.status).toBe(200)
     expect(body.list.tags).toEqual([])
   })
@@ -953,7 +984,7 @@ describe('PATCH /v1/lists/:id', () => {
       body: { tags: ['!!!'] },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('TAG_INVALID_NAME')
   })
@@ -1018,7 +1049,8 @@ describe('POST /v1/lists/:id/items', () => {
   const OTHER_ITEM_ID = '00000000-0000-0000-0000-000000000021'
   const SOURCE_ID = '00000000-0000-0000-0000-000000000050'
   const OTHER_SOURCE_ID = '00000000-0000-0000-0000-000000000051'
-  const SUBMITTED_URL = 'https://amazon.fr/Casque-Audio/dp/B08N5WRWNW/ref=sr_1_1?tag=other-21&utm_source=news'
+  const SUBMITTED_URL =
+    'https://amazon.fr/Casque-Audio/dp/B08N5WRWNW/ref=sr_1_1?tag=other-21&utm_source=news'
   const CANONICAL_URL = 'https://www.amazon.fr/dp/B08N5WRWNW'
   const UNKNOWN_SHOP_URL = 'https://tiny-shop.example/product/42'
   const EAN_13 = '4006381333931'
@@ -1069,16 +1101,27 @@ describe('POST /v1/lists/:id/items', () => {
   interface ErrorBody {
     code: string
     message: string
-    metadata: { issues?: { path: string; message: string }[]; listItemId?: string; quantityDesired?: number }
+    metadata: {
+      issues?: { path: string; message: string }[]
+      listItemId?: string
+      quantityDesired?: number
+    }
   }
 
   function urlHolder(itemId: string): object {
-    return { ...SOURCE_ROW, itemId, shop: SHOP_ROW, item: { ...MOCK_ITEM, id: itemId, image: null } }
+    return {
+      ...SOURCE_ROW,
+      itemId,
+      shop: SHOP_ROW,
+      item: { ...MOCK_ITEM, id: itemId, image: null },
+    }
   }
 
   function mockInsertOnce(row?: unknown): ReturnType<typeof vi.fn> {
     const returning = vi.fn().mockResolvedValue(row === undefined ? [] : [row])
-    const values = vi.fn().mockReturnValue({ returning, onConflictDoNothing: vi.fn().mockReturnValue({ returning }) })
+    const values = vi
+      .fn()
+      .mockReturnValue({ returning, onConflictDoNothing: vi.fn().mockReturnValue({ returning }) })
     vi.mocked(db.insert).mockReturnValueOnce({ values } as never)
     return values
   }
@@ -1109,7 +1152,10 @@ describe('POST /v1/lists/:id/items', () => {
   }
 
   function uniqueViolation(constraintName: string = ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX): Error {
-    return Object.assign(new Error('duplicate key'), { code: '23505', constraint_name: constraintName })
+    return Object.assign(new Error('duplicate key'), {
+      code: '23505',
+      constraint_name: constraintName,
+    })
   }
 
   async function postItem(body: unknown): Promise<Response> {
@@ -1220,7 +1266,9 @@ describe('POST /v1/lists/:id/items', () => {
       mockListAndOwner()
       mockKnownShops([SHOP_ROW])
       vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(MOCK_ITEM)
-      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(OTHER_ITEM_ID) as never)
+      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(
+        urlHolder(OTHER_ITEM_ID) as never,
+      )
       mockInsertOnce(MOCK_LIST_ITEM)
       const listItemSet = mockUpdateOnce({ ...MOCK_LIST_ITEM, customUrl: SUBMITTED_URL })
 
@@ -1274,7 +1322,12 @@ describe('POST /v1/lists/:id/items', () => {
     })
 
     it('returns the existing source of the item on that shop without inserting a new one', async () => {
-      const shopSource = { ...SOURCE_ROW, id: OTHER_SOURCE_ID, sourceUrl: 'https://www.amazon.fr/dp/OTHER', shop: SHOP_ROW }
+      const shopSource = {
+        ...SOURCE_ROW,
+        id: OTHER_SOURCE_ID,
+        sourceUrl: 'https://www.amazon.fr/dp/OTHER',
+        shop: SHOP_ROW,
+      }
       mockAuthChain()
       mockListAndOwner()
       mockKnownShops([SHOP_ROW])
@@ -1350,25 +1403,30 @@ describe('POST /v1/lists/:id/items', () => {
       expect(body.listItem.source?.sourceUrl).toBe(CANONICAL_URL)
       expect(body.listItem.customUrl).toBe(customUrl)
       expect(values).toHaveBeenCalledWith(expect.objectContaining({ customUrl }))
-      expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ sourceUrl: CANONICAL_URL }))
+      expect(sourceValues).toHaveBeenCalledWith(
+        expect.objectContaining({ sourceUrl: CANONICAL_URL }),
+      )
     })
 
-    it.each([null, '   '])('suppresses the derived customUrl when customUrl is %j', async (customUrl) => {
-      mockAuthChain()
-      mockListAndOwner()
-      mockKnownShops([])
-      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(MOCK_ITEM)
-      vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(undefined)
-      const values = mockInsertOnce(MOCK_LIST_ITEM)
+    it.each([null, '   '])(
+      'suppresses the derived customUrl when customUrl is %j',
+      async (customUrl) => {
+        mockAuthChain()
+        mockListAndOwner()
+        mockKnownShops([])
+        vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(MOCK_ITEM)
+        vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(undefined)
+        const values = mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postItem({ itemId: ITEM_ID, sourceUrl: UNKNOWN_SHOP_URL, customUrl })
+        const response = await postItem({ itemId: ITEM_ID, sourceUrl: UNKNOWN_SHOP_URL, customUrl })
 
-      const body = listsAddItemResponseSchema.parse(await response.json())
-      expect(response.status).toBe(201)
-      expect(body.listItem.customUrl).toBeNull()
-      expect(values).toHaveBeenCalledWith(expect.objectContaining({ customUrl: null }))
-      expect(vi.mocked(db.update)).not.toHaveBeenCalled()
-    })
+        const body = listsAddItemResponseSchema.parse(await response.json())
+        expect(response.status).toBe(201)
+        expect(body.listItem.customUrl).toBeNull()
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ customUrl: null }))
+        expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+      },
+    )
 
     it('returns 409 without writing a source or a customUrl when the item is already on the list', async () => {
       mockAuthChain()
@@ -1381,7 +1439,7 @@ describe('POST /v1/lists/:id/items', () => {
 
       const response = await postItem({ itemId: ITEM_ID, sourceUrl: UNKNOWN_SHOP_URL })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(409)
       expect(body.code).toBe('LIST_ITEM_ALREADY_EXISTS')
       expect(vi.mocked(db.insert)).toHaveBeenCalledTimes(1)
@@ -1393,11 +1451,14 @@ describe('POST /v1/lists/:id/items', () => {
       mockListAndOwner()
       vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(MOCK_ITEM)
       mockInsertOnce(undefined)
-      vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce({ ...MOCK_LIST_ITEM, quantityDesired: 3 } as never)
+      vi.mocked(db.query.listItems.findFirst).mockResolvedValueOnce({
+        ...MOCK_LIST_ITEM,
+        quantityDesired: 3,
+      } as never)
 
       const response = await postItem({ itemId: ITEM_ID })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(409)
       expect(body.code).toBe('LIST_ITEM_ALREADY_EXISTS')
       expect(listItemAlreadyExistsMetadataSchema.parse(body.metadata)).toEqual({
@@ -1441,7 +1502,12 @@ describe('POST /v1/lists/:id/items', () => {
       const sourceValues = mockInsertOnce({ ...SOURCE_ROW, price: '19.99' })
       mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postItem({ name: 'My Item', sourceUrl: SUBMITTED_URL, gtin: EAN_13, price: '19.99' })
+      const response = await postItem({
+        name: 'My Item',
+        sourceUrl: SUBMITTED_URL,
+        gtin: EAN_13,
+        price: '19.99',
+      })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -1506,12 +1572,18 @@ describe('POST /v1/lists/:id/items', () => {
           gtin: { from: null, to: PADDED_GTIN },
         },
       })
-      expect(itemSet).toHaveBeenCalledWith(expect.objectContaining({ description: expect.anything() as unknown }))
-      expect(gtinSet).toHaveBeenCalledWith(expect.objectContaining({ gtin: expect.anything() as unknown }))
+      expect(itemSet).toHaveBeenCalledWith(
+        expect.objectContaining({ description: expect.anything() as unknown }),
+      )
+      expect(gtinSet).toHaveBeenCalledWith(
+        expect.objectContaining({ gtin: expect.anything() as unknown }),
+      )
       expect(sourceSet).toHaveBeenCalledWith({ price: '1.00' })
       expect(vi.mocked(db.update)).toHaveBeenCalledTimes(3)
       expect(body.listItem.customUrl).toBeNull()
-      expect(values).toHaveBeenCalledWith(expect.objectContaining({ itemId: ITEM_ID, customName: 'Noise cancelling headset' }))
+      expect(values).toHaveBeenCalledWith(
+        expect.objectContaining({ itemId: ITEM_ID, customName: 'Noise cancelling headset' }),
+      )
     })
 
     it('never overwrites a field the known item already has', async () => {
@@ -1525,7 +1597,12 @@ describe('POST /v1/lists/:id/items', () => {
       } as never)
       mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postItem({ name: MOCK_ITEM.name, description: 'Other', gtin: '5901234123457', sourceUrl: SUBMITTED_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        description: 'Other',
+        gtin: '5901234123457',
+        sourceUrl: SUBMITTED_URL,
+      })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -1547,7 +1624,11 @@ describe('POST /v1/lists/:id/items', () => {
         image: null,
       } as never)
 
-      const response = await postItem({ name: MOCK_ITEM.name, description: 'Mine', sourceUrl: SUBMITTED_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        description: 'Mine',
+        sourceUrl: SUBMITTED_URL,
+      })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -1567,7 +1648,11 @@ describe('POST /v1/lists/:id/items', () => {
         throw uniqueViolation(ITEMS_GTIN_UNIQUE_INDEX)
       })
 
-      const response = await postItem({ name: MOCK_ITEM.name, gtin: EAN_13, sourceUrl: SUBMITTED_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        gtin: EAN_13,
+        sourceUrl: SUBMITTED_URL,
+      })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -1589,11 +1674,19 @@ describe('POST /v1/lists/:id/items', () => {
         throw uniqueViolation(ITEMS_GTIN_UNIQUE_INDEX)
       })
 
-      const response = await postItem({ name: MOCK_ITEM.name, description: 'Filled', gtin: EAN_13, sourceUrl: SUBMITTED_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        description: 'Filled',
+        gtin: EAN_13,
+        sourceUrl: SUBMITTED_URL,
+      })
 
       expect(response.status).toBe(201)
       expect(contributionValues).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'fill', changes: { description: { from: null, to: 'Filled' } } }),
+        expect.objectContaining({
+          action: 'fill',
+          changes: { description: { from: null, to: 'Filled' } },
+        }),
       )
     })
 
@@ -1604,7 +1697,12 @@ describe('POST /v1/lists/:id/items', () => {
       vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(ITEM_ID) as never)
       mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postItem({ name: MOCK_ITEM.name, price: '25.00', currency: 'USD', sourceUrl: SUBMITTED_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        price: '25.00',
+        currency: 'USD',
+        sourceUrl: SUBMITTED_URL,
+      })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -1632,7 +1730,11 @@ describe('POST /v1/lists/:id/items', () => {
       vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(urlHolder(ITEM_ID) as never)
       const values = mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postItem({ name: 'Other name', customName: 'For dad', sourceUrl: SUBMITTED_URL })
+      const response = await postItem({
+        name: 'Other name',
+        customName: 'For dad',
+        sourceUrl: SUBMITTED_URL,
+      })
 
       expect(response.status).toBe(201)
       expect(values).toHaveBeenCalledWith(expect.objectContaining({ customName: 'For dad' }))
@@ -1643,18 +1745,35 @@ describe('POST /v1/lists/:id/items', () => {
       mockListAndOwner()
       mockKnownShops([SHOP_ROW])
       vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(undefined)
-      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({ ...MOCK_ITEM, gtin: PADDED_GTIN, image: null } as never)
+      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
+        ...MOCK_ITEM,
+        gtin: PADDED_GTIN,
+        image: null,
+      } as never)
       mockInsertOnce(MOCK_LIST_ITEM)
       const sourceValues = mockInsertOnce(SOURCE_ROW)
 
-      const response = await postItem({ name: MOCK_ITEM.name, gtin: EAN_13, sourceUrl: SUBMITTED_URL, price: '19.99', currency: 'USD' })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        gtin: EAN_13,
+        sourceUrl: SUBMITTED_URL,
+        price: '19.99',
+        currency: 'USD',
+      })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
       expect(body.listItem.item.gtin).toBe(PADDED_GTIN)
       expect(body.listItem.source?.shopId).toBe(SHOP_ROW.id)
       expect(body.listItem.customUrl).toBeNull()
-      expect(sourceValues).toHaveBeenCalledWith(expect.objectContaining({ itemId: ITEM_ID, price: '19.99', currency: 'USD', createdByUserId: AUTH_USER.id }))
+      expect(sourceValues).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: ITEM_ID,
+          price: '19.99',
+          currency: 'USD',
+          createdByUserId: AUTH_USER.id,
+        }),
+      )
     })
 
     it('keeps the URL of no known shop as the customUrl of the item matched by GTIN', async () => {
@@ -1662,11 +1781,19 @@ describe('POST /v1/lists/:id/items', () => {
       mockListAndOwner()
       mockKnownShops([])
       vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(undefined)
-      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({ ...MOCK_ITEM, gtin: PADDED_GTIN, image: null } as never)
+      vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
+        ...MOCK_ITEM,
+        gtin: PADDED_GTIN,
+        image: null,
+      } as never)
       mockInsertOnce(MOCK_LIST_ITEM)
       const listItemSet = mockUpdateOnce({ ...MOCK_LIST_ITEM, customUrl: UNKNOWN_SHOP_URL })
 
-      const response = await postItem({ name: MOCK_ITEM.name, gtin: EAN_13, sourceUrl: UNKNOWN_SHOP_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        gtin: EAN_13,
+        sourceUrl: UNKNOWN_SHOP_URL,
+      })
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -1740,7 +1867,7 @@ describe('POST /v1/lists/:id/items', () => {
 
       const response = await postItem({ itemId: ITEM_ID, name: 'My Item' })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(422)
       expect(body.metadata.issues?.[0]?.message).toBe(ADD_ITEM_TARGET_MESSAGE)
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
@@ -1752,7 +1879,7 @@ describe('POST /v1/lists/:id/items', () => {
 
       const response = await postItem({ name: 'My Item', gtin: '4006381333932' })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(422)
       expect(body.metadata.issues?.[0]?.path).toBe('gtin')
     })
@@ -1761,9 +1888,12 @@ describe('POST /v1/lists/:id/items', () => {
       mockAuthChain()
       mockListAndOwner()
 
-      const response = await postItem({ itemId: ITEM_ID, customName: 'a'.repeat(MAX_CUSTOM_NAME_LENGTH + 1) })
+      const response = await postItem({
+        itemId: ITEM_ID,
+        customName: 'a'.repeat(MAX_CUSTOM_NAME_LENGTH + 1),
+      })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(422)
       expect(body.metadata.issues?.[0]?.path).toBe('customName')
       expect(body.metadata.issues?.[0]?.message).toBe(
@@ -1777,7 +1907,7 @@ describe('POST /v1/lists/:id/items', () => {
 
       const response = await postItem({ itemId: ITEM_ID, customUrl: 'http://shop.example.com/p/1' })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(422)
       expect(body.metadata.issues?.[0]?.path).toBe('customUrl')
       expect(body.metadata.issues?.[0]?.message).toBe('customUrl must use HTTPS')
@@ -1788,9 +1918,12 @@ describe('POST /v1/lists/:id/items', () => {
       mockAuthChain()
       mockListAndOwner()
 
-      const response = await postItem({ itemId: ITEM_ID, customUrl: `https://shop.example.com/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}` })
+      const response = await postItem({
+        itemId: ITEM_ID,
+        customUrl: `https://shop.example.com/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`,
+      })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(422)
       expect(body.metadata.issues?.[0]?.path).toBe('customUrl')
       expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
@@ -1821,14 +1954,16 @@ describe('POST /v1/lists/:id/items', () => {
         body: '{"name":"Lamp",',
       })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(400)
       expect(body.code).toBe('BAD_REQUEST')
     })
 
     it('returns 403 when the caller is not a contributor of the list', async () => {
       mockAuthChain()
-      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(MOCK_LIST, null) as never)
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+        rowWithOwner(MOCK_LIST, null) as never,
+      )
 
       const response = await postItem({ itemId: ITEM_ID })
 
@@ -1858,14 +1993,20 @@ describe('POST /v1/lists/:id/items', () => {
     })
 
     it('returns 401 when not authenticated', async () => {
-      const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { method: 'POST', body: { itemId: ITEM_ID } })
+      const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, {
+        method: 'POST',
+        body: { itemId: ITEM_ID },
+      })
 
       expect(response.status).toBe(401)
     })
   })
 
   describe('as multipart/form-data', () => {
-    async function postMultipart(fields: Record<string, string>, buffer: Buffer | null): Promise<Response> {
+    async function postMultipart(
+      fields: Record<string, string>,
+      buffer: Buffer | null,
+    ): Promise<Response> {
       const token = await generateTestToken(AUTH_USER.id)
       return apiMultipartRequest(`/v1/lists/${LIST_ID}/items`, {
         method: 'POST',
@@ -1882,7 +2023,10 @@ describe('POST /v1/lists/:id/items', () => {
       const tagValues = mockInsertOnce(undefined)
       const listItemValues = mockInsertOnce({ ...MOCK_LIST_ITEM, quantityDesired: 2 })
 
-      const response = await postMultipart({ name: 'My Item', tags: '["Gaming"]', quantityDesired: '2' }, IMAGE_BUFFER)
+      const response = await postMultipart(
+        { name: 'My Item', tags: '["Gaming"]', quantityDesired: '2' },
+        IMAGE_BUFFER,
+      )
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
@@ -1907,12 +2051,17 @@ describe('POST /v1/lists/:id/items', () => {
         image: IMAGE_ROW,
       } as never)
 
-      const response = await postMultipart({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL }, IMAGE_BUFFER)
+      const response = await postMultipart(
+        { name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL },
+        IMAGE_BUFFER,
+      )
 
       const body = listsAddItemResponseSchema.parse(await response.json())
       expect(response.status).toBe(201)
       expect(body.listItem.item.image?.id).toBe(IMAGE_ROW.id)
-      expect(itemSet).toHaveBeenCalledWith(expect.objectContaining({ imageId: expect.anything() as unknown }))
+      expect(itemSet).toHaveBeenCalledWith(
+        expect.objectContaining({ imageId: expect.anything() as unknown }),
+      )
       expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
     })
 
@@ -1951,7 +2100,10 @@ describe('POST /v1/lists/:id/items', () => {
       } as never)
       mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postMultipart({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL }, IMAGE_BUFFER)
+      const response = await postMultipart(
+        { name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL },
+        IMAGE_BUFFER,
+      )
 
       expect(response.status).toBe(201)
       expect(mockProcessImage).not.toHaveBeenCalled()
@@ -1998,7 +2150,7 @@ describe('POST /v1/lists/:id/items', () => {
       const oversized = Buffer.alloc(env.UPLOADS_MAX_SIZE_BYTES + UPLOAD_BODY_LIMIT_OVERFLOW_BYTES)
       const response = await postMultipart({ name: 'My Item' }, oversized)
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(413)
       expect(body.code).toBe('PAYLOAD_TOO_LARGE')
       expect(mockProcessImage).not.toHaveBeenCalled()
@@ -2025,26 +2177,31 @@ describe('POST /v1/lists/:id/items', () => {
       expect(mockDownloadPublicImage).toHaveBeenCalledWith(new URL(REMOTE_IMAGE_URL))
       expect(mockProcessImage).toHaveBeenCalledWith(IMAGE_BUFFER, AUTH_USER.id)
       expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ imageId: IMAGE_ROW.id }))
-      expect(itemValues).not.toHaveBeenCalledWith(expect.objectContaining({ imageUrl: expect.anything() as unknown }))
+      expect(itemValues).not.toHaveBeenCalledWith(
+        expect.objectContaining({ imageUrl: expect.anything() as unknown }),
+      )
     })
 
     it.each([
       { case: 'cannot be downloaded', downloaded: null, supported: true },
       { case: 'is not a supported image', downloaded: IMAGE_BUFFER, supported: false },
-    ])('still creates the item without an image when the image $case', async ({ downloaded, supported }) => {
-      mockAuthChain()
-      mockListAndOwner()
-      mockDownloadPublicImage.mockResolvedValueOnce(downloaded)
-      mockIsSupportedImage.mockResolvedValueOnce(supported)
-      const itemValues = mockInsertOnce({ ...MOCK_ITEM, name: 'Lamp' })
-      mockInsertOnce(MOCK_LIST_ITEM)
+    ])(
+      'still creates the item without an image when the image $case',
+      async ({ downloaded, supported }) => {
+        mockAuthChain()
+        mockListAndOwner()
+        mockDownloadPublicImage.mockResolvedValueOnce(downloaded)
+        mockIsSupportedImage.mockResolvedValueOnce(supported)
+        const itemValues = mockInsertOnce({ ...MOCK_ITEM, name: 'Lamp' })
+        mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postItem({ name: 'Lamp', imageUrl: REMOTE_IMAGE_URL })
+        const response = await postItem({ name: 'Lamp', imageUrl: REMOTE_IMAGE_URL })
 
-      expect(response.status).toBe(201)
-      expect(mockProcessImage).not.toHaveBeenCalled()
-      expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ imageId: null }))
-    })
+        expect(response.status).toBe(201)
+        expect(mockProcessImage).not.toHaveBeenCalled()
+        expect(itemValues).toHaveBeenCalledWith(expect.objectContaining({ imageId: null }))
+      },
+    )
 
     it.each(['http://cdn.tiny-shop.example/lamp.jpg', 'not a url', 'data:image/png;base64,AAAA'])(
       'returns 422 without downloading the image URL %s',
@@ -2054,7 +2211,7 @@ describe('POST /v1/lists/:id/items', () => {
 
         const response = await postItem({ name: 'Lamp', imageUrl })
 
-        const body = await response.json() as ErrorBody
+        const body = (await response.json()) as ErrorBody
         expect(response.status).toBe(422)
         expect(mockDownloadPublicImage).not.toHaveBeenCalled()
         expect(body.metadata.issues?.length).toBeGreaterThan(0)
@@ -2072,7 +2229,11 @@ describe('POST /v1/lists/:id/items', () => {
       } as never)
       mockInsertOnce(MOCK_LIST_ITEM)
 
-      const response = await postItem({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL, imageUrl: REMOTE_IMAGE_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        sourceUrl: SUBMITTED_URL,
+        imageUrl: REMOTE_IMAGE_URL,
+      })
 
       expect(response.status).toBe(201)
       expect(mockDownloadPublicImage).not.toHaveBeenCalled()
@@ -2093,12 +2254,18 @@ describe('POST /v1/lists/:id/items', () => {
         image: IMAGE_ROW,
       } as never)
 
-      const response = await postItem({ name: MOCK_ITEM.name, sourceUrl: SUBMITTED_URL, imageUrl: REMOTE_IMAGE_URL })
+      const response = await postItem({
+        name: MOCK_ITEM.name,
+        sourceUrl: SUBMITTED_URL,
+        imageUrl: REMOTE_IMAGE_URL,
+      })
 
       expect(response.status).toBe(201)
       expect(mockDownloadPublicImage).toHaveBeenCalledWith(new URL(REMOTE_IMAGE_URL))
       expect(mockProcessImage).toHaveBeenCalledWith(IMAGE_BUFFER, AUTH_USER.id)
-      expect(itemSet).toHaveBeenCalledWith(expect.objectContaining({ imageId: expect.anything() as unknown }))
+      expect(itemSet).toHaveBeenCalledWith(
+        expect.objectContaining({ imageId: expect.anything() as unknown }),
+      )
     })
 
     it('returns 422 when an imageUrl is sent together with an image file', async () => {
@@ -2113,7 +2280,7 @@ describe('POST /v1/lists/:id/items', () => {
         image: { buffer: IMAGE_BUFFER },
       })
 
-      const body = await response.json() as ErrorBody
+      const body = (await response.json()) as ErrorBody
       expect(response.status).toBe(422)
       expect(body.metadata.issues).toEqual([
         { path: 'imageUrl', message: IMAGE_URL_WITH_IMAGE_FILE_MESSAGE, code: 'custom' },
@@ -2147,9 +2314,14 @@ function listTagLink(tag: typeof TAG_GAMING_ROW): {
   updatedAt: Date
   tag: typeof TAG_GAMING_ROW
 } {
-  return { listId: LIST_ID, tagId: tag.id, createdAt: new Date('2024-02-01'), updatedAt: new Date('2024-02-01'), tag }
+  return {
+    listId: LIST_ID,
+    tagId: tag.id,
+    createdAt: new Date('2024-02-01'),
+    updatedAt: new Date('2024-02-01'),
+    tag,
+  }
 }
-
 
 describe('lists mapper hydrates tags', () => {
   beforeEach(() => {
@@ -2162,13 +2334,13 @@ describe('lists mapper hydrates tags', () => {
     mockAuthChain()
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...MOCK_LIST,
-      listUsers: [{ userId: AUTH_USER.id, role: "owner" as const, user: AUTH_USER }],
+      listUsers: [{ userId: AUTH_USER.id, role: 'owner' as const, user: AUTH_USER }],
       listTags: [listTagLink(TAG_GAMING_ROW)],
     } as never)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { token })
 
-    const body = await response.json() as { list: { tags: { slug: string }[] } }
+    const body = (await response.json()) as { list: { tags: { slug: string }[] } }
     expect(response.status).toBe(200)
     expect(body.list.tags).toHaveLength(1)
     expect(body.list.tags[0]?.slug).toBe('gaming')
@@ -2181,7 +2353,7 @@ describe('lists mapper hydrates tags', () => {
     vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
       {
         ...MOCK_LIST,
-        listUsers: [{ userId: AUTH_USER.id, role: "owner" as const, user: AUTH_USER }],
+        listUsers: [{ userId: AUTH_USER.id, role: 'owner' as const, user: AUTH_USER }],
         listTags: [listTagLink(TAG_READING_ROW)],
       },
     ] as never)
@@ -2190,7 +2362,7 @@ describe('lists mapper hydrates tags', () => {
 
     const response = await apiRequest('/v1/lists', { token })
 
-    const body = await response.json() as { items: { tags: { slug: string }[] }[] }
+    const body = (await response.json()) as { items: { tags: { slug: string }[] }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.tags[0]?.slug).toBe('reading')
   })
@@ -2251,7 +2423,9 @@ describe('list visibility', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
     mockOwnedListsSubquery([LIST_ID])
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(MOCK_LIST, AUTH_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(MOCK_LIST, AUTH_USER),
+    ] as never)
     mockCountChain(1)
     mockOwnedListsSubquery([LIST_ID])
 
@@ -2334,21 +2508,28 @@ describe('PUT /v1/lists/:id/visibility', () => {
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
   })
 
-  it.each([ListUserRoles.EDITOR, ListUserRoles.VIEWER])('returns 403 to a %s of the list', async (role) => {
-    const token = await generateTestToken(AUTH_USER.id)
-    mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(PRIVATE_LIST, role) as never)
+  it.each([ListUserRoles.EDITOR, ListUserRoles.VIEWER])(
+    'returns 403 to a %s of the list',
+    async (role) => {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+        rowWithMember(PRIVATE_LIST, role) as never,
+      )
 
-    const response = await putVisibility(token, { visibility: 'public' })
+      const response = await putVisibility(token, { visibility: 'public' })
 
-    expect(response.status).toBe(403)
-    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
-  })
+      expect(response.status).toBe(403)
+      expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+    },
+  )
 
   it('returns 404 to a user who is not a member of the list', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(PRIVATE_LIST, null) as never)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithOwner(PRIVATE_LIST, null) as never,
+    )
 
     const response = await putVisibility(token, { visibility: 'public' })
 
@@ -2369,7 +2550,9 @@ describe('PUT /v1/lists/:id/visibility', () => {
   it('returns 404 when the list is soft-deleted', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(DELETED_LIST, AUTH_USER) as never)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithOwner(DELETED_LIST, AUTH_USER) as never,
+    )
 
     const response = await putVisibility(token, { visibility: 'private' })
 
@@ -2446,7 +2629,10 @@ describe('GET /v1/lists/:id/items', () => {
     mockAuthChain()
     mockListAndOwner()
     vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce([
-      buildContributorListItemRow({ id: LIST_ITEM_ID, addedByUser: { ...AUTH_USER, avatarImage: null } }),
+      buildContributorListItemRow({
+        id: LIST_ITEM_ID,
+        addedByUser: { ...AUTH_USER, avatarImage: null },
+      }),
       buildContributorListItemRow({ id: OTHER_LIST_ITEM_ID, addedByUser: null }),
     ] as never)
 
@@ -2455,7 +2641,11 @@ describe('GET /v1/lists/:id/items', () => {
     const body = listsGetItemsResponseSchema.parse(await response.json())
     expect(response.status).toBe(200)
     expect(body.items.map((item) => item.id)).toEqual([LIST_ITEM_ID, OTHER_LIST_ITEM_ID])
-    expect(body.items[0]?.addedBy).toEqual({ id: AUTH_USER.id, username: AUTH_USER.username, avatar: null })
+    expect(body.items[0]?.addedBy).toEqual({
+      id: AUTH_USER.id,
+      username: AUTH_USER.username,
+      avatar: null,
+    })
     expect(body.items[1]?.addedBy).toBeNull()
     expect(body.items[0]?.name).toBe(MOCK_ITEM.name)
   })
@@ -2476,7 +2666,10 @@ describe('GET /v1/lists/:id/items', () => {
       '"list_items"."sort_order" ASC NULLS LAST',
       '"list_items"."created_at" asc',
     ])
-    expect(query.with.addedByUser).toEqual({ columns: { id: true, username: true }, with: { avatarImage: true } })
+    expect(query.with.addedByUser).toEqual({
+      columns: { id: true, username: true },
+      with: { avatarImage: true },
+    })
   })
 
   it('returns 200 with an empty array when the list has no item', async () => {
@@ -2493,7 +2686,9 @@ describe('GET /v1/lists/:id/items', () => {
   it('returns 200 to an editor of the list', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(MOCK_LIST, ListUserRoles.EDITOR) as never)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithMember(MOCK_LIST, ListUserRoles.EDITOR) as never,
+    )
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
 
@@ -2517,7 +2712,9 @@ describe('GET /v1/lists/:id/items', () => {
   it('returns 404 when the list is soft-deleted', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(DELETED_LIST, AUTH_USER) as never)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithOwner(DELETED_LIST, AUTH_USER) as never,
+    )
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/items`, { token })
 
@@ -2575,14 +2772,18 @@ describe('PUT /v1/lists/:id/items/order', () => {
     expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1)
     const { sortOrder } = set.mock.calls[0]?.[0] as { sortOrder: SQL }
     const query = new PgDialect().sqlToQuery(sortOrder)
-    expect(query.sql).toBe('CASE "list_items"."id" WHEN $1::uuid THEN $2::integer WHEN $3::uuid THEN $4::integer END')
+    expect(query.sql).toBe(
+      'CASE "list_items"."id" WHEN $1::uuid THEN $2::integer WHEN $3::uuid THEN $4::integer END',
+    )
     expect(query.params).toEqual([OTHER_LIST_ITEM_ID, 0, LIST_ITEM_ID, 1])
   })
 
   it('accepts the call from an editor of the list', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(MOCK_LIST, ListUserRoles.EDITOR) as never)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithMember(MOCK_LIST, ListUserRoles.EDITOR) as never,
+    )
     mockLockedListItemIds([LIST_ITEM_ID])
     mockSortOrderUpdate()
 
@@ -2611,7 +2812,7 @@ describe('PUT /v1/lists/:id/items/order', () => {
       body: { listItemIds: requestedIds },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('LIST_ITEMS_ORDER_MISMATCH')
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -2627,7 +2828,11 @@ describe('PUT /v1/lists/:id/items/order', () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
 
-    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, { method: 'PUT', token, body })
+    const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
+      method: 'PUT',
+      token,
+      body,
+    })
 
     expect(response.status).toBe(422)
     expect(vi.mocked(db.select)).not.toHaveBeenCalled()
@@ -2636,7 +2841,9 @@ describe('PUT /v1/lists/:id/items/order', () => {
   it('returns 403 to a viewer of the list', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithMember(MOCK_LIST, ListUserRoles.VIEWER) as never)
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithMember(MOCK_LIST, ListUserRoles.VIEWER) as never,
+    )
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
       method: 'PUT',
@@ -2677,7 +2884,9 @@ describe('PUT /v1/lists/:id/items/order', () => {
     mockListAndOwner()
     mockLockedListItemIds([LIST_ITEM_ID])
     vi.mocked(db.update).mockReturnValueOnce({
-      set: vi.fn().mockReturnValueOnce({ where: vi.fn().mockRejectedValueOnce(new Error('db down')) }),
+      set: vi
+        .fn()
+        .mockReturnValueOnce({ where: vi.fn().mockRejectedValueOnce(new Error('db down')) }),
     } as never)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/items/order`, {
