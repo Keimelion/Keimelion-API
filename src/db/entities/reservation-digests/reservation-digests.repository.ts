@@ -35,7 +35,9 @@ export interface ReservationDigestWindow {
 // A recipient's own reservations are not news to them: their SELF reservations, and for the owner
 // the proxy ones (no user, no guest token), which only the owner can create.
 // Deleted lists and deleted, banned or unverified accounts are skipped.
-export function findDueReservationDigests(window: ReservationDigestWindow): Promise<DueReservationDigest[]> {
+export function findDueReservationDigests(
+  window: ReservationDigestWindow,
+): Promise<DueReservationDigest[]> {
   const { sentAt, periodStart } = window
   const countedSince = sql`COALESCE(${reservationDigests.lastSentAt}, ${periodStart.toISOString()}::timestamptz)`
   return db

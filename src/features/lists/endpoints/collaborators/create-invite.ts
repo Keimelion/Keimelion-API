@@ -2,7 +2,10 @@ import { zValidator } from '@hono/zod-validator'
 import { collaboratorsCreateInviteRequestSchema } from '@keimelion/sdk/schemas'
 import { uuidParamSchema } from '../../../../shared/schemas/params.js'
 import { authMiddleware, getAuthUser } from '../../../../shared/middlewares/auth.js'
-import { getList, listOwnershipMiddleware } from '../../../../shared/middlewares/list-access.middleware.js'
+import {
+  getList,
+  listOwnershipMiddleware,
+} from '../../../../shared/middlewares/list-access.middleware.js'
 import { RATE_LIMITS } from '../../../../shared/utils/rate-limiter.js'
 import { validationErrorHandler } from '../../../../shared/utils/validation.js'
 import { jsonResult } from '../../../../shared/utils/response.js'

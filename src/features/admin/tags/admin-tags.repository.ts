@@ -12,17 +12,15 @@ import type { FilterInput } from '../../../shared/db/filter-parser.js'
 export const tagsEntity = defineEntity({
   idColumn: tags.id,
   sortable: {
-    name:      tags.name,
-    slug:      tags.slug,
+    name: tags.name,
+    slug: tags.slug,
     createdAt: tags.createdAt,
     updatedAt: tags.updatedAt,
   } satisfies Record<(typeof ADMIN_TAGS_SORT_FIELDS)[number], AnyColumn>,
-  defaultSort: [
-    { field: 'name', direction: 'asc' },
-  ],
+  defaultSort: [{ field: 'name', direction: 'asc' }],
   filterable: {
-    name:            { column: tags.name,            operators: ['eq', 'ilike'] },
-    slug:            { column: tags.slug,            operators: ['eq', 'ilike'] },
+    name: { column: tags.name, operators: ['eq', 'ilike'] },
+    slug: { column: tags.slug, operators: ['eq', 'ilike'] },
     createdByUserId: { column: tags.createdByUserId, operators: ['eq', 'isNull'] },
   },
 })
@@ -54,9 +52,6 @@ export function findAllTags(
 }
 
 export async function countTags(filters: ListTagsFilters): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(tags)
-    .where(buildTagsWhere(filters))
+  const [row] = await db.select({ count: count() }).from(tags).where(buildTagsWhere(filters))
   return row?.count ?? 0
 }

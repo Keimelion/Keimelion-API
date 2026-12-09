@@ -39,9 +39,7 @@ export function findCategoryByIdWithTranslations(
   })
 }
 
-export function findAllCategoriesOrdered(
-  locale: Locale,
-): Promise<CategoryRowWithResolvedName[]> {
+export function findAllCategoriesOrdered(locale: Locale): Promise<CategoryRowWithResolvedName[]> {
   return db
     .select({
       id: categories.id,

@@ -36,7 +36,10 @@ export async function buildCollaboratorsByListId(
   const result = new Map<string, CollaboratorSummary[]>()
   for (const [listId, bucket] of buckets) {
     bucket.sort(compareSortable)
-    result.set(listId, bucket.map((entry) => entry.summary))
+    result.set(
+      listId,
+      bucket.map((entry) => entry.summary),
+    )
   }
   return result
 }

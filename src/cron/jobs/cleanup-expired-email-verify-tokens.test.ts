@@ -58,7 +58,10 @@ describe('cleanup-expired-email-verify-tokens cron job', () => {
     cleanupExpiredEmailVerifyTokens.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Expired email verify token cleanup failed')
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      { error },
+      'Expired email verify token cleanup failed',
+    )
 
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 

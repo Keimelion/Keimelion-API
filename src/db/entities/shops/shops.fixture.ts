@@ -4,7 +4,13 @@ import { shops } from './shops.schema.js'
 const SHOP_FIXTURES = [
   { slug: 'amazon', name: 'Amazon', domain: 'amazon.fr', isAffiliated: true, sortOrder: 10 },
   { slug: 'fnac', name: 'Fnac', domain: 'fnac.com', isAffiliated: true, sortOrder: 20 },
-  { slug: 'decathlon', name: 'Decathlon', domain: 'decathlon.fr', isAffiliated: false, sortOrder: 30 },
+  {
+    slug: 'decathlon',
+    name: 'Decathlon',
+    domain: 'decathlon.fr',
+    isAffiliated: false,
+    sortOrder: 30,
+  },
   {
     slug: 'nature-et-decouvertes',
     name: 'Nature & Découvertes',

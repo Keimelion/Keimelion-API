@@ -52,7 +52,10 @@ describe('cleanup-expired-access-tokens cron job', () => {
     cleanupExpiredAccessTokens.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 5 }, 'Expired JWT cleanup completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 5 },
+      'Expired JWT cleanup completed',
+    )
   })
 
   it('logs zero deleted rows when no tokens are expired', async () => {
@@ -61,7 +64,10 @@ describe('cleanup-expired-access-tokens cron job', () => {
     cleanupExpiredAccessTokens.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 0 }, 'Expired JWT cleanup completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 0 },
+      'Expired JWT cleanup completed',
+    )
   })
 
   it('logs the error and continues when deleteExpiredAccessTokens throws', async () => {
@@ -73,12 +79,18 @@ describe('cleanup-expired-access-tokens cron job', () => {
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Expired JWT cleanup failed')
-    expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(expect.anything(), 'Expired JWT cleanup completed')
+    expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Expired JWT cleanup completed',
+    )
 
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(deleteExpiredAccessTokens)).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 2 }, 'Expired JWT cleanup completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 2 },
+      'Expired JWT cleanup completed',
+    )
   })
 
   it('overlap guard prevents concurrent runs', async () => {

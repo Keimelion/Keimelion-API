@@ -16,7 +16,10 @@ export async function deleteExpiredRefreshTokens(): Promise<number> {
   return deleted.length
 }
 
-export async function deleteAllUserRefreshTokens(userId: string, tx?: DbTransaction): Promise<void> {
+export async function deleteAllUserRefreshTokens(
+  userId: string,
+  tx?: DbTransaction,
+): Promise<void> {
   const client = tx ?? db
   await client.delete(refreshTokens).where(eq(refreshTokens.userId, userId))
 }

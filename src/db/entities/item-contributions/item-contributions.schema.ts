@@ -6,13 +6,18 @@ import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { items } from '../items/items.schema.js'
 import { users } from '../users/users.schema.js'
 
-export const itemContributionActionEnum = pgEnum('item_contribution_action', ITEM_CONTRIBUTION_ACTION_VALUES)
+export const itemContributionActionEnum = pgEnum(
+  'item_contribution_action',
+  ITEM_CONTRIBUTION_ACTION_VALUES,
+)
 
 export const itemContributions = pgTable(
   'item_contributions',
   {
     id: uuidPrimaryKey(),
-    itemId: uuid('item_id').notNull().references(() => items.id, { onDelete: 'cascade' }),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => items.id, { onDelete: 'cascade' }),
     userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
     action: itemContributionActionEnum('action').notNull(),
     changes: jsonb('changes').$type<ItemContributionChangesParsed>().notNull(),

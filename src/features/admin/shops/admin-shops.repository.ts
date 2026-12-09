@@ -14,20 +14,20 @@ import type { ItemSourceWithItem } from './admin-shops.mapper.js'
 export const shopsEntity = defineEntity({
   idColumn: shops.id,
   sortable: {
-    name:      shops.name,
-    slug:      shops.slug,
+    name: shops.name,
+    slug: shops.slug,
     sortOrder: shops.sortOrder,
     createdAt: shops.createdAt,
     updatedAt: shops.updatedAt,
   } satisfies Record<(typeof ADMIN_SHOPS_SORT_FIELDS)[number], AnyColumn>,
   defaultSort: [
     { field: 'sortOrder', direction: 'asc' },
-    { field: 'name',      direction: 'asc' },
+    { field: 'name', direction: 'asc' },
   ],
   filterable: {
-    name:         { column: shops.name,         operators: ['eq', 'ilike'] },
-    slug:         { column: shops.slug,         operators: ['eq', 'ilike'] },
-    domain:       { column: shops.domain,       operators: ['eq', 'ilike', 'isNull'] },
+    name: { column: shops.name, operators: ['eq', 'ilike'] },
+    slug: { column: shops.slug, operators: ['eq', 'ilike'] },
+    domain: { column: shops.domain, operators: ['eq', 'ilike', 'isNull'] },
     isAffiliated: { column: shops.isAffiliated, operators: ['eq'], valueType: 'boolean' },
   },
 })
@@ -45,7 +45,10 @@ function buildShopsWhere(filters: ListShopsFilters): SQL | undefined {
   return shopsEntity.buildWhere(generic)
 }
 
-export function findAllShops(input: PaginationQueryParsed, filters: ListShopsFilters): Promise<Shop[]> {
+export function findAllShops(
+  input: PaginationQueryParsed,
+  filters: ListShopsFilters,
+): Promise<Shop[]> {
   const offset = getOffset(input)
   return db.query.shops.findMany({
     where: buildShopsWhere(filters),
@@ -56,10 +59,7 @@ export function findAllShops(input: PaginationQueryParsed, filters: ListShopsFil
 }
 
 export async function countShops(filters: ListShopsFilters): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(shops)
-    .where(buildShopsWhere(filters))
+  const [row] = await db.select({ count: count() }).from(shops).where(buildShopsWhere(filters))
   return row?.count ?? 0
 }
 

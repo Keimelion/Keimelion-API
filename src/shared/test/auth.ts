@@ -11,7 +11,10 @@ interface GenerateTokenOptions {
   expired?: boolean
 }
 
-export async function generateTestToken(userId: string, options: GenerateTokenOptions = {}): Promise<string> {
+export async function generateTestToken(
+  userId: string,
+  options: GenerateTokenOptions = {},
+): Promise<string> {
   const { role = 'user', includeJti = true, expired = false } = options
   const secret = new TextEncoder().encode(TEST_JWT_SECRET)
   const now = Math.floor(Date.now() / 1000)

@@ -60,7 +60,9 @@ export interface UpdateItemInput extends Omit<AdminItemsUpdateRequestParsed, 'cl
 
 type CreateSourceInput = AdminItemsCreateRequestParsed['sources'][number]
 type SourceWrite = Omit<InsertItemSourceInput, 'itemId' | 'createdByUserId'>
-type ItemPatch = Partial<Pick<typeof items.$inferInsert, 'name' | 'description' | 'gtin' | 'imageId'>>
+type ItemPatch = Partial<
+  Pick<typeof items.$inferInsert, 'name' | 'description' | 'gtin' | 'imageId'>
+>
 
 interface ItemUpdateWrite {
   adminId: string
@@ -95,28 +97,34 @@ export async function createItem(
   if ('errorCode' in imageOutcome) return serviceError(imageOutcome.errorCode)
   const newImageId = imageOutcome.image?.id ?? null
 
-  const outcome = await runWrite(() => runWithImageRollback(newImageId, ADMIN_ITEM_CREATE_CONTEXT, () =>
-    db.transaction(async (tx) => {
-      const item = await insertItem(
-        {
-          name: input.name,
-          description: input.description,
-          gtin: input.gtin,
-          imageId: newImageId,
-          createdByUserId: null,
-        },
-        tx,
-      )
-      if (!item) return undefined
+  const outcome = await runWrite(
+    () =>
+      runWithImageRollback(newImageId, ADMIN_ITEM_CREATE_CONTEXT, () =>
+        db.transaction(async (tx) => {
+          const item = await insertItem(
+            {
+              name: input.name,
+              description: input.description,
+              gtin: input.gtin,
+              imageId: newImageId,
+              createdByUserId: null,
+            },
+            tx,
+          )
+          if (!item) return undefined
 
-      await insertSources(item.id, sources, tx)
-      await writeItemRelations({ itemId: item.id, tagCreatorId: null, relations }, tx)
-      return item
-    }),
-  ), {
-    uniqueErrorCodeByConstraint: { [ITEM_SOURCES_ITEM_SHOP_UNIQUE_INDEX]: ErrorCode.DUPLICATE_SHOP_FOR_ITEM },
-    foreignKeyErrorCode: ErrorCode.NOT_FOUND,
-  })
+          await insertSources(item.id, sources, tx)
+          await writeItemRelations({ itemId: item.id, tagCreatorId: null, relations }, tx)
+          return item
+        }),
+      ),
+    {
+      uniqueErrorCodeByConstraint: {
+        [ITEM_SOURCES_ITEM_SHOP_UNIQUE_INDEX]: ErrorCode.DUPLICATE_SHOP_FOR_ITEM,
+      },
+      foreignKeyErrorCode: ErrorCode.NOT_FOUND,
+    },
+  )
 
   if ('errorCode' in outcome) return serviceError(outcome.errorCode)
 
@@ -132,7 +140,10 @@ export async function listItems(
   input: ListItemsInput,
   locale: Locale,
 ): Promise<ServiceResult<PaginatedResponse<AdminItem>>> {
-  const [rows, total] = await Promise.all([findAllItemsWithSources(input, input), countItems(input)])
+  const [rows, total] = await Promise.all([
+    findAllItemsWithSources(input, input),
+    countItems(input),
+  ])
   const countByItemId = await countReservationsByItemIds(rows.map((row) => row.id))
 
   return {
@@ -179,7 +190,12 @@ export async function updateItemById(
 
   const { categories, tags } = input
   const hasImageChange = input.imageBuffer !== null || input.clearImage
-  if (Object.keys(fieldPatch).length === 0 && categories === undefined && tags === undefined && !hasImageChange) {
+  if (
+    Object.keys(fieldPatch).length === 0 &&
+    categories === undefined &&
+    tags === undefined &&
+    !hasImageChange
+  ) {
     return serviceError(ErrorCode.NO_FIELDS_TO_UPDATE)
   }
 
@@ -192,9 +208,11 @@ export async function updateItemById(
 
   const patch: ItemPatch = hasImageChange ? { ...fieldPatch, imageId: newImageId } : fieldPatch
   const update: ItemUpdateWrite = { adminId, itemId: id, patch, relations }
-  const outcome = await runWrite(() => runWithImageRollback(newImageId, ADMIN_ITEM_UPDATE_CONTEXT, () =>
-    db.transaction((tx) => writeItemUpdate(update, tx)),
-  ))
+  const outcome = await runWrite(() =>
+    runWithImageRollback(newImageId, ADMIN_ITEM_UPDATE_CONTEXT, () =>
+      db.transaction((tx) => writeItemUpdate(update, tx)),
+    ),
+  )
   if ('errorCode' in outcome) return serviceError(outcome.errorCode)
   if ('notFound' in outcome.row) return serviceError(ErrorCode.NOT_FOUND)
   const { previous, updated } = outcome.row.written
@@ -215,7 +233,9 @@ export async function deleteItemById(
   const outcome = await db.transaction(async (tx) => {
     const refCount = await countListItemsReferencing(id, tx)
     if (refCount > 0) {
-      return serviceError(ErrorCode.CONFLICT, { message: `Item referenced by ${String(refCount)} list_items` })
+      return serviceError(ErrorCode.CONFLICT, {
+        message: `Item referenced by ${String(refCount)} list_items`,
+      })
     }
 
     const row = await deleteItem(id, tx)
@@ -231,7 +251,10 @@ export async function deleteItemById(
   return { data: { message: 'Item deleted successfully' }, httpStatus: HttpStatus.OK }
 }
 
-async function writeItemUpdate(update: ItemUpdateWrite, tx: DbTransaction): Promise<ItemUpdateOutcome> {
+async function writeItemUpdate(
+  update: ItemUpdateWrite,
+  tx: DbTransaction,
+): Promise<ItemUpdateOutcome> {
   const { adminId, itemId, patch, relations } = update
   // FOR UPDATE upfront: the patch may change gtin (a key column), see ItemLockStrength.
   const previous = await findItemByIdForUpdate(itemId, 'update', tx)

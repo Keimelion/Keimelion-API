@@ -38,7 +38,11 @@ export async function insertShop(fields: ShopWrite): Promise<Shop | undefined> {
   return row
 }
 
-export async function updateShop(id: string, fields: Partial<ShopWrite>, tx: DbTransaction): Promise<Shop | undefined> {
+export async function updateShop(
+  id: string,
+  fields: Partial<ShopWrite>,
+  tx: DbTransaction,
+): Promise<Shop | undefined> {
   const [row] = await tx.update(shops).set(fields).where(eq(shops.id, id)).returning()
   return row
 }

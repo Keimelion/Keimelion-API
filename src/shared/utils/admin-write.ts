@@ -1,5 +1,9 @@
 import { ErrorCode } from '@keimelion/sdk/enums'
-import { findPgConstraintName, isPgUniqueViolation, isPgForeignKeyViolation } from '../db/pg-errors.js'
+import {
+  findPgConstraintName,
+  isPgUniqueViolation,
+  isPgForeignKeyViolation,
+} from '../db/pg-errors.js'
 
 export type WriteOutcome<T> = { row: T } | { errorCode: ErrorCode }
 

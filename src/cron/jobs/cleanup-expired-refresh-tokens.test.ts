@@ -52,7 +52,10 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
     cleanupExpiredRefreshTokens.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 5 }, 'Expired refresh token cleanup completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 5 },
+      'Expired refresh token cleanup completed',
+    )
   })
 
   it('logs zero deleted rows when no tokens are expired', async () => {
@@ -61,7 +64,10 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
     cleanupExpiredRefreshTokens.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 0 }, 'Expired refresh token cleanup completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 0 },
+      'Expired refresh token cleanup completed',
+    )
   })
 
   it('logs the error and continues when deleteExpiredRefreshTokens throws', async () => {
@@ -72,13 +78,22 @@ describe('cleanup-expired-refresh-tokens cron job', () => {
     cleanupExpiredRefreshTokens.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Expired refresh token cleanup failed')
-    expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(expect.anything(), 'Expired refresh token cleanup completed')
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      { error },
+      'Expired refresh token cleanup failed',
+    )
+    expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Expired refresh token cleanup completed',
+    )
 
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
     expect(vi.mocked(deleteExpiredRefreshTokens)).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 2 }, 'Expired refresh token cleanup completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 2 },
+      'Expired refresh token cleanup completed',
+    )
   })
 
   it('overlap guard prevents concurrent runs', async () => {

@@ -15,16 +15,16 @@ import type { FilterInput } from '../../../shared/db/filter-parser.js'
 export const itemsEntity = defineEntity({
   idColumn: items.id,
   sortable: {
-    name:      items.name,
+    name: items.name,
     createdAt: items.createdAt,
     updatedAt: items.updatedAt,
   } satisfies Record<(typeof ADMIN_ITEMS_SORT_FIELDS)[number], AnyColumn>,
   defaultSort: [{ field: 'createdAt', direction: 'desc' }],
   filterable: {
-    id:              { column: items.id,              operators: ['eq', 'in'] },
-    name:            { column: items.name,            operators: ['eq', 'ilike'] },
+    id: { column: items.id, operators: ['eq', 'in'] },
+    name: { column: items.name, operators: ['eq', 'ilike'] },
     createdByUserId: { column: items.createdByUserId, operators: ['eq', 'isNull'] },
-    createdAt:       { column: items.createdAt,       operators: ['gte', 'lte', 'between'], valueType: 'date' },
+    createdAt: { column: items.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
   },
 })
 
@@ -75,9 +75,6 @@ export function findItemByIdWithSourcesAndContributions(
 }
 
 export async function countItems(filters: ListItemsFilters): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(items)
-    .where(buildItemsWhere(filters))
+  const [row] = await db.select({ count: count() }).from(items).where(buildItemsWhere(filters))
   return row?.count ?? 0
 }

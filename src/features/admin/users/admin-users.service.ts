@@ -28,7 +28,11 @@ import {
   adminInsertUser,
   renewStaffInvitationToken,
 } from './admin-users.repository.js'
-import { findUserById, findUserByIdWithAvatar, softDeleteUser } from '../../../db/entities/users/users.repository.js'
+import {
+  findUserById,
+  findUserByIdWithAvatar,
+  softDeleteUser,
+} from '../../../db/entities/users/users.repository.js'
 import { revokeAllUserSessions } from '../../../shared/db/user-sessions.js'
 import { cleanupReplacedImage } from '../../uploads/images.service.js'
 import { toAdminUser } from './admin-users.mapper.js'
@@ -104,7 +108,8 @@ export async function resendStaffInvitation(
   const targetUser = await findUserByIdWithAvatar(targetUserId)
 
   if (!targetUser) return serviceError(ErrorCode.NOT_FOUND)
-  if (!isStaffRole(targetUser.role)) return serviceError(ErrorCode.STAFF_INVITATION_NOT_STAFF_ACCOUNT)
+  if (!isStaffRole(targetUser.role))
+    return serviceError(ErrorCode.STAFF_INVITATION_NOT_STAFF_ACCOUNT)
 
   const invitationToken = generateStaffInvitationToken()
   const renewedUser = await renewStaffInvitationToken(targetUserId, {
@@ -114,8 +119,16 @@ export async function resendStaffInvitation(
 
   if (!renewedUser) return serviceError(ErrorCode.STAFF_INVITATION_NOT_PENDING)
 
-  logger.warn({ adminId, targetUserId, action: AdminAction.RESEND_STAFF_INVITATION, role: targetUser.role })
-  sendStaffInvitationEmail({ email: renewedUser.email, role: targetUser.role }, invitationToken.rawToken)
+  logger.warn({
+    adminId,
+    targetUserId,
+    action: AdminAction.RESEND_STAFF_INVITATION,
+    role: targetUser.role,
+  })
+  sendStaffInvitationEmail(
+    { email: renewedUser.email, role: targetUser.role },
+    invitationToken.rawToken,
+  )
 
   // An invited account never signed in: it holds no reservation
   const user = toAdminUser({ ...renewedUser, avatarImage: targetUser.avatarImage }, 0)
@@ -126,7 +139,9 @@ export async function resendStaffInvitation(
   }
 }
 
-export async function listUsers(input: ListUsersInput): Promise<ServiceResult<PaginatedResponse<AdminUser>>> {
+export async function listUsers(
+  input: ListUsersInput,
+): Promise<ServiceResult<PaginatedResponse<AdminUser>>> {
   const [userRows, total] = await Promise.all([findAllUsers(input, input), countUsers(input)])
   const countByUserId = await countReservationsByUserIds(userRows.map((row) => row.id))
 
@@ -172,7 +187,9 @@ export async function updateUser(
 
   // A pending invitation is a staff invitation: it would otherwise stay invited with no way out
   const isDemotingInvitedStaff =
-    targetUser.userStatus === UserStatuses.INVITED && input.role !== undefined && !isStaffRole(input.role)
+    targetUser.userStatus === UserStatuses.INVITED &&
+    input.role !== undefined &&
+    !isStaffRole(input.role)
   if (isDemotingInvitedStaff) return serviceError(ErrorCode.INVALID_OPERATION)
 
   const shouldRevoke = input.role !== undefined && input.role !== targetUser.role
@@ -191,7 +208,11 @@ export async function updateUser(
   if (!updatedRow) {
     return serviceError(ErrorCode.USER_UPDATE_FAILED)
   }
-  await cleanupReplacedImage(targetUser.avatarImageId, updatedRow.avatarImageId, 'admin.update_user')
+  await cleanupReplacedImage(
+    targetUser.avatarImageId,
+    updatedRow.avatarImageId,
+    'admin.update_user',
+  )
 
   const reservationsCount = await countReservationsForUser(targetUserId)
   const avatarImage = updatedRow.avatarImageId === null ? null : targetUser.avatarImage
@@ -208,7 +229,10 @@ export async function updateUser(
   return { data: { user: updatedUser }, httpStatus: HttpStatus.OK }
 }
 
-export async function deleteUser(adminId: string, targetUserId: string): Promise<ServiceResult<{ message: string }>> {
+export async function deleteUser(
+  adminId: string,
+  targetUserId: string,
+): Promise<ServiceResult<{ message: string }>> {
   if (targetUserId === adminId) {
     return serviceError(ErrorCode.FORBIDDEN)
   }
@@ -249,7 +273,10 @@ function exposeTokenOutsideProduction(rawToken: string): DevPasswordResetToken {
 }
 
 // The recipient's language is unknown: the invitation goes out in the default email locale
-function sendStaffInvitationEmail(recipient: StaffInvitationRecipient, setPasswordToken: string): void {
+function sendStaffInvitationEmail(
+  recipient: StaffInvitationRecipient,
+  setPasswordToken: string,
+): void {
   sendMailInBackground(STAFF_INVITATION_EMAIL_FAILED_EVENT, () => ({
     to: recipient.email,
     ...buildStaffInvitationEmail({

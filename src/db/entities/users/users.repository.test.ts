@@ -21,7 +21,10 @@ describe('clearExpiredEmailVerifyTokens', () => {
 
     const where = new PgDialect().sqlToQuery(whereSpy.mock.calls[0]?.[0] as SQL)
     expect(clearedCount).toBe(2)
-    expect(setSpy).toHaveBeenCalledExactlyOnceWith({ emailVerifyToken: null, emailVerifyTokenExpiresAt: null })
+    expect(setSpy).toHaveBeenCalledExactlyOnceWith({
+      emailVerifyToken: null,
+      emailVerifyTokenExpiresAt: null,
+    })
     expect(where.sql).toBe('"users"."email_verify_token_expires_at" < $1')
     expect(where.params).toEqual([now.toISOString()])
   })

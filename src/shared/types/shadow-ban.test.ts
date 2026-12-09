@@ -20,7 +20,10 @@ interface Member {
   user: AccountState | null
 }
 
-function buildList(owner: AccountState | null, visibility: ListVisibility = ListVisibilities.PUBLIC): {
+function buildList(
+  owner: AccountState | null,
+  visibility: ListVisibility = ListVisibilities.PUBLIC,
+): {
   visibility: ListVisibility
   listUsers: Member[]
 } {

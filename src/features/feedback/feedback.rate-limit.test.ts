@@ -16,7 +16,7 @@ describe('POST /v1/feedback — dedicated rate limiter', () => {
       vi.importActual<typeof HonoRateLimiter>('hono-rate-limiter'),
     )
     vi.resetModules()
-    appModule = await import('../../app.js') as unknown as AppModule
+    appModule = (await import('../../app.js')) as unknown as AppModule
   })
 
   afterAll(() => {
@@ -55,7 +55,7 @@ describe('POST /v1/feedback — dedicated rate limiter', () => {
     expect(retryAfter).not.toBeNull()
     expect(Number.parseInt(retryAfter ?? '0', 10)).toBeGreaterThan(0)
 
-    const body = await limited.json() as { code: string }
+    const body = (await limited.json()) as { code: string }
     expect(body.code).toBe('RATE_LIMIT_EXCEEDED')
   })
 

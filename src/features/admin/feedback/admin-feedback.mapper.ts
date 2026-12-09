@@ -12,6 +12,8 @@ export interface FeedbackRowWithUser extends Feedback {
 export function toAdminFeedback(row: FeedbackRowWithUser): AdminFeedback {
   return {
     ...toFeedbackDetail(row),
-    user: row.user ? { id: row.user.id, username: row.user.username ?? null, email: row.user.email } : null,
+    user: row.user
+      ? { id: row.user.id, username: row.user.username ?? null, email: row.user.email }
+      : null,
   }
 }

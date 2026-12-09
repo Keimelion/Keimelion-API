@@ -23,5 +23,8 @@ export async function resolveSubmittedUrl(submittedUrl: string): Promise<Resolve
 
 export async function lookupSourceUrl(submittedUrl: string): Promise<SourceUrlLookup> {
   const sourceUrl = await resolveSubmittedUrl(submittedUrl)
-  return { sourceUrl, urlHolder: (await findItemSourceBySourceUrl(sourceUrl.urlFields.sourceUrl)) ?? null }
+  return {
+    sourceUrl,
+    urlHolder: (await findItemSourceBySourceUrl(sourceUrl.urlFields.sourceUrl)) ?? null,
+  }
 }

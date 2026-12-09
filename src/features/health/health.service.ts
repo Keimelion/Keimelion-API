@@ -23,7 +23,12 @@ export async function checkHealth(): Promise<HealthCheckResult> {
     }
   } catch {
     return {
-      data: { status: HealthStatuses.DEGRADED, database: DatabaseHealthStatuses.ERROR, timestamp, version },
+      data: {
+        status: HealthStatuses.DEGRADED,
+        database: DatabaseHealthStatuses.ERROR,
+        timestamp,
+        version,
+      },
       httpStatus: HttpStatus.INTERNAL_SERVER_ERROR,
     }
   }

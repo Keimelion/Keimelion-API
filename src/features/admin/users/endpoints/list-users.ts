@@ -15,14 +15,19 @@ export interface ListUsersInput extends AdminUsersListQueryParsed {
 }
 
 export function mountListUsers(router: FeatureRouter): void {
-  router.get('/', ...adminOnly, zValidator('query', adminUsersListQuerySchema, validationErrorHandler), async (context) => {
-    const query = context.req.valid('query')
-    const genericFilters = usersEntity.validateFilters(context.req.url)
+  router.get(
+    '/',
+    ...adminOnly,
+    zValidator('query', adminUsersListQuerySchema, validationErrorHandler),
+    async (context) => {
+      const query = context.req.valid('query')
+      const genericFilters = usersEntity.validateFilters(context.req.url)
 
-    if (genericFilters === null) {
-      return sendError(ErrorCode.UNPROCESSABLE_ENTITY)
-    }
+      if (genericFilters === null) {
+        return sendError(ErrorCode.UNPROCESSABLE_ENTITY)
+      }
 
-    return jsonResult(context, await listUsers({ ...query, genericFilters }))
-  })
+      return jsonResult(context, await listUsers({ ...query, genericFilters }))
+    },
+  )
 }

@@ -15,15 +15,20 @@ const multipartRegisterSchema = registerRequestSchema.extend({
 })
 
 export function mountRegister(router: FeatureRouter): void {
-  router.post('/register', RATE_LIMITS.STANDARD(), multipartOnly(RATE_LIMITS.UPLOAD()), async (context) => {
-    const parsed = await parseJsonOrMultipart(context, {
-      jsonSchema: registerRequestSchema,
-      multipartSchema: multipartRegisterSchema,
-    })
-    if (!parsed.ok) {
-      return sendParseFailure(parsed)
-    }
-    const emailLocale = resolveEmailLocale(context.req.header('Accept-Language'))
-    return jsonResult(context, await registerUser(parsed.data, emailLocale, parsed.imageBuffer))
-  })
+  router.post(
+    '/register',
+    RATE_LIMITS.STANDARD(),
+    multipartOnly(RATE_LIMITS.UPLOAD()),
+    async (context) => {
+      const parsed = await parseJsonOrMultipart(context, {
+        jsonSchema: registerRequestSchema,
+        multipartSchema: multipartRegisterSchema,
+      })
+      if (!parsed.ok) {
+        return sendParseFailure(parsed)
+      }
+      const emailLocale = resolveEmailLocale(context.req.header('Accept-Language'))
+      return jsonResult(context, await registerUser(parsed.data, emailLocale, parsed.imageBuffer))
+    },
+  )
 }

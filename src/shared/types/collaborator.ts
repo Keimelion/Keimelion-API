@@ -55,13 +55,19 @@ export function toInviteSummary(row: ListInvite, now: Date): CollaboratorSummary
     inviteId: row.id,
     user: null,
     invitedEmail: row.invitedEmail,
-    status: row.inviteStatus === InviteStatuses.PENDING && isPastExpiry ? InviteStatuses.EXPIRED : row.inviteStatus,
+    status:
+      row.inviteStatus === InviteStatuses.PENDING && isPastExpiry
+        ? InviteStatuses.EXPIRED
+        : row.inviteStatus,
     role: row.role,
     expiresAt: row.inviteTokenExpiresAt,
   }
 }
 
-export function toInviteDetail(row: ListInvite, user: UserRowWithAvatar | null = null): CollaboratorDetail {
+export function toInviteDetail(
+  row: ListInvite,
+  user: UserRowWithAvatar | null = null,
+): CollaboratorDetail {
   return {
     id: row.id,
     listId: row.listId,
@@ -80,7 +86,11 @@ export function toReceivedInviteSummary(row: ReceivedInviteRow): ReceivedInviteS
   const { invitedByUser } = row
   return {
     id: row.id,
-    list: { id: row.list.id, title: row.list.title, occasionTypeId: row.list.occasionTypeId ?? null },
+    list: {
+      id: row.list.id,
+      title: row.list.title,
+      occasionTypeId: row.list.occasionTypeId ?? null,
+    },
     inviter: invitedByUser && !invitedByUser.deletedAt ? toInviter(invitedByUser) : null,
     invitedEmail: row.invitedEmail,
     role: row.role,

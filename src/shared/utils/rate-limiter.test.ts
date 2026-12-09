@@ -11,16 +11,24 @@ import type { AppVariables } from '../types/app.js'
 describe('jsonFieldOnly', () => {
   const rejectingLimiter = vi.fn<MiddlewareHandler>()
 
-  function postJson(body: string | FormData, contentType: string | null = 'application/json'): Promise<Response> {
+  function postJson(
+    body: string | FormData,
+    contentType: string | null = 'application/json',
+  ): Promise<Response> {
     const app = new Hono()
-    app.post('/', jsonFieldOnly('imageUrl', rejectingLimiter), (context) => context.body(null, HttpStatus.NO_CONTENT))
-    const headers: Record<string, string> = contentType === null ? {} : { 'Content-Type': contentType }
+    app.post('/', jsonFieldOnly('imageUrl', rejectingLimiter), (context) =>
+      context.body(null, HttpStatus.NO_CONTENT),
+    )
+    const headers: Record<string, string> =
+      contentType === null ? {} : { 'Content-Type': contentType }
     return Promise.resolve(app.request('/', { method: 'POST', headers, body }))
   }
 
   beforeEach(() => {
     vi.clearAllMocks()
-    rejectingLimiter.mockImplementation(() => Promise.resolve(sendError(ErrorCode.RATE_LIMIT_EXCEEDED)))
+    rejectingLimiter.mockImplementation(() =>
+      Promise.resolve(sendError(ErrorCode.RATE_LIMIT_EXCEEDED)),
+    )
   })
 
   it('applies the wrapped middleware to JSON bodies carrying the field', async () => {
@@ -33,7 +41,10 @@ describe('jsonFieldOnly', () => {
   it.each(['text/plain', null])(
     'applies the wrapped middleware to a non-multipart body carrying the field with Content-Type %s',
     async (contentType) => {
-      const response = await postJson('{"name":"Lamp","imageUrl":"https://cdn.example/a.jpg"}', contentType)
+      const response = await postJson(
+        '{"name":"Lamp","imageUrl":"https://cdn.example/a.jpg"}',
+        contentType,
+      )
 
       expect(response.status).toBe(HttpStatus.TOO_MANY_REQUESTS)
       expect(rejectingLimiter).toHaveBeenCalledOnce()
@@ -52,7 +63,9 @@ describe('jsonFieldOnly', () => {
 
   it('skips the wrapped middleware and leaves the body readable when the field is absent', async () => {
     const app = new Hono()
-    app.post('/', jsonFieldOnly('imageUrl', rejectingLimiter), async (context) => context.json(await context.req.json()))
+    app.post('/', jsonFieldOnly('imageUrl', rejectingLimiter), async (context) =>
+      context.json(await context.req.json()),
+    )
 
     const response = await app.request('/', {
       method: 'POST',
@@ -83,7 +96,9 @@ describe('multipartOnly', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    rejectingLimiter.mockImplementation(() => Promise.resolve(sendError(ErrorCode.RATE_LIMIT_EXCEEDED)))
+    rejectingLimiter.mockImplementation(() =>
+      Promise.resolve(sendError(ErrorCode.RATE_LIMIT_EXCEEDED)),
+    )
   })
 
   it('applies the wrapped middleware to multipart requests', async () => {

@@ -19,7 +19,9 @@ export const lists = pgTable(
   'lists',
   {
     id: uuidPrimaryKey(),
-    occasionTypeId: uuid('occasion_type_id').references(() => occasionTypes.id, { onDelete: 'set null' }),
+    occasionTypeId: uuid('occasion_type_id').references(() => occasionTypes.id, {
+      onDelete: 'set null',
+    }),
     title: nonEmptyVarchar('title', 200).notNull(),
     slug: slugVarchar('slug', 80).notNull().unique(),
     description: text('description'),

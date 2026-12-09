@@ -34,7 +34,9 @@ interface SourceShopAndUrlPatch extends Partial<SourceUrlFields> {
 // A missing item or shop surfaces as a FK violation, a second source on the same shop as a unique violation.
 // A URL already held by another source falls back to CONFLICT.
 const SOURCE_WRITE_ERRORS = {
-  uniqueErrorCodeByConstraint: { [ITEM_SOURCES_ITEM_SHOP_UNIQUE_INDEX]: ErrorCode.DUPLICATE_SHOP_FOR_ITEM },
+  uniqueErrorCodeByConstraint: {
+    [ITEM_SOURCES_ITEM_SHOP_UNIQUE_INDEX]: ErrorCode.DUPLICATE_SHOP_FOR_ITEM,
+  },
   foreignKeyErrorCode: ErrorCode.NOT_FOUND,
 }
 
@@ -102,7 +104,9 @@ export async function deleteItemSourceById(
   const outcome = await db.transaction(async (tx) => {
     const remaining = await countItemSourcesByItemId(itemId, tx)
     if (remaining <= 1) {
-      return serviceError(ErrorCode.CONFLICT, { message: 'Cannot remove the last source of an item' })
+      return serviceError(ErrorCode.CONFLICT, {
+        message: 'Cannot remove the last source of an item',
+      })
     }
 
     await deleteItemSource(sourceId, tx)
@@ -123,11 +127,17 @@ async function buildShopAndUrlPatch(
 ): Promise<SourceShopAndUrlPatch> {
   if (input.shopId === undefined && input.sourceUrl === undefined) return {}
 
-  const submittedUrl = input.sourceUrl === undefined ? existingSource.originalUrl ?? existingSource.sourceUrl : input.sourceUrl
+  const submittedUrl =
+    input.sourceUrl === undefined
+      ? (existingSource.originalUrl ?? existingSource.sourceUrl)
+      : input.sourceUrl
   const shop =
     input.shopId === null
       ? null
-      : await resolveSourceShop({ shopId: input.shopId ?? existingSource.shopId, sourceUrl: submittedUrl })
+      : await resolveSourceShop({
+          shopId: input.shopId ?? existingSource.shopId,
+          sourceUrl: submittedUrl,
+        })
 
   return {
     shopId: selectShopIdPatch(existingSource, input, shop),

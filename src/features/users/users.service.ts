@@ -11,11 +11,21 @@ import type {
 import { serviceError } from '../../shared/utils/response.js'
 import { pickDefined } from '../../shared/utils/partial-update.js'
 import { hashPassword, verifyPassword } from '../../shared/utils/hash.js'
-import { findUserById, findUserByIdWithAvatar, anonymizeUser, updatePasswordHash, insertDeletionAudit } from '../../db/entities/users/users.repository.js'
+import {
+  findUserById,
+  findUserByIdWithAvatar,
+  anonymizeUser,
+  updatePasswordHash,
+  insertDeletionAudit,
+} from '../../db/entities/users/users.repository.js'
 import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
 import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
-import { cleanupReplacedImage, processOptionalImage, runWithImageRollback } from '../uploads/images.service.js'
+import {
+  cleanupReplacedImage,
+  processOptionalImage,
+  runWithImageRollback,
+} from '../uploads/images.service.js'
 import {
   findFeedbackByUser,
   findImagesByUploaderForExport,
@@ -137,7 +147,12 @@ export async function updateProfile(
   }
 
   return {
-    data: { user: toUserDetail({ ...updatedUser, avatarImage: resolveAvatarImage(updatedUser, imageOutcome.image, previous) }) },
+    data: {
+      user: toUserDetail({
+        ...updatedUser,
+        avatarImage: resolveAvatarImage(updatedUser, imageOutcome.image, previous),
+      }),
+    },
     httpStatus: HttpStatus.OK,
   }
 }
@@ -167,19 +182,30 @@ function buildAvatarPatch(
   return patch
 }
 
-export async function deleteAccount(userId: string, originalEmail: string): Promise<ServiceResult<{ message: string }>> {
+export async function deleteAccount(
+  userId: string,
+  originalEmail: string,
+): Promise<ServiceResult<{ message: string }>> {
   const anonymizedEmail = `deleted_${userId}@deleted.keimelion.fr`
 
   await db.transaction(async (tx) => {
     await anonymizeUser(tx, userId, anonymizedEmail)
-    await insertDeletionAudit(tx, { userId, email: originalEmail, deletedAt: new Date(), reason: 'user_request' })
+    await insertDeletionAudit(tx, {
+      userId,
+      email: originalEmail,
+      deletedAt: new Date(),
+      reason: 'user_request',
+    })
     await revokeAllUserSessions(userId, tx)
   })
 
   return { data: { message: 'Account deleted successfully' }, httpStatus: HttpStatus.OK }
 }
 
-export async function changePassword(userId: string, input: UsersChangePasswordRequestParsed): Promise<ServiceResult<{ message: string }>> {
+export async function changePassword(
+  userId: string,
+  input: UsersChangePasswordRequestParsed,
+): Promise<ServiceResult<{ message: string }>> {
   const user = await findUserById(userId)
 
   if (!user) {
@@ -217,12 +243,19 @@ export async function listMyReservations(
   ])
 
   return {
-    data: buildPaginatedResponse(rows.map((row) => toReservationProfileEntry(row, locale)), input, total),
+    data: buildPaginatedResponse(
+      rows.map((row) => toReservationProfileEntry(row, locale)),
+      input,
+      total,
+    ),
     httpStatus: HttpStatus.OK,
   }
 }
 
-export async function exportUserData(userId: string, format: UsersExportQueryParsed['format']): Promise<ExportResult> {
+export async function exportUserData(
+  userId: string,
+  format: UsersExportQueryParsed['format'],
+): Promise<ExportResult> {
   if (format === 'csv') {
     const zipStream = await buildExportZipStream(userId, EXPORT_ENTITY_REGISTRY)
     return {

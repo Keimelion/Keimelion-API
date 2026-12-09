@@ -14,8 +14,12 @@ export const listUsers = pgTable(
   'list_users',
   {
     id: uuidPrimaryKey(),
-    listId: uuid('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => lists.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     role: listUserRoleEnum('role').notNull(),
     ...timestamps(),
   },

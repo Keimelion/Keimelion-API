@@ -30,15 +30,32 @@ export async function storeSessionAndUpdateActivity(
   session: SessionTokenRows,
   tx?: DbTransaction,
 ): Promise<User | undefined> {
-  if (!tx) return db.transaction((transaction) => storeSessionAndUpdateActivity(userId, session, transaction))
+  if (!tx)
+    return db.transaction((transaction) =>
+      storeSessionAndUpdateActivity(userId, session, transaction),
+    )
 
-  await tx.insert(accessTokens).values({ tokenId: session.accessTokenId, userId, expiresAt: session.accessTokenExpiresAt })
-  await tx.insert(refreshTokens).values({ tokenHash: session.refreshTokenHash, userId, expiresAt: session.refreshTokenExpiresAt })
-  const [user] = await tx.update(users).set(buildActivityFields()).where(eq(users.id, userId)).returning()
+  await tx
+    .insert(accessTokens)
+    .values({ tokenId: session.accessTokenId, userId, expiresAt: session.accessTokenExpiresAt })
+  await tx.insert(refreshTokens).values({
+    tokenHash: session.refreshTokenHash,
+    userId,
+    expiresAt: session.refreshTokenExpiresAt,
+  })
+  const [user] = await tx
+    .update(users)
+    .set(buildActivityFields())
+    .where(eq(users.id, userId))
+    .returning()
   return user
 }
 
-export async function revokeTokenAndUpdateActivity(tokenId: string, userId: string, refreshTokenHash?: string): Promise<void> {
+export async function revokeTokenAndUpdateActivity(
+  tokenId: string,
+  userId: string,
+  refreshTokenHash?: string,
+): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.delete(accessTokens).where(eq(accessTokens.tokenId, tokenId))
     if (refreshTokenHash !== undefined) {
@@ -51,9 +68,14 @@ export async function revokeTokenAndUpdateActivity(tokenId: string, userId: stri
   })
 }
 
-export async function rotateRefreshTokenAndIssueAccessToken(input: RotateRefreshTokenInput): Promise<void> {
+export async function rotateRefreshTokenAndIssueAccessToken(
+  input: RotateRefreshTokenInput,
+): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx.update(refreshTokens).set({ revokedAt: new Date() }).where(eq(refreshTokens.id, input.previousRefreshTokenId))
+    await tx
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(eq(refreshTokens.id, input.previousRefreshTokenId))
     await tx.insert(accessTokens).values({
       tokenId: input.newAccessTokenId,
       userId: input.userId,

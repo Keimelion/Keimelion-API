@@ -49,13 +49,18 @@ const REDACTED_LOG_FIELDS = new Set(['title', 'description', 'eventDate'])
 export async function listLists(
   input: ListListsInput,
 ): Promise<ServiceResult<PaginatedResponse<AdminListDetail>>> {
-  const ownerListIds = input.ownerUserId ? await findListIdsByOwnerUserId(input.ownerUserId) : undefined
+  const ownerListIds = input.ownerUserId
+    ? await findListIdsByOwnerUserId(input.ownerUserId)
+    : undefined
   if (ownerListIds?.length === 0) {
     return { data: buildPaginatedResponse([], input, 0), httpStatus: HttpStatus.OK }
   }
 
   const filters = { sort: input.sort, genericFilters: input.genericFilters, ownerListIds }
-  const [rows, total] = await Promise.all([findAllListsWithOwner(input, filters), countLists(filters)])
+  const [rows, total] = await Promise.all([
+    findAllListsWithOwner(input, filters),
+    countLists(filters),
+  ])
 
   const aggregates = await buildAggregateMap(
     rows.map((row) => row.id),
@@ -108,7 +113,9 @@ export async function listListItemsByListId(
 
   return {
     data: buildPaginatedResponse(
-      rows.map((row) => toAdminListItemResponse(row, locale, displayCurrency, averages.get(row.id) ?? null)),
+      rows.map((row) =>
+        toAdminListItemResponse(row, locale, displayCurrency, averages.get(row.id) ?? null),
+      ),
       pagination,
       total,
     ),
@@ -141,9 +148,7 @@ export async function updateListById(
     () =>
       db.transaction(async (tx) => {
         const updated =
-          Object.keys(fieldPatch).length > 0
-            ? await updateList(id, fieldPatch, tx)
-            : existingRow
+          Object.keys(fieldPatch).length > 0 ? await updateList(id, fieldPatch, tx) : existingRow
         if (tagSlugs !== null) {
           const tagIds = await upsertTagsBySlugs(tagSlugs, null, tx)
           await replaceListTags(id, tagIds, tx)
@@ -237,7 +242,12 @@ async function buildListItemAverageMap(
   return map
 }
 
-function logChanges(adminId: string, listId: string, existingRow: List, fieldPatch: UpdateListFields): void {
+function logChanges(
+  adminId: string,
+  listId: string,
+  existingRow: List,
+  fieldPatch: UpdateListFields,
+): void {
   const changes = buildChanges(existingRow, fieldPatch, {
     redactFields: REDACTED_LOG_FIELDS,
     redactedValue: '<redacted>',

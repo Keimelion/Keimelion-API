@@ -10,7 +10,10 @@ import {
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import type { ReportRowWithReporter } from './admin-reports.mapper.js'
 
@@ -31,7 +34,11 @@ const NON_ADMIN_USER = makeAdminUser({
 const REPORTER = { id: '00000000-0000-0000-0000-000000000050', username: 'reporter' }
 const REPORT_ID = '00000000-0000-0000-0000-000000000100'
 const TARGET_ID = '00000000-0000-0000-0000-000000000200'
-const TARGET_SNAPSHOT = { id: TARGET_ID, name: 'Original item name', createdAt: '2024-01-01T00:00:00.000Z' }
+const TARGET_SNAPSHOT = {
+  id: TARGET_ID,
+  name: 'Original item name',
+  createdAt: '2024-01-01T00:00:00.000Z',
+}
 
 function buildReportRow(overrides: Partial<ReportRowWithReporter> = {}): ReportRowWithReporter {
   return {
@@ -61,7 +68,9 @@ async function adminToken(): Promise<string> {
 }
 
 async function nonAdminToken(): Promise<string> {
-  vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(NON_ADMIN_USER.id))
+  vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(
+    makeAccessTokenEntry(NON_ADMIN_USER.id),
+  )
   vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NON_ADMIN_USER)
   return generateTestToken(NON_ADMIN_USER.id)
 }
@@ -145,7 +154,9 @@ describe('GET /v1/admin/reports', () => {
 
   it('exposes a report whose reporter was hard-deleted with userId and reporter null', async () => {
     const token = await adminToken()
-    vi.mocked(db.query.reports.findMany).mockResolvedValueOnce([buildReportRow({ userId: null, reporter: null })])
+    vi.mocked(db.query.reports.findMany).mockResolvedValueOnce([
+      buildReportRow({ userId: null, reporter: null }),
+    ])
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/reports', { token })
@@ -217,7 +228,7 @@ describe('GET /v1/admin/reports/:id', () => {
 
     const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, { token })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('REPORT_NOT_FOUND')
   })
@@ -249,7 +260,12 @@ describe('PATCH /v1/admin/reports/:id', () => {
     vi.mocked(db.query.reports.findFirst).mockResolvedValueOnce(buildReportRow())
     const reviewedAt = new Date('2024-03-01')
     const setSpy = mockUpdateReturning(
-      buildReportRow({ reportStatus: 'upheld', reviewedByUserId: ADMIN_USER.id, reviewedAt, reporter: null }),
+      buildReportRow({
+        reportStatus: 'upheld',
+        reviewedByUserId: ADMIN_USER.id,
+        reviewedAt,
+        reporter: null,
+      }),
     )
 
     const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, {
@@ -260,7 +276,11 @@ describe('PATCH /v1/admin/reports/:id', () => {
 
     expect(response.status).toBe(200)
     const body = adminReportsUpdateResponseSchema.parse(await response.json())
-    expect(body.report).toMatchObject({ status: 'upheld', reviewedByUserId: ADMIN_USER.id, reporter: REPORTER })
+    expect(body.report).toMatchObject({
+      status: 'upheld',
+      reviewedByUserId: ADMIN_USER.id,
+      reporter: REPORTER,
+    })
     const fields = setSpy.mock.calls[0]?.[0] as Record<string, unknown>
     expect(fields).toMatchObject({ reportStatus: 'upheld', reviewedByUserId: ADMIN_USER.id })
     expect(fields.reviewedAt).toBeInstanceOf(Date)
@@ -286,7 +306,9 @@ describe('PATCH /v1/admin/reports/:id', () => {
 
   it('clears the admin note with null', async () => {
     const token = await adminToken()
-    vi.mocked(db.query.reports.findFirst).mockResolvedValueOnce(buildReportRow({ adminNote: 'Old note' }))
+    vi.mocked(db.query.reports.findFirst).mockResolvedValueOnce(
+      buildReportRow({ adminNote: 'Old note' }),
+    )
     const setSpy = mockUpdateReturning(buildReportRow())
 
     const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, {
@@ -301,7 +323,9 @@ describe('PATCH /v1/admin/reports/:id', () => {
 
   it('skips the UPDATE when nothing changes', async () => {
     const token = await adminToken()
-    vi.mocked(db.query.reports.findFirst).mockResolvedValueOnce(buildReportRow({ reportStatus: 'dismissed' }))
+    vi.mocked(db.query.reports.findFirst).mockResolvedValueOnce(
+      buildReportRow({ reportStatus: 'dismissed' }),
+    )
 
     const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, {
       method: 'PATCH',
@@ -316,9 +340,13 @@ describe('PATCH /v1/admin/reports/:id', () => {
   it('returns 422 NO_FIELDS_TO_UPDATE for an empty body', async () => {
     const token = await adminToken()
 
-    const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, { method: 'PATCH', token, body: {} })
+    const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, {
+      method: 'PATCH',
+      token,
+      body: {},
+    })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('NO_FIELDS_TO_UPDATE')
     expect(vi.mocked(db.query.reports.findFirst)).not.toHaveBeenCalled()
@@ -327,12 +355,19 @@ describe('PATCH /v1/admin/reports/:id', () => {
   it.each([
     ['an unknown status', { status: 'approved' }],
     ['a move back to pending', { status: 'pending' }],
-    ['an admin note over the maximum length', { adminNote: 'a'.repeat(REPORT_ADMIN_NOTE_MAX_LENGTH + 1) }],
+    [
+      'an admin note over the maximum length',
+      { adminNote: 'a'.repeat(REPORT_ADMIN_NOTE_MAX_LENGTH + 1) },
+    ],
     ['an unknown field', { status: 'upheld', reason: 'other' }],
   ])('returns 422 for %s', async (_label, payload) => {
     const token = await adminToken()
 
-    const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, { method: 'PATCH', token, body: payload })
+    const response = await apiRequest(`/v1/admin/reports/${REPORT_ID}`, {
+      method: 'PATCH',
+      token,
+      body: payload,
+    })
 
     expect(response.status).toBe(422)
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
@@ -348,7 +383,7 @@ describe('PATCH /v1/admin/reports/:id', () => {
       body: { status: 'upheld' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('REPORT_NOT_FOUND')
   })

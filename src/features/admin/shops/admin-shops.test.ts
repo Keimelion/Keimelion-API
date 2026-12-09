@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminShopsCreateResponseSchema,
@@ -20,7 +23,6 @@ vi.mock('../../../shared/utils/logger.js', () => ({
     error: vi.fn(),
   },
 }))
-
 
 const NON_ADMIN_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
@@ -130,7 +132,7 @@ describe('POST /v1/admin/shops', () => {
       },
     })
 
-    const body = await response.json() as { shop: { slug: string; name: string } }
+    const body = (await response.json()) as { shop: { slug: string; name: string } }
     adminShopsCreateResponseSchema.parse(body)
     expect(response.status).toBe(201)
     expect(body.shop.slug).toBe('amazon')
@@ -213,7 +215,7 @@ describe('POST /v1/admin/shops', () => {
     })
 
     expect(response.status).toBe(422)
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       metadata: { issues: { path: string; message: string; code: string }[] }
     }
     expect(body.metadata.issues).toEqual(
@@ -237,7 +239,7 @@ describe('POST /v1/admin/shops', () => {
     })
 
     expect(response.status).toBe(422)
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       metadata: { issues: { path: string }[] }
     }
     expect(body.metadata.issues[0]?.path).toBe('slug')
@@ -259,7 +261,7 @@ describe('POST /v1/admin/shops', () => {
     })
 
     expect(response.status).toBe(422)
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       metadata: { issues: { path: string; message: string }[] }
     }
     expect(body.metadata.issues).toEqual(
@@ -288,7 +290,7 @@ describe('POST /v1/admin/shops', () => {
     })
 
     expect(response.status).toBe(422)
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       metadata: { issues: { path: string; message: string }[] }
     }
     expect(body.metadata.issues).toEqual(
@@ -312,7 +314,7 @@ describe('POST /v1/admin/shops', () => {
     })
 
     expect(response.status).toBe(422)
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       metadata: { issues: { path: string; message: string }[] }
     }
     expect(body.metadata.issues).toEqual(
@@ -383,7 +385,7 @@ describe('GET /v1/admin/shops', () => {
 
     const response = await apiRequest('/v1/admin/shops', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { slug: string }[]
       pagination: { total: number }
     }
@@ -403,7 +405,7 @@ describe('GET /v1/admin/shops', () => {
 
     const response = await apiRequest('/v1/admin/shops', { token })
 
-    const body = await response.json() as { items: Record<string, unknown>[] }
+    const body = (await response.json()) as { items: Record<string, unknown>[] }
     expect(response.status).toBe(200)
     const item = body.items[0]
     expect(item).toHaveProperty('id')
@@ -426,7 +428,7 @@ describe('GET /v1/admin/shops', () => {
 
     const response = await apiRequest('/v1/admin/shops', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -443,7 +445,7 @@ describe('GET /v1/admin/shops', () => {
     const response = await apiRequest('/v1/admin/shops?isAffiliated%5Beq%5D=true', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { isAffiliated: boolean }[] }
+    const body = (await response.json()) as { items: { isAffiliated: boolean }[] }
     expect(body.items[0]?.isAffiliated).toBe(true)
   })
 
@@ -550,7 +552,7 @@ describe('GET /v1/admin/shops', () => {
 
     const response = await apiRequest('/v1/admin/shops?page=2&limit=2', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       pagination: { page: number; limit: number; total: number; totalPages: number }
     }
     expect(response.status).toBe(200)
@@ -624,7 +626,7 @@ describe('GET /v1/admin/shops/:id', () => {
 
     const response = await apiRequest(`/v1/admin/shops/${SHOP_ROW.id}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       shop: { id: string; slug: string }
       items: { id: string; itemId: string; itemName: string; sourceUrl: string | null }[]
       itemsCount: number
@@ -650,7 +652,7 @@ describe('GET /v1/admin/shops/:id', () => {
 
     const response = await apiRequest(`/v1/admin/shops/${SHOP_ROW.id}`, { token })
 
-    const body = await response.json() as { items: unknown[]; itemsCount: number }
+    const body = (await response.json()) as { items: unknown[]; itemsCount: number }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.itemsCount).toBe(0)
@@ -693,7 +695,7 @@ describe('GET /v1/admin/shops/:id', () => {
 
     const response = await apiRequest(`/v1/admin/shops/${SHOP_ROW.id}?page=2&limit=10`, { token })
 
-    const body = await response.json() as { items: unknown[]; itemsCount: number }
+    const body = (await response.json()) as { items: unknown[]; itemsCount: number }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
     expect(body.itemsCount).toBe(120)
@@ -734,7 +736,7 @@ describe('PATCH /v1/admin/shops/:id', () => {
       body: { name: 'Amazon Updated' },
     })
 
-    const body = await response.json() as { shop: { name: string } }
+    const body = (await response.json()) as { shop: { name: string } }
     adminShopsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.shop.name).toBe('Amazon Updated')

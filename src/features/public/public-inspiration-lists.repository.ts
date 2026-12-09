@@ -9,7 +9,10 @@ import type { InspirationListRow } from '../../shared/types/list.js'
 
 export { findUserById } from '../../db/entities/users/users.repository.js'
 
-export function findPublishedListsOwnedBy(ownerUserId: string, limit: number): Promise<InspirationListRow[]> {
+export function findPublishedListsOwnedBy(
+  ownerUserId: string,
+  limit: number,
+): Promise<InspirationListRow[]> {
   return db.query.lists.findMany({
     // The callback table is the query's alias: the correlated subquery must reference it, not the raw table.
     where: (list) =>

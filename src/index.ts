@@ -10,7 +10,10 @@ const server = serve(
     port: env.PORT,
   },
   () => {
-    logger.info({ url: `http://localhost:${String(env.PORT)}`, env: env.NODE_ENV }, 'Server started')
+    logger.info(
+      { url: `http://localhost:${String(env.PORT)}`, env: env.NODE_ENV },
+      'Server started',
+    )
     startCronJobs()
   },
 )

@@ -26,7 +26,11 @@ function isOnLiveList(itemId: typeof itemSources.itemId): SQL {
       .from(listItems)
       .innerJoin(lists, eq(lists.id, listItems.listId))
       .where(
-        and(eq(listItems.itemId, itemId), isNull(lists.deletedAt), inArray(lists.id, selectListIdsWithActiveOwner())),
+        and(
+          eq(listItems.itemId, itemId),
+          isNull(lists.deletedAt),
+          inArray(lists.id, selectListIdsWithActiveOwner()),
+        ),
       ),
   )
 }

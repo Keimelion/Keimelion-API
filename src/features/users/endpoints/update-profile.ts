@@ -3,7 +3,11 @@ import { multipartOnly, RATE_LIMITS } from '../../../shared/utils/rate-limiter.j
 import { jsonResult } from '../../../shared/utils/response.js'
 import type { FeatureRouter } from '../../../shared/types/app.js'
 import { updateProfile } from '../users.service.js'
-import { emailPreferencesPatchSchema, usernameSchema, usersUpdateProfileRequestSchema } from '@keimelion/sdk/schemas'
+import {
+  emailPreferencesPatchSchema,
+  usernameSchema,
+  usersUpdateProfileRequestSchema,
+} from '@keimelion/sdk/schemas'
 import {
   multipartBoolSchema,
   multipartJsonSchema,
@@ -30,7 +34,8 @@ export function mountUpdateProfile(router: FeatureRouter): void {
     }
 
     const user = getAuthUser(context)
-    const { defaultCurrency, clearAvatar, emailPreferences, isMarketingOptedIn, ...rest } = parsed.data
+    const { defaultCurrency, clearAvatar, emailPreferences, isMarketingOptedIn, ...rest } =
+      parsed.data
     const serviceInput: UpdateUserProfileInput = {
       ...rest,
       isMarketingOptedIn: emailPreferences?.news ?? isMarketingOptedIn,

@@ -17,7 +17,10 @@ import { markInactiveUsersJob } from './mark-inactive-users.js'
 const START = new Date('2026-11-16T12:00:00.000Z')
 const FIRST_RUN_AT = new Date('2026-11-17T03:00:00.000Z')
 
-function mockStatusUpdate(updatedIds: string[]): { set: ReturnType<typeof vi.fn>; where: ReturnType<typeof vi.fn> } {
+function mockStatusUpdate(updatedIds: string[]): {
+  set: ReturnType<typeof vi.fn>
+  where: ReturnType<typeof vi.fn>
+} {
   const where = vi.fn().mockReturnValueOnce({
     returning: vi.fn().mockResolvedValueOnce(updatedIds.map((id) => ({ id }))),
   })

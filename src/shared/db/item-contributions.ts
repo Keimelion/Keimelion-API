@@ -22,13 +22,22 @@ export interface ItemContributionWrite {
   patch: TrackedItemFieldsPatch
 }
 
-export async function recordItemContribution(write: ItemContributionWrite, tx: DbTransaction): Promise<void> {
+export async function recordItemContribution(
+  write: ItemContributionWrite,
+  tx: DbTransaction,
+): Promise<void> {
   const changes = buildItemChanges(write.previous, write.patch)
   if (Object.keys(changes).length === 0) return
-  await insertItemContribution({ itemId: write.itemId, userId: write.userId, action: write.action, changes }, tx)
+  await insertItemContribution(
+    { itemId: write.itemId, userId: write.userId, action: write.action, changes },
+    tx,
+  )
 }
 
-function buildItemChanges(previous: TrackedItemFields, patch: TrackedItemFieldsPatch): ItemContributionChangesParsed {
+function buildItemChanges(
+  previous: TrackedItemFields,
+  patch: TrackedItemFieldsPatch,
+): ItemContributionChangesParsed {
   return Object.fromEntries(
     TRACKED_ITEM_FIELDS.flatMap((field) => {
       const value = patch[field]

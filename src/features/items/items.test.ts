@@ -117,7 +117,7 @@ describe('GET /v1/items', () => {
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { id: string; name: string; sources: { itemId: string }[] }[]
       pagination: { total: number; page: number; limit: number }
     }
@@ -138,7 +138,7 @@ describe('GET /v1/items', () => {
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { sources: { shopId: string | null; shop: { id: string; slug: string } | null }[] }[]
     }
     expect(response.status).toBe(200)
@@ -153,7 +153,7 @@ describe('GET /v1/items', () => {
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { sources: { shopId: string | null; shop: unknown }[] }[]
     }
     expect(response.status).toBe(200)
@@ -162,7 +162,9 @@ describe('GET /v1/items', () => {
   })
 
   it('issues a single query for items with embedded sources+shop (no batch reloads)', async () => {
-    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([SOURCE_WITH_SHOP_ROW])] as never)
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      itemWith([SOURCE_WITH_SHOP_ROW]),
+    ] as never)
     mockCountChain(1)
 
     await apiRequest('/v1/items')
@@ -178,7 +180,7 @@ describe('GET /v1/items', () => {
 
     const response = await apiRequest('/v1/items?page=2&limit=5')
 
-    const body = await response.json() as { pagination: { page: number; limit: number } }
+    const body = (await response.json()) as { pagination: { page: number; limit: number } }
     expect(response.status).toBe(200)
     expect(body.pagination.page).toBe(2)
     expect(body.pagination.limit).toBe(5)
@@ -213,7 +215,10 @@ describe('GET /v1/items search and category filters', () => {
     return dialect.sqlToQuery(mapColumnsInSQLToAlias(where, ITEMS_QUERY_ALIAS))
   }
 
-  function renderCountWhere(countWhere: ReturnType<typeof vi.fn>): { sql: string; params: unknown[] } {
+  function renderCountWhere(countWhere: ReturnType<typeof vi.fn>): {
+    sql: string
+    params: unknown[]
+  } {
     return dialect.sqlToQuery(countWhere.mock.calls[0]?.[0] as SQL)
   }
 
@@ -227,7 +232,7 @@ describe('GET /v1/items search and category filters', () => {
 
     const response = await apiRequest('/v1/items?query=%20%C3%89couteurs%20')
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     itemsListResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
@@ -246,12 +251,15 @@ describe('GET /v1/items search and category filters', () => {
 
     const response = await apiRequest('/v1/items?query=headphones&page=2&limit=1')
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       pagination: { page: number; limit: number; total: number; totalPages: number }
     }
     expect(response.status).toBe(200)
     expect(body.pagination).toEqual({ page: 2, limit: 1, total: 3, totalPages: 3 })
-    expect(vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]).toMatchObject({ limit: 1, offset: 1 })
+    expect(vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]).toMatchObject({
+      limit: 1,
+      offset: 1,
+    })
     expect(renderCountWhere(countWhere).params).toContain('%headphones%')
   })
 
@@ -290,7 +298,9 @@ describe('GET /v1/items search and category filters', () => {
     const { sql, params } = renderFindManyWhere()
     expect(sql).toContain('with recursive "category_tree"')
     expect(sql).toContain('"categories"."id"::text = $1 or "categories"."slug" = $2')
-    expect(sql).toContain('inner join "category_tree" on "child_categories"."parent_id" = "category_tree".id')
+    expect(sql).toContain(
+      'inner join "category_tree" on "child_categories"."parent_id" = "category_tree".id',
+    )
     expect(params).toEqual([CATEGORY_ID, CATEGORY_ID])
     expect(renderCountWhere(countWhere)).toMatchObject({ sql, params })
   })
@@ -325,7 +335,10 @@ describe('GET /v1/items search and category filters', () => {
 
     const response = await apiRequest('/v1/items?category=does-not-exist')
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number; totalPages: number } }
+    const body = (await response.json()) as {
+      items: unknown[]
+      pagination: { total: number; totalPages: number }
+    }
     itemsListResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.items).toEqual([])
@@ -339,11 +352,15 @@ describe('GET /v1/items search and category filters', () => {
   ])('returns 422 when the category is %s', async (_label, category) => {
     const response = await apiRequest(`/v1/items?category=${category}`)
 
-    const body = await response.json() as ValidationErrorBody
+    const body = (await response.json()) as ValidationErrorBody
     expect(response.status).toBe(422)
     expect(body.code).toBe('UNPROCESSABLE_ENTITY')
     expect(body.metadata.issues).toEqual([
-      { path: 'category', message: 'category must be a category id or a category slug', code: 'invalid_union' },
+      {
+        path: 'category',
+        message: 'category must be a category id or a category slug',
+        code: 'invalid_union',
+      },
     ])
     expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
   })
@@ -353,7 +370,7 @@ describe('GET /v1/items search and category filters', () => {
 
     const response = await apiRequest(`/v1/items?query=${query}`)
 
-    const body = await response.json() as ValidationErrorBody
+    const body = (await response.json()) as ValidationErrorBody
     expect(response.status).toBe(422)
     expect(body.metadata.issues[0]).toMatchObject({
       path: 'query',
@@ -382,7 +399,9 @@ describe('GET /v1/items/:id', () => {
 
     const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
 
-    const body = await response.json() as { item: { id: string; sources: { itemId: string; shop: unknown }[] } }
+    const body = (await response.json()) as {
+      item: { id: string; sources: { itemId: string; shop: unknown }[] }
+    }
     itemsGetResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.item.id).toBe(ITEM_ROW.id)
@@ -396,7 +415,7 @@ describe('GET /v1/items/:id', () => {
 
     const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       item: { sources: { shop: { slug: string } | null }[] }
     }
     expect(response.status).toBe(200)
@@ -414,7 +433,7 @@ describe('GET /v1/items/:id', () => {
 
     const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
 
-    const body = await response.json() as { item: { sources: Record<string, unknown>[] } }
+    const body = (await response.json()) as { item: { sources: Record<string, unknown>[] } }
     expect(response.status).toBe(200)
     expect(body.item.sources[0]?.sourceUrl).toBe(source.sourceUrl)
     expect(body.item.sources[0]).not.toHaveProperty('originalUrl')
@@ -537,13 +556,19 @@ describe('items mapper hydrates tags', () => {
       sources: [],
       itemCategories: [],
       itemTags: [
-        { itemId: ITEM_ROW.id, tagId: TAG_GAMING_ROW.id, createdAt: new Date(), updatedAt: new Date(), tag: TAG_GAMING_ROW },
+        {
+          itemId: ITEM_ROW.id,
+          tagId: TAG_GAMING_ROW.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          tag: TAG_GAMING_ROW,
+        },
       ],
     } as never)
 
     const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       item: { tags: { slug: string; name: string }[] }
     }
     expect(response.status).toBe(200)
@@ -558,7 +583,13 @@ describe('items mapper hydrates tags', () => {
         sources: [],
         itemCategories: [],
         itemTags: [
-          { itemId: ITEM_ROW.id, tagId: TAG_READING_ROW.id, createdAt: new Date(), updatedAt: new Date(), tag: TAG_READING_ROW },
+          {
+            itemId: ITEM_ROW.id,
+            tagId: TAG_READING_ROW.id,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            tag: TAG_READING_ROW,
+          },
         ],
       },
     ] as never)
@@ -566,7 +597,7 @@ describe('items mapper hydrates tags', () => {
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as { items: { tags: { slug: string }[] }[] }
+    const body = (await response.json()) as { items: { tags: { slug: string }[] }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.tags[0]?.slug).toBe('reading')
   })
@@ -577,7 +608,8 @@ describe('POST /v1/items/from-url', () => {
   const SCRAPED_URL = 'https://tiny-shop.example/product/42'
   const SCRAPED_HOST = 'tiny-shop.example'
   const SCRAPED_IMAGE_URL = 'https://cdn.tiny-shop.example/42.jpg'
-  const SUBMITTED_URL = 'https://amazon.fr/Casque-Audio/dp/B08N5WRWNW/ref=sr_1_1?tag=other-21&utm_source=news'
+  const SUBMITTED_URL =
+    'https://amazon.fr/Casque-Audio/dp/B08N5WRWNW/ref=sr_1_1?tag=other-21&utm_source=news'
   const CANONICAL_URL = 'https://www.amazon.fr/dp/B08N5WRWNW'
   const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, imageUrl: null }
   const AMAZON_FR_SHOP_ROW = { ...SHOP_ROW, domain: 'amazon.fr' }
@@ -671,7 +703,11 @@ describe('POST /v1/items/from-url', () => {
 
   it('answers a draft that POST /v1/lists/:id/items accepts unchanged', async () => {
     mockAuthChain()
-    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: SCRAPED_IMAGE_URL })
+    mockScrapeProduct.mockResolvedValueOnce({
+      ...EMPTY_PAGE,
+      title: 'Lamp',
+      imageUrl: SCRAPED_IMAGE_URL,
+    })
 
     const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
@@ -684,7 +720,11 @@ describe('POST /v1/items/from-url', () => {
     const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
     expect(response.status).toBe(200)
-    expect(await draftOf(response)).toEqual({ name: SCRAPED_HOST, sourceUrl: SCRAPED_URL, currency: 'EUR' })
+    expect(await draftOf(response)).toEqual({
+      name: SCRAPED_HOST,
+      sourceUrl: SCRAPED_URL,
+      currency: 'EUR',
+    })
     expectNothingWritten()
   })
 
@@ -693,7 +733,9 @@ describe('POST /v1/items/from-url', () => {
     const overlong = `https://cdn.tiny-shop.example/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`
     mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: overlong })
 
-    expect(await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).not.toHaveProperty('imageUrl')
+    expect(await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).not.toHaveProperty(
+      'imageUrl',
+    )
   })
 
   it.each([
@@ -719,16 +761,22 @@ describe('POST /v1/items/from-url', () => {
     { priceAmount: '1.299,99', expected: '1299.99' },
     { priceAmount: '1,299.99', expected: '1299.99' },
     { priceAmount: '1,299', expected: '1299' },
-  ])('normalizes the scraped price $priceAmount to $expected', async ({ priceAmount, expected }) => {
-    mockAuthChain()
-    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
+  ])(
+    'normalizes the scraped price $priceAmount to $expected',
+    async ({ priceAmount, expected }) => {
+      mockAuthChain()
+      mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
 
-    expect((await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).price).toBe(expected)
-  })
+      expect((await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).price).toBe(expected)
+    },
+  )
 
   it('truncates a scraped title to the maximum item name length', async () => {
     mockAuthChain()
-    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, title: '🎧'.repeat(MAX_ITEM_NAME_LENGTH + 10) })
+    mockScrapeProduct.mockResolvedValueOnce({
+      ...EMPTY_PAGE,
+      title: '🎧'.repeat(MAX_ITEM_NAME_LENGTH + 10),
+    })
 
     const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
@@ -775,7 +823,7 @@ describe('POST /v1/items/from-url', () => {
 
     const response = await postFromUrl({ sourceUrl })
 
-    const body = await response.json() as ErrorBody
+    const body = (await response.json()) as ErrorBody
     expect(response.status).toBe(422)
     expect(body.metadata.issues?.[0]?.path).toBe('sourceUrl')
     expect(mockScrapeProduct).not.toHaveBeenCalled()
@@ -804,7 +852,10 @@ describe('POST /v1/items/from-url', () => {
   })
 
   it('returns 401 when not authenticated', async () => {
-    const response = await apiRequest('/v1/items/from-url', { method: 'POST', body: { sourceUrl: SCRAPED_URL } })
+    const response = await apiRequest('/v1/items/from-url', {
+      method: 'POST',
+      body: { sourceUrl: SCRAPED_URL },
+    })
 
     expect(response.status).toBe(401)
     expect(mockScrapeProduct).not.toHaveBeenCalled()
@@ -815,11 +866,14 @@ describe('POST /v1/items/from-url', () => {
 
     const token = await generateTestToken(AUTH_USER.id)
 
-    const response = await apiRequest('/v1/lists/00000000-0000-0000-0000-000000000010/items/from-url', {
-      method: 'POST',
-      token,
-      body: { sourceUrl: SCRAPED_URL },
-    })
+    const response = await apiRequest(
+      '/v1/lists/00000000-0000-0000-0000-000000000010/items/from-url',
+      {
+        method: 'POST',
+        token,
+        body: { sourceUrl: SCRAPED_URL },
+      },
+    )
 
     expect(response.status).toBe(404)
     expect(mockScrapeProduct).not.toHaveBeenCalled()

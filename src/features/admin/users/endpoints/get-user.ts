@@ -7,8 +7,13 @@ import { jsonResult } from '../../../../shared/utils/response.js'
 import { getUserById } from '../admin-users.service.js'
 
 export function mountGetUser(router: FeatureRouter): void {
-  router.get('/:id', ...adminOnly, zValidator('param', uuidParamSchema, validationErrorHandler), async (context) => {
-    const { id } = context.req.valid('param')
-    return jsonResult(context, await getUserById(id))
-  })
+  router.get(
+    '/:id',
+    ...adminOnly,
+    zValidator('param', uuidParamSchema, validationErrorHandler),
+    async (context) => {
+      const { id } = context.req.valid('param')
+      return jsonResult(context, await getUserById(id))
+    },
+  )
 }

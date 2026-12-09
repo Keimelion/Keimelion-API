@@ -16,15 +16,21 @@ export const listInvites = pgTable(
   'list_invites',
   {
     id: uuidPrimaryKey(),
-    listId: uuid('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
-    invitedByUserId: uuid('invited_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => lists.id, { onDelete: 'cascade' }),
+    invitedByUserId: uuid('invited_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     invitedEmail: varchar('invited_email', { length: 255 }).notNull(),
     role: listUserRoleEnum('role').notNull().default(ListUserRoles.EDITOR),
     inviteToken: varchar('invite_token', { length: SHA256_HEX_LENGTH }).notNull().unique(),
     inviteTokenExpiresAt: timestamp('invite_token_expires_at', { withTimezone: true }).notNull(),
     inviteStatus: inviteStatusEnum('invite_status').notNull().default(InviteStatuses.PENDING),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
-    acceptedByUserId: uuid('accepted_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    acceptedByUserId: uuid('accepted_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     ...timestamps(),
   },
   (table) => [

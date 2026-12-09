@@ -1,13 +1,22 @@
 import type { Reservation } from '../../db/entities/reservations/reservations.schema.js'
 import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { List } from '../../db/entities/lists/lists.schema.js'
-import { resolveListItemName, toItemCategoriesPublic, toItemSourceDetail } from '../../shared/types/item.js'
+import {
+  resolveListItemName,
+  toItemCategoriesPublic,
+  toItemSourceDetail,
+} from '../../shared/types/item.js'
 import type { ItemRowWithImage, ItemRowWithSources } from '../../shared/types/item.js'
 import { toImageDetail } from '../uploads/images.mapper.js'
 import { findOwnerUser } from '../../shared/types/list.js'
 import type { ListUserWithUser } from '../../shared/types/list.js'
 import type { Locale } from '@keimelion/sdk/enums'
-import type { ListItemReservationSummaryParsed, ReservationsCreateResponseParsed, ReservationSummaryParsed, UserReservationSummaryParsed } from '@keimelion/sdk/schemas'
+import type {
+  ListItemReservationSummaryParsed,
+  ReservationsCreateResponseParsed,
+  ReservationSummaryParsed,
+  UserReservationSummaryParsed,
+} from '@keimelion/sdk/schemas'
 
 export type ReservationSummary = ReservationSummaryParsed
 
@@ -46,7 +55,10 @@ export interface ReservationProfileRow extends Reservation {
 
 export type ReservationProfileEntry = UserReservationSummaryParsed
 
-export function toReservationProfileEntry(row: ReservationProfileRow, locale: Locale): ReservationProfileEntry {
+export function toReservationProfileEntry(
+  row: ReservationProfileRow,
+  locale: Locale,
+): ReservationProfileEntry {
   const ownerUser = findOwnerUser(row.listItem.list.listUsers)
   return {
     reservation: {

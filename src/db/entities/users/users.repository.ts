@@ -28,11 +28,12 @@ interface InsertDeletionAuditInput {
   reason: DeletionReason
 }
 
-
-
 // Shadow ban (KEI-241): what a deleted or banned account owns or sends stays hidden from everyone else.
 export function selectActiveAccountIds(): SQLWrapper {
-  return db.select({ id: users.id }).from(users).where(and(isNull(users.deletedAt), isNull(users.bannedAt)))
+  return db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(isNull(users.deletedAt), isNull(users.bannedAt)))
 }
 
 export function selectBannedAccountEmails(): SQLWrapper {
@@ -53,7 +54,11 @@ export function findUserByIdWithAvatar(id: string): Promise<UserRowWithAvatar | 
   })
 }
 
-export async function anonymizeUser(tx: DbTransaction, userId: string, anonymizedEmail: string): Promise<User | undefined> {
+export async function anonymizeUser(
+  tx: DbTransaction,
+  userId: string,
+  anonymizedEmail: string,
+): Promise<User | undefined> {
   const [user] = await tx
     .update(users)
     .set({
@@ -162,7 +167,11 @@ export async function markInactiveUsers(inactiveBefore: Date): Promise<number> {
   return updated.length
 }
 
-export async function updatePasswordHash(userId: string, hash: string, tx?: DbTransaction): Promise<void> {
+export async function updatePasswordHash(
+  userId: string,
+  hash: string,
+  tx?: DbTransaction,
+): Promise<void> {
   const client = tx ?? db
   await client.update(users).set({ passwordHash: hash }).where(eq(users.id, userId))
 }

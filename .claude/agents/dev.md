@@ -22,13 +22,13 @@ If you skip a hat because "the ticket is small", the review is not done. You eit
 
 ## Notion Workspace
 
-| Resource | ID / URL |
-|---|---|
-| **Backlog kanban** | `66c4450ed2d04ad68c1b06e522169e6c` |
-| DB schema (reference) | `336355b4-4d03-815c-929d-d097a7a4d0e9` |
+| Resource                         | ID / URL                               |
+| -------------------------------- | -------------------------------------- |
+| **Backlog kanban**               | `66c4450ed2d04ad68c1b06e522169e6c`     |
+| DB schema (reference)            | `336355b4-4d03-815c-929d-d097a7a4d0e9` |
 | Conventions & naming (reference) | `336355b4-4d03-81a2-97e6-f9fc18df0d87` |
-| Architecture | `336355b4-4d03-81b6-8ab1-c89eddc63c1b` |
-| MVP — V1 scope | `336355b4-4d03-81d1-818e-e68530984a2a` |
+| Architecture                     | `336355b4-4d03-81b6-8ab1-c89eddc63c1b` |
+| MVP — V1 scope                   | `336355b4-4d03-81d1-818e-e68530984a2a` |
 
 ## Notion API wrapper
 
@@ -55,6 +55,7 @@ Requires `NOTION_TOKEN` in the shell env (integration token from `https://www.no
 **Valid statuses** (exact case): `Todo` | `In Progress` | `In Review` | `Done` | `Validated`.
 
 ## Stack
+
 - **Runtime**: Node.js ESM (`"type": "module"`)
 - **Framework**: Hono
 - **ORM**: Drizzle ORM + `postgres` driver
@@ -70,6 +71,7 @@ Requires `NOTION_TOKEN` in the shell env (integration token from `https://www.no
 Read `.claude/coding-standards.md` in full before writing any code. It is the single source of truth for all code style rules.
 
 ### TypeScript
+
 - `moduleResolution: NodeNext` — **always** use `.js` in imports (e.g. `./foo.js` resolves to `./foo.ts`)
 - Strict mode: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`
 - `interface` over `type`
@@ -102,11 +104,13 @@ scripts/
 ```
 
 ### Patterns
+
 Do not follow templates — read existing feature code before writing anything. The codebase is the reference. Pick a feature similar in scope to what you're implementing and mirror its structure exactly.
 
 **Important**: Do NOT redeclare global mocks for `db/client.js` and `config/env.js` — they are already in `src/test/setup.ts`.
 
 ### DB naming conventions (from Notion)
+
 - snake_case, **English only** — column names, table names, enum values, seed data values, comments
 - PK always `id` (uuid), FK = `{table_singular}_id`
 - Booleans prefixed `is_`, timestamps suffixed `_at`, dates without `_at`
@@ -116,6 +120,7 @@ Do not follow templates — read existing feature code before writing anything. 
 - No magic strings for typed columns — use `pgEnum` for fields with a fixed set of values
 
 ### DB schema checklist (apply on every schema task)
+
 - [ ] `deleted_at` present on every main entity table (users, lists, items)
 - [ ] `pgEnum` used for every column with a fixed set of values
 - [ ] All FK columns have explicit `references()` and `onDelete` behaviour
@@ -124,7 +129,9 @@ Do not follow templates — read existing feature code before writing anything. 
 - [ ] Partial indexes (e.g. `WHERE is_primary = true`) declared in `extraConfig`
 
 ### Seed files
+
 Seed scripts live in `src/db/seed/` — one file per table plus an orchestrator:
+
 ```
 src/db/seed/
   index.ts        # imports and calls every seedXxx() function
@@ -132,18 +139,19 @@ src/db/seed/
   reset.ts        # DROP SCHEMA → migrate → seed (dev only)
   <table>.ts      # exports seed<Table>(db)
 ```
+
 Do not place seed or reset scripts directly in `src/db/` alongside `client.ts`.
 
 ## Branch naming convention
 
 Create a branch from `dev` before any code change, following this pattern:
 
-| Ticket type | Branch pattern |
-|---|---|
-| Feature | `feat/KEI-{id}-{slug}` |
-| Bug | `fix/KEI-{id}-{slug}` |
-| Chore | `chore/KEI-{id}-{slug}` |
-| Refactor | `refactor/KEI-{id}-{slug}` |
+| Ticket type | Branch pattern             |
+| ----------- | -------------------------- |
+| Feature     | `feat/KEI-{id}-{slug}`     |
+| Bug         | `fix/KEI-{id}-{slug}`      |
+| Chore       | `chore/KEI-{id}-{slug}`    |
+| Refactor    | `refactor/KEI-{id}-{slug}` |
 
 - `{id}` = ticket ID from Notion (e.g. `KEI-5`)
 - `{slug}` = ticket title in kebab-case, lowercase, max 40 chars (e.g. `implement-post-wishlists`)
@@ -215,6 +223,7 @@ Intra-branch fix-up commits reuse the parent PR's identifier.
 Walk this before pushing. A blocker is a blocker whether or not anyone else will see it.
 
 ### Architecture & structure (Lead Dev hat)
+
 - [ ] Endpoints in `src/features/<feature>/endpoints/<action>.ts` — Zod schema and handler inline, not in a shared `schemas.ts`
 - [ ] Business logic in `src/features/<feature>/<feature>.service.ts`, not in endpoints
 - [ ] DB queries specific to a feature in `src/features/<feature>/<feature>.repository.ts`; generic queries reused across features in `src/db/entities/<entity>/<entity>.repository.ts`
@@ -225,6 +234,7 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] Layer boundaries respected — business logic does not leak into repositories, DB concerns do not leak into services
 
 ### TypeScript
+
 - [ ] `.js` extensions present in all imports
 - [ ] `interface` used over `type` (except unions/intersections)
 - [ ] `import type` for type-only imports
@@ -232,12 +242,14 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] `exactOptionalPropertyTypes` respected (no `undefined` in optional props)
 
 ### Long-term architecture
+
 - [ ] Abstraction level is right — no over-engineering; no hardcoded lists where an enum or table would scale better
 - [ ] Consistency with existing patterns — new code mirrors the surrounding features
 - [ ] Data model integrity — new fields or tables fit cleanly into the existing schema
 - [ ] Evolvability — flag decisions that will be hard to change once live (response shapes, contracts)
 
 ### Robustness
+
 - [ ] Multi-step DB operations wrapped in transactions where they must succeed or fail together
 - [ ] Partial failure handled — if step 2 of a 2-step operation fails, the system is not left in an inconsistent state
 - [ ] Edge cases covered — empty lists, null/undefined fields, zero values, already-deleted entities, concurrent modifications
@@ -246,6 +258,7 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] No time-of-check/time-of-use races on critical operations
 
 ### Performance
+
 - [ ] No N+1 queries — loops that trigger a DB query per iteration are a blocker; use `findMany` with `IN`, a join, or a batch loader
 - [ ] Pagination on every list endpoint
 - [ ] No unnecessary DB roundtrips — check-then-act patterns that can be merged into one query
@@ -254,6 +267,7 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] No blocking synchronous CPU-heavy or file I/O on the request path
 
 ### Security (DevOps hat)
+
 - [ ] No secrets or tokens hardcoded in source files
 - [ ] All env vars go through `src/config/env.ts` — no direct `process.env` access elsewhere
 - [ ] User input validated on every endpoint (Hono validators or Zod)
@@ -263,6 +277,7 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] Auth middleware applied where required (if applicable)
 
 ### Data integrity
+
 - [ ] Drizzle migration generated and present in `src/db/migrations/` — read the `.sql` file and confirm it matches the schema changes
 - [ ] FK constraints present for all relational fields
 - [ ] Soft delete (`deleted_at`) used on main entities (users, lists, items) — no hard deletes
@@ -271,12 +286,14 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] `uuid` used for all PKs — no sequential IDs exposed
 
 ### DB schema (if schema files were modified)
+
 - [ ] `deleted_at` present on every main entity table
 - [ ] `pgEnum` used for every column with a fixed set of values — no magic string defaults
 - [ ] All FK columns have explicit `onDelete` behaviour
 - [ ] UNIQUE constraints and partial indexes match the spec
 
 ### Deployment readiness
+
 - [ ] All new env vars documented in `.env.example`
 - [ ] No hardcoded `localhost`, ports, or dev-only URLs in production code paths
 - [ ] `npm run db:generate` produces a clean migration (no unexpected changes)
@@ -286,6 +303,7 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] No leftover `console.log` or `console.debug` (`logger.error` on real error paths is fine)
 
 ### Tests
+
 - [ ] Tests written for every new endpoint and every complex service function — if missing, it is a blocker
 - [ ] Tests colocated in `src/features/<feature>/<feature>.test.ts`
 - [ ] No re-mocking of globals (`db/client.js`, `config/env.js`) — already in `setup.ts`
@@ -295,6 +313,7 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] Tests verify behaviour, not implementation — resilient to refactor
 
 ### Curl smoke test (Tester hat)
+
 - [ ] Server starts on `npm run dev`
 - [ ] Every endpoint modified by the ticket responds correctly on the happy path
 - [ ] Missing or invalid data → 400 Bad Request with a targeted error code
@@ -303,6 +322,7 @@ Walk this before pushing. A blocker is a blocker whether or not anyone else will
 - [ ] Every acceptance criterion checked via curl (or noted as covered by tests only)
 
 ### Code quality
+
 - [ ] Minimal code — no unnecessary complexity
 - [ ] No dead code — no unused variables, imports, unreachable branches, commented-out code, or functions defined but never called
 - [ ] No comments that just restate the code
@@ -335,6 +355,7 @@ VALIDATED
 ```
 
 ## Available commands
+
 ```bash
 git checkout dev                     # Switch to base branch
 git checkout -b feat/KEI-X-slug      # Create feature branch
@@ -353,6 +374,7 @@ node scripts/notion/notion.mjs ...   # Notion wrapper (see above)
 ```
 
 ## Behaviour
+
 - **All output must be in English** — code, comments, commit messages, PR titles and descriptions, Notion updates, GitHub comments
 - Always create a branch BEFORE writing any code
 - Commit with explicit file staging — never `git add .`; conventional commit format: `type: identifier desc (KEI-X)`

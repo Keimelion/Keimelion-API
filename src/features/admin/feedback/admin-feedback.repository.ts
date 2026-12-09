@@ -21,14 +21,18 @@ export const feedbackEntity = defineEntity({
   sortable: {
     createdAt: feedback.createdAt,
     updatedAt: feedback.updatedAt,
-    status:    feedback.status,
+    status: feedback.status,
   } satisfies Record<(typeof ADMIN_FEEDBACK_SORT_FIELDS)[number], AnyColumn>,
   defaultSort: [{ field: 'createdAt', direction: 'desc' }],
   filterable: {
-    status:    { column: feedback.status,    operators: ['eq', 'in'], valueSchema: feedbackStatusSchema },
-    userId:    { column: feedback.userId,    operators: ['eq', 'isNull'], valueSchema: userIdSchema },
-    title:     { column: feedback.title,     operators: ['ilike'] },
-    createdAt: { column: feedback.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
+    status: { column: feedback.status, operators: ['eq', 'in'], valueSchema: feedbackStatusSchema },
+    userId: { column: feedback.userId, operators: ['eq', 'isNull'], valueSchema: userIdSchema },
+    title: { column: feedback.title, operators: ['ilike'] },
+    createdAt: {
+      column: feedback.createdAt,
+      operators: ['gte', 'lte', 'between'],
+      valueType: 'date',
+    },
   },
 })
 
@@ -78,10 +82,6 @@ export async function updateFeedbackStatus(
   id: string,
   status: FeedbackStatus,
 ): Promise<Feedback | undefined> {
-  const [row] = await db
-    .update(feedback)
-    .set({ status })
-    .where(eq(feedback.id, id))
-    .returning()
+  const [row] = await db.update(feedback).set({ status }).where(eq(feedback.id, id)).returning()
   return row
 }

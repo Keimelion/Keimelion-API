@@ -136,10 +136,7 @@ describe('refreshFxRates — happy path', () => {
   })
 
   it('skips rows whose currency is not present in the provider payload (and logs)', async () => {
-    const xmlWithoutJpy = ECB_SAMPLE_XML.replace(
-      "<Cube currency='JPY' rate='161.4600'/>",
-      '',
-    )
+    const xmlWithoutJpy = ECB_SAMPLE_XML.replace("<Cube currency='JPY' rate='161.4600'/>", '')
     mockFetchResponse(xmlWithoutJpy)
 
     const updatedCount = await refreshFxRates()
@@ -219,10 +216,7 @@ describe('refreshFxRates — failure modes leave the DB untouched', () => {
   })
 
   it('does not open a transaction when the provider payload omits USD', async () => {
-    const xmlWithoutUsd = ECB_SAMPLE_XML.replace(
-      "<Cube currency='USD' rate='1.0800'/>",
-      '',
-    )
+    const xmlWithoutUsd = ECB_SAMPLE_XML.replace("<Cube currency='USD' rate='1.0800'/>", '')
     mockFetchResponse(xmlWithoutUsd)
 
     const updatedCount = await refreshFxRates()

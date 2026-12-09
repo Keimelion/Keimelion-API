@@ -18,12 +18,17 @@ export const items = pgTable(
     description: text('description'),
     gtin: char('gtin', { length: GTIN_LENGTH }),
     imageId: uuid('image_id').references((): AnyPgColumn => images.id, { onDelete: 'set null' }),
-    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     ...timestamps(),
   },
   (table) => [
     nonEmptyCheck(table.name),
-    check('gtin_digits_check', sql`${table.gtin} ~ ${sql.raw(`'^[0-9]{${String(GTIN_LENGTH)}}$'`)}`),
+    check(
+      'gtin_digits_check',
+      sql`${table.gtin} ~ ${sql.raw(`'^[0-9]{${String(GTIN_LENGTH)}}$'`)}`,
+    ),
     uniqueIndex(ITEMS_GTIN_UNIQUE_INDEX).on(table.gtin).where(isNotNull(table.gtin)),
     unaccentTrigramIndex('items_name_trgm_idx', table.name),
     unaccentTrigramIndex('items_description_trgm_idx', table.description),

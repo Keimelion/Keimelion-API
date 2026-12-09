@@ -1,7 +1,10 @@
 import { zValidator } from '@hono/zod-validator'
 import { listsSetVisibilityRequestSchema } from '@keimelion/sdk/schemas'
 import { authMiddleware } from '../../../shared/middlewares/auth.js'
-import { getList, listOwnershipMiddleware } from '../../../shared/middlewares/list-access.middleware.js'
+import {
+  getList,
+  listOwnershipMiddleware,
+} from '../../../shared/middlewares/list-access.middleware.js'
 import { RATE_LIMITS } from '../../../shared/utils/rate-limiter.js'
 import { jsonResult } from '../../../shared/utils/response.js'
 import { validationErrorHandler } from '../../../shared/utils/validation.js'

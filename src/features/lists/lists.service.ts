@@ -52,7 +52,8 @@ export async function createUserList(
   const outcome = await insertOwnedList(user, buildCreateFields(input), fillTags)
   if ('errorCode' in outcome) return serviceError(outcome.errorCode)
 
-  const sourceRow = tagSlugs.length > 0 ? (await findListWithOwner(outcome.row.id)) ?? outcome.row : outcome.row
+  const sourceRow =
+    tagSlugs.length > 0 ? ((await findListWithOwner(outcome.row.id)) ?? outcome.row) : outcome.row
   return {
     data: { list: toListDetail(sourceRow, await buildCollaboratorsForList(sourceRow)) },
     httpStatus: HttpStatus.CREATED,
@@ -76,7 +77,9 @@ export async function listUserLists(
   }
 }
 
-export async function getUserListById(list: ListRowWithOwner): Promise<ServiceResult<{ list: ListDetail }>> {
+export async function getUserListById(
+  list: ListRowWithOwner,
+): Promise<ServiceResult<{ list: ListDetail }>> {
   return {
     data: { list: toListDetail(list, await buildCollaboratorsForList(list)) },
     httpStatus: HttpStatus.OK,
@@ -170,7 +173,11 @@ export async function insertOwnedList(
 ): Promise<{ row: ListRowWithOwner } | { errorCode: ErrorCode }> {
   for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt += 1) {
     const slug = buildListShareCode()
-    const outcome = await tryInsertList(user, { ...fields, slug, listStatus: ListStatuses.ACTIVE }, fillList)
+    const outcome = await tryInsertList(
+      user,
+      { ...fields, slug, listStatus: ListStatuses.ACTIVE },
+      fillList,
+    )
     if ('row' in outcome) return outcome
     if (outcome.retriable) continue
     return { errorCode: outcome.errorCode }
@@ -206,7 +213,8 @@ async function tryInsertList(
     return { row }
   } catch (error) {
     if (isPgUniqueViolation(error)) return { errorCode: ErrorCode.CONFLICT, retriable: true }
-    if (isPgForeignKeyViolation(error)) return { errorCode: ErrorCode.UNPROCESSABLE_ENTITY, retriable: false }
+    if (isPgForeignKeyViolation(error))
+      return { errorCode: ErrorCode.UNPROCESSABLE_ENTITY, retriable: false }
     logger.error({ error }, 'List creation failed')
     return { errorCode: ErrorCode.INTERNAL_ERROR, retriable: false }
   }

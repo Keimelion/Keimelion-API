@@ -71,7 +71,8 @@ export async function parseMultipartFields(
 
   const fields = Object.fromEntries(
     entries.filter(
-      (entry): entry is [string, string] => entry[0] !== imageFieldName && typeof entry[1] === 'string',
+      (entry): entry is [string, string] =>
+        entry[0] !== imageFieldName && typeof entry[1] === 'string',
     ),
   )
   const imageValue = body[imageFieldName]
@@ -138,7 +139,11 @@ export async function parseJsonOrMultipart<
     if ('errorCode' in parsed) return { ok: false, ...parsed }
     const result = options.multipartSchema.safeParse(parsed.fields)
     if (!result.success) {
-      return { ok: false, errorCode: ErrorCode.UNPROCESSABLE_ENTITY, issues: mapZodIssues(result.error) }
+      return {
+        ok: false,
+        errorCode: ErrorCode.UNPROCESSABLE_ENTITY,
+        issues: mapZodIssues(result.error),
+      }
     }
     return {
       ok: true,
@@ -155,7 +160,11 @@ export async function parseJsonOrMultipart<
   }
   const result = options.jsonSchema.safeParse(payload)
   if (!result.success) {
-    return { ok: false, errorCode: ErrorCode.UNPROCESSABLE_ENTITY, issues: mapZodIssues(result.error) }
+    return {
+      ok: false,
+      errorCode: ErrorCode.UNPROCESSABLE_ENTITY,
+      issues: mapZodIssues(result.error),
+    }
   }
   return {
     ok: true,

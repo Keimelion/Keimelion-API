@@ -3,7 +3,11 @@ import type { AnyColumn } from 'drizzle-orm'
 import type { ADMIN_REPORTS_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import type { SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import { REPORT_REASON_VALUES, REPORT_STATUS_VALUES, REPORT_TARGET_TYPE_VALUES } from '@keimelion/sdk/enums'
+import {
+  REPORT_REASON_VALUES,
+  REPORT_STATUS_VALUES,
+  REPORT_TARGET_TYPE_VALUES,
+} from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { db } from '../../../db/client.js'
 import { reports } from '../../../db/entities/reports/reports.schema.js'
@@ -22,16 +26,32 @@ export const reportEntity = defineEntity({
   sortable: {
     createdAt: reports.createdAt,
     updatedAt: reports.updatedAt,
-    status:    reports.reportStatus,
+    status: reports.reportStatus,
   } satisfies Record<(typeof ADMIN_REPORTS_SORT_FIELDS)[number], AnyColumn>,
   defaultSort: [{ field: 'createdAt', direction: 'desc' }],
   filterable: {
-    status:     { column: reports.reportStatus, operators: ['eq', 'in'], valueSchema: z.enum(REPORT_STATUS_VALUES) },
-    targetType: { column: reports.targetType,   operators: ['eq', 'in'], valueSchema: z.enum(REPORT_TARGET_TYPE_VALUES) },
-    targetId:   { column: reports.targetId,     operators: ['eq'],       valueSchema: uuidSchema },
-    reason:     { column: reports.reason,       operators: ['eq', 'in'], valueSchema: z.enum(REPORT_REASON_VALUES) },
-    userId:     { column: reports.userId,       operators: ['eq', 'isNull'], valueSchema: uuidSchema },
-    createdAt:  { column: reports.createdAt,    operators: ['gte', 'lte', 'between'], valueType: 'date' },
+    status: {
+      column: reports.reportStatus,
+      operators: ['eq', 'in'],
+      valueSchema: z.enum(REPORT_STATUS_VALUES),
+    },
+    targetType: {
+      column: reports.targetType,
+      operators: ['eq', 'in'],
+      valueSchema: z.enum(REPORT_TARGET_TYPE_VALUES),
+    },
+    targetId: { column: reports.targetId, operators: ['eq'], valueSchema: uuidSchema },
+    reason: {
+      column: reports.reason,
+      operators: ['eq', 'in'],
+      valueSchema: z.enum(REPORT_REASON_VALUES),
+    },
+    userId: { column: reports.userId, operators: ['eq', 'isNull'], valueSchema: uuidSchema },
+    createdAt: {
+      column: reports.createdAt,
+      operators: ['gte', 'lte', 'between'],
+      valueType: 'date',
+    },
   },
 })
 
@@ -43,7 +63,10 @@ export interface ListReportsFilters {
 }
 
 export type UpdateReportFields = Partial<
-  Pick<typeof reports.$inferInsert, 'reportStatus' | 'adminNote' | 'reviewedByUserId' | 'reviewedAt'>
+  Pick<
+    typeof reports.$inferInsert,
+    'reportStatus' | 'adminNote' | 'reviewedByUserId' | 'reviewedAt'
+  >
 >
 
 export function findAllReports(
@@ -71,7 +94,10 @@ export function findReportById(id: string): Promise<ReportRowWithReporter | unde
   })
 }
 
-export async function updateReport(id: string, fields: UpdateReportFields): Promise<Report | undefined> {
+export async function updateReport(
+  id: string,
+  fields: UpdateReportFields,
+): Promise<Report | undefined> {
   const [row] = await db.update(reports).set(fields).where(eq(reports.id, id)).returning()
   return row
 }

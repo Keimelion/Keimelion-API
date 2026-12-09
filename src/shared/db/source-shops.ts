@@ -10,18 +10,29 @@ export interface SourceShopLookup {
 // For each source with a URL, returns the shop whose URL strategy applies: the explicit shop when set,
 // otherwise the shop with the most specific domain matching the URL. Sources without a URL get null.
 export async function resolveSourceShops(lookups: SourceShopLookup[]): Promise<(Shop | null)[]> {
-  const shopIds = lookups.flatMap((lookup) => (lookup.sourceUrl !== null && lookup.shopId !== null ? [lookup.shopId] : []))
+  const shopIds = lookups.flatMap((lookup) =>
+    lookup.sourceUrl !== null && lookup.shopId !== null ? [lookup.shopId] : [],
+  )
   const candidatesPerLookup = lookups.map(extractLookupDomainCandidates)
 
-  const shops = await findShopsByIdsOrDomains([...new Set(shopIds)], [...new Set(candidatesPerLookup.flat())])
+  const shops = await findShopsByIdsOrDomains(
+    [...new Set(shopIds)],
+    [...new Set(candidatesPerLookup.flat())],
+  )
   const shopById = new Map(shops.map((shop) => [shop.id, shop]))
-  const shopByDomain = new Map(shops.flatMap((shop) => (shop.domain === null ? [] : [[shop.domain, shop] as const])))
+  const shopByDomain = new Map(
+    shops.flatMap((shop) => (shop.domain === null ? [] : [[shop.domain, shop] as const])),
+  )
 
   return lookups.map((lookup, index) => {
     if (lookup.sourceUrl === null) return null
     if (lookup.shopId !== null) return shopById.get(lookup.shopId) ?? null
     const candidates = candidatesPerLookup[index] ?? []
-    return candidates.map((candidate) => shopByDomain.get(candidate)).find((shop) => shop !== undefined) ?? null
+    return (
+      candidates
+        .map((candidate) => shopByDomain.get(candidate))
+        .find((shop) => shop !== undefined) ?? null
+    )
   })
 }
 

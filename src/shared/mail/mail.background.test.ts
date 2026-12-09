@@ -43,10 +43,15 @@ describe('sendMailInBackground', () => {
   })
 
   it('logs the failure event and the error name, never the recipient, when composing throws', async () => {
-    sendMailInBackground(FAILURE_EVENT, () => Promise.reject(new TypeError(`no data for ${MAIL.to}`)))
+    sendMailInBackground(FAILURE_EVENT, () =>
+      Promise.reject(new TypeError(`no data for ${MAIL.to}`)),
+    )
 
     await vi.waitFor(() => {
-      expect(logger.error).toHaveBeenCalledExactlyOnceWith({ event: FAILURE_EVENT, errorName: 'TypeError' })
+      expect(logger.error).toHaveBeenCalledExactlyOnceWith({
+        event: FAILURE_EVENT,
+        errorName: 'TypeError',
+      })
     })
     expect(sendMail).not.toHaveBeenCalled()
   })

@@ -52,7 +52,8 @@ export async function resolveListItemIds(scope: ListItemsScope): Promise<string[
 function buildWhere(filters: AdminReservationsScopedFilters): SQL | undefined {
   const clauses: SQL[] = []
   if (filters.userId !== undefined) clauses.push(eq(reservations.userId, filters.userId))
-  if (filters.listItemId !== undefined) clauses.push(eq(reservations.listItemId, filters.listItemId))
+  if (filters.listItemId !== undefined)
+    clauses.push(eq(reservations.listItemId, filters.listItemId))
   if (filters.listItemIds !== undefined) {
     clauses.push(inArray(reservations.listItemId, [...filters.listItemIds]))
   }
@@ -78,10 +79,7 @@ export async function findReservationsPaged(
 }
 
 export async function countReservations(filters: AdminReservationsScopedFilters): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(reservations)
-    .where(buildWhere(filters))
+  const [row] = await db.select({ count: count() }).from(reservations).where(buildWhere(filters))
   return row?.count ?? 0
 }
 
@@ -94,4 +92,3 @@ export async function findReservationByIdHydrated(
   })
   return row
 }
-

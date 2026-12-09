@@ -60,10 +60,8 @@ const PASSWORD_RESET_COPY: Record<Locale, PasswordResetCopy> = {
     validityHighlight: (validity) => `This link is valid for ${validity}`,
     singleUse:
       'and can only be used once. After that, you can request a new one with “Forgot password” on the sign-in page.',
-    ignore:
-      "Didn't request this? Ignore this email: your current password stays the same.",
-    reason:
-      "You're receiving this email because a password reset was requested for this address.",
+    ignore: "Didn't request this? Ignore this email: your current password stays the same.",
+    reason: "You're receiving this email because a password reset was requested for this address.",
   },
 }
 

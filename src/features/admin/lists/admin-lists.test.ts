@@ -95,7 +95,7 @@ function mockFindListByIdWithOwner(row: unknown, owner: unknown): void {
   const rowOut =
     row === undefined || row === null
       ? undefined
-      : { ...(row), listUsers: buildCollaborators(owner), listTags: [] }
+      : { ...row, listUsers: buildCollaborators(owner), listTags: [] }
   vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowOut as never)
 }
 
@@ -159,12 +159,14 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/lists', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { id: string; owner: { id: string } | null }[]
       pagination: { total: number }
     }
@@ -179,13 +181,15 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
     mockListAggregatesEmpty()
 
     const response = await apiRequest('/v1/admin/lists', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { itemCount: number; totalEstimatedPrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -198,15 +202,15 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
-    mockListAggregates([
-      { list_id: LIST_ROW.id, item_count: 3, total_estimated_price: null },
-    ])
+    mockListAggregates([{ list_id: LIST_ROW.id, item_count: 3, total_estimated_price: null }])
 
     const response = await apiRequest('/v1/admin/lists', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { itemCount: number; totalEstimatedPrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -219,15 +223,15 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
-    mockListAggregates([
-      { list_id: LIST_ROW.id, item_count: 2, total_estimated_price: '36.30' },
-    ])
+    mockListAggregates([{ list_id: LIST_ROW.id, item_count: 2, total_estimated_price: '36.30' }])
 
     const response = await apiRequest('/v1/admin/lists', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { itemCount: number; totalEstimatedPrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -240,15 +244,15 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
-    mockListAggregates([
-      { list_id: LIST_ROW.id, item_count: 1, total_estimated_price: '13.80' },
-    ])
+    mockListAggregates([{ list_id: LIST_ROW.id, item_count: 1, total_estimated_price: '13.80' }])
 
     const response = await apiRequest('/v1/admin/lists?currency=EUR', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { totalEstimatedPrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -260,15 +264,15 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth({ ...ADMIN_USER, defaultCurrencyCode: 'EUR' })
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
-    mockListAggregates([
-      { list_id: LIST_ROW.id, item_count: 1, total_estimated_price: '13.80' },
-    ])
+    mockListAggregates([{ list_id: LIST_ROW.id, item_count: 1, total_estimated_price: '13.80' }])
 
     const response = await apiRequest('/v1/admin/lists', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { totalEstimatedPrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -280,15 +284,15 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth({ ...ADMIN_USER, defaultCurrencyCode: 'EUR' })
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
-    mockListAggregates([
-      { list_id: LIST_ROW.id, item_count: 1, total_estimated_price: '20.00' },
-    ])
+    mockListAggregates([{ list_id: LIST_ROW.id, item_count: 1, total_estimated_price: '20.00' }])
 
     const response = await apiRequest('/v1/admin/lists?currency=GBP', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -307,12 +311,14 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, null)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, null),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/lists', { token })
 
-    const body = await response.json() as { items: { owner: null }[] }
+    const body = (await response.json()) as { items: { owner: null }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.owner).toBeNull()
   })
@@ -326,7 +332,7 @@ describe('GET /v1/admin/lists', () => {
 
     const response = await apiRequest('/v1/admin/lists', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -336,7 +342,9 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/lists?sort=title:asc', { token })
@@ -355,12 +363,14 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest(`/v1/admin/lists?id%5Beq%5D=${LIST_ROW.id}`, { token })
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { id: string }[] }
+    const body = (await response.json()) as { items: { id: string }[] }
     expect(body.items[0]?.id).toBe(LIST_ROW.id)
   })
 
@@ -368,7 +378,9 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/lists?listStatus%5Beq%5D=active', { token })
@@ -379,7 +391,9 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/lists?title%5Bilike%5D=birthday', { token })
@@ -390,11 +404,13 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/lists', { token })
-    const body = await response.json() as { items: { id: string }[] }
+    const body = (await response.json()) as { items: { id: string }[] }
     expect(body.items.every((item) => item.id !== DELETED_LIST_ROW.id)).toBe(true)
   })
 
@@ -402,11 +418,13 @@ describe('GET /v1/admin/lists', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(DELETED_LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(DELETED_LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/lists?deletedAt%5BisNull%5D=false', { token })
-    const body = await response.json() as { items: { deletedAt: string | null }[] }
+    const body = (await response.json()) as { items: { deletedAt: string | null }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.deletedAt).not.toBeNull()
   })
@@ -416,12 +434,14 @@ describe('GET /v1/admin/lists', () => {
     mockAdminAuth()
 
     mockOwnerListIdsChain([LIST_ROW.id])
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([rowWithOwner(LIST_ROW, OWNER_USER)] as never)
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      rowWithOwner(LIST_ROW, OWNER_USER),
+    ] as never)
     mockCountChain(1)
 
     const response = await apiRequest(`/v1/admin/lists?ownerUserId=${OWNER_USER.id}`, { token })
 
-    const body = await response.json() as { items: { id: string }[] }
+    const body = (await response.json()) as { items: { id: string }[] }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
     expect(body.items[0]?.id).toBe(LIST_ROW.id)
@@ -435,7 +455,7 @@ describe('GET /v1/admin/lists', () => {
 
     const response = await apiRequest(`/v1/admin/lists?ownerUserId=${OWNER_USER.id}`, { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -486,7 +506,7 @@ describe('GET /v1/admin/lists/:id', () => {
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, { token })
 
-    const body = await response.json() as { list: { title: string; owner: { id: string } } }
+    const body = (await response.json()) as { list: { title: string; owner: { id: string } } }
     adminListsGetResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.list.title).toBe(LIST_ROW.title)
@@ -509,13 +529,11 @@ describe('GET /v1/admin/lists/:id', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
-    mockListAggregates([
-      { list_id: LIST_ROW.id, item_count: 4, total_estimated_price: '129.95' },
-    ])
+    mockListAggregates([{ list_id: LIST_ROW.id, item_count: 4, total_estimated_price: '129.95' }])
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       list: { itemCount: number; totalEstimatedPrice: string | null; displayCurrency: string }
     }
     expect(response.status).toBe(200)
@@ -528,13 +546,11 @@ describe('GET /v1/admin/lists/:id', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
-    mockListAggregates([
-      { list_id: LIST_ROW.id, item_count: 3, total_estimated_price: '45.00' },
-    ])
+    mockListAggregates([{ list_id: LIST_ROW.id, item_count: 3, total_estimated_price: '45.00' }])
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}?currency=EUR`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       list: { itemCount: number; totalEstimatedPrice: string | null; displayCurrency: string }
     }
     expect(response.status).toBe(200)
@@ -551,7 +567,7 @@ describe('GET /v1/admin/lists/:id', () => {
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       list: { itemCount: number; totalEstimatedPrice: string | null; displayCurrency: string }
     }
     expect(response.status).toBe(200)
@@ -575,7 +591,7 @@ describe('GET /v1/admin/lists/:id', () => {
 
     const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}`, { token })
 
-    const body = await response.json() as { list: { deletedAt: string | null } }
+    const body = (await response.json()) as { list: { deletedAt: string | null } }
     expect(response.status).toBe(200)
     expect(body.list.deletedAt).not.toBeNull()
   })
@@ -630,7 +646,7 @@ describe('PATCH /v1/admin/lists/:id', () => {
       body: { title: 'Updated title' },
     })
 
-    const body = await response.json() as { list: { title: string } }
+    const body = (await response.json()) as { list: { title: string } }
     adminListsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.list.title).toBe('Updated title')
@@ -648,7 +664,7 @@ describe('PATCH /v1/admin/lists/:id', () => {
       body: { listStatus: 'deleted' },
     })
 
-    const body = await response.json() as { list: { listStatus: string } }
+    const body = (await response.json()) as { list: { listStatus: string } }
     expect(response.status).toBe(200)
     expect(body.list.listStatus).toBe('deleted')
   })
@@ -718,19 +734,22 @@ describe('PATCH /v1/admin/lists/:id', () => {
     expect(set).toHaveBeenCalledWith({ eventDate: null })
   })
 
-  it.each(['2026-02-30', '1999-12-31', '2101-01-01'])('returns 422 when eventDate is %s', async (eventDate) => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
+  it.each(['2026-02-30', '1999-12-31', '2101-01-01'])(
+    'returns 422 when eventDate is %s',
+    async (eventDate) => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
 
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { eventDate },
-    })
+      const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        body: { eventDate },
+      })
 
-    expect(response.status).toBe(422)
-    expect(db.update).not.toHaveBeenCalled()
-  })
+      expect(response.status).toBe(422)
+      expect(db.update).not.toHaveBeenCalled()
+    },
+  )
 
   it('returns 422 when body is empty (no fields)', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
@@ -759,18 +778,21 @@ describe('PATCH /v1/admin/lists/:id', () => {
     expect(response.status).toBe(422)
   })
 
-  it.each(['banned', 'archived'])('returns 422 when listStatus is an invalid enum value (%s)', async (listStatus) => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
+  it.each(['banned', 'archived'])(
+    'returns 422 when listStatus is an invalid enum value (%s)',
+    async (listStatus) => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
 
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { listStatus },
-    })
+      const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        body: { listStatus },
+      })
 
-    expect(response.status).toBe(422)
-  })
+      expect(response.status).toBe(422)
+    },
+  )
 
   it('returns 422 when title is empty', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
@@ -876,7 +898,7 @@ describe('PATCH /v1/admin/lists/:id', () => {
     vi.mocked(db.query.tags.findMany).mockResolvedValueOnce([TAG_GAMING_ROW] as never)
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
       ...LIST_ROW,
-      listUsers: [{ userId: OWNER_USER.id, role: "owner" as const, user: OWNER_USER }],
+      listUsers: [{ userId: OWNER_USER.id, role: 'owner' as const, user: OWNER_USER }],
       listTags: [listTagLink(TAG_GAMING_ROW)],
     } as never)
 
@@ -886,7 +908,7 @@ describe('PATCH /v1/admin/lists/:id', () => {
       body: { tags: ['Gaming'] },
     })
 
-    const body = await response.json() as { list: { tags: { slug: string }[] } }
+    const body = (await response.json()) as { list: { tags: { slug: string }[] } }
     expect(response.status).toBe(200)
     expect(body.list.tags.map((tag) => tag.slug)).toEqual(['gaming'])
   })
@@ -902,7 +924,7 @@ describe('PATCH /v1/admin/lists/:id', () => {
       body: { tags: ['!!!'] },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('TAG_INVALID_NAME')
   })
@@ -1016,7 +1038,7 @@ describe('POST /v1/admin/lists/:id/restore', () => {
       token,
     })
 
-    const body = await response.json() as { list: { deletedAt: null } }
+    const body = (await response.json()) as { list: { deletedAt: null } }
     adminListsRestoreResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.list.deletedAt).toBeNull()
@@ -1114,6 +1136,11 @@ function listTagLink(tag: typeof TAG_GAMING_ROW): {
   updatedAt: Date
   tag: typeof TAG_GAMING_ROW
 } {
-  return { listId: LIST_ROW.id, tagId: tag.id, createdAt: new Date('2024-02-01'), updatedAt: new Date('2024-02-01'), tag }
+  return {
+    listId: LIST_ROW.id,
+    tagId: tag.id,
+    createdAt: new Date('2024-02-01'),
+    updatedAt: new Date('2024-02-01'),
+    tag,
+  }
 }
-

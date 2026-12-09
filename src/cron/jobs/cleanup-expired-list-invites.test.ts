@@ -49,8 +49,13 @@ describe('cleanup-expired-list-invites cron job', () => {
     cleanupExpiredListInvites.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(markExpiredPendingListInvites)).toHaveBeenCalledExactlyOnceWith({ now: FIRST_RUN_AT })
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 3 }, 'Expired list invite cleanup completed')
+    expect(vi.mocked(markExpiredPendingListInvites)).toHaveBeenCalledExactlyOnceWith({
+      now: FIRST_RUN_AT,
+    })
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 3 },
+      'Expired list invite cleanup completed',
+    )
   })
 
   it('purges declined and revoked invites resolved more than 30 days ago and sums both counts', async () => {
@@ -63,7 +68,10 @@ describe('cleanup-expired-list-invites cron job', () => {
     expect(vi.mocked(deleteResolvedListInvitesOlderThan)).toHaveBeenCalledExactlyOnceWith(
       new Date(FIRST_RUN_AT.getTime() - THIRTY_DAYS_MS),
     )
-    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({ processedCount: 7 }, 'Expired list invite cleanup completed')
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      { processedCount: 7 },
+      'Expired list invite cleanup completed',
+    )
   })
 
   it('logs the error and keeps running when the purge throws', async () => {
@@ -74,7 +82,10 @@ describe('cleanup-expired-list-invites cron job', () => {
     cleanupExpiredListInvites.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(logger.error)).toHaveBeenCalledWith({ error }, 'Expired list invite cleanup failed')
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      { error },
+      'Expired list invite cleanup failed',
+    )
 
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 

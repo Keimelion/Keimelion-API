@@ -4,9 +4,7 @@ import { insertFeedback } from './feedback.repository.js'
 import { toFeedbackDetail } from '../../shared/types/feedback.js'
 import type { FeedbackDetail } from '../../shared/types/feedback.js'
 import type { ServiceResult } from '../../shared/types/service.js'
-import type {
-  FeedbackCreateRequestParsed,
-} from '@keimelion/sdk/schemas'
+import type { FeedbackCreateRequestParsed } from '@keimelion/sdk/schemas'
 
 export async function createFeedback(
   userId: string | null,

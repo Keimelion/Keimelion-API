@@ -19,7 +19,14 @@ import { MAIL_ASSETS_DIR, MAIL_ASSETS_ROUTE } from './shared/mail/shell/email-sh
 // redesign ships new file names rather than relying on this cache expiring.
 const MAIL_ASSETS_CACHE_CONTROL = 'public, max-age=604800'
 
-const CORS_ALLOW_METHODS = [HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE, HttpMethod.OPTIONS]
+const CORS_ALLOW_METHODS = [
+  HttpMethod.GET,
+  HttpMethod.POST,
+  HttpMethod.PUT,
+  HttpMethod.PATCH,
+  HttpMethod.DELETE,
+  HttpMethod.OPTIONS,
+]
 const CORS_ALLOW_HEADERS = [HttpHeader.CONTENT_TYPE, HttpHeader.AUTHORIZATION]
 
 export const app = new Hono()

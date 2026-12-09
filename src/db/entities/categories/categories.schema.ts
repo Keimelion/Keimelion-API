@@ -41,10 +41,7 @@ export const categoryTranslations = pgTable(
     name: nonEmptyVarchar('name', MAX_CATEGORY_NAME_LENGTH).notNull(),
     ...timestamps(),
   },
-  (table) => [
-    primaryKey({ columns: [table.categoryId, table.locale] }),
-    nonEmptyCheck(table.name),
-  ],
+  (table) => [primaryKey({ columns: [table.categoryId, table.locale] }), nonEmptyCheck(table.name)],
 )
 
 export type Category = typeof categories.$inferSelect

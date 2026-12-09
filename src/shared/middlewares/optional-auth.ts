@@ -15,7 +15,10 @@ export function getOptionalAuthUser(context: Context<{ Variables: AppVariables }
   return user ?? null
 }
 
-export const optionalAuthMiddleware: MiddlewareHandler<{ Variables: AppVariables }> = async (context, next) => {
+export const optionalAuthMiddleware: MiddlewareHandler<{ Variables: AppVariables }> = async (
+  context,
+  next,
+) => {
   const user = await resolveOptionalUser(context.req.header('Authorization'))
 
   if (user) {

@@ -6,10 +6,7 @@ export type AdminListInviteRow = ListInviteWithRelationsRow
 
 export type AdminListInviteDetail = AdminCollaboratorInviteDetailParsed
 
-export function toAdminListInviteDetail(
-  row: AdminListInviteRow,
-  now: Date,
-): AdminListInviteDetail {
+export function toAdminListInviteDetail(row: AdminListInviteRow, now: Date): AdminListInviteDetail {
   return {
     ...toInviteDetail(row, row.acceptedByUser),
     list: { id: row.list.id, title: row.list.title, slug: row.list.slug },

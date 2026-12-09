@@ -4,7 +4,10 @@ import type {
 } from '../../db/entities/occasion-types/occasion-types.schema.js'
 import { DEFAULT_LOCALE } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
-import type { AdminOccasionTypeDetailParsed, OccasionTypeSummaryParsed } from '@keimelion/sdk/schemas'
+import type {
+  AdminOccasionTypeDetailParsed,
+  OccasionTypeSummaryParsed,
+} from '@keimelion/sdk/schemas'
 
 export type OccasionTypeDetail = Omit<AdminOccasionTypeDetailParsed, 'translations'>
 
@@ -49,7 +52,10 @@ export function toOccasionTypeSummary(
   }
 }
 
-function resolveOccasionTypeLabel(translations: readonly OccasionTypeTranslation[], locale: Locale): string {
+function resolveOccasionTypeLabel(
+  translations: readonly OccasionTypeTranslation[],
+  locale: Locale,
+): string {
   const match = translations.find((translation) => translation.locale === locale)
   if (match) return match.label
   const fallback = translations.find((translation) => translation.locale === DEFAULT_LOCALE)

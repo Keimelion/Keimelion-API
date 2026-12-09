@@ -60,6 +60,7 @@ Extract: title, status, priority, epic, `Repo`, description, acceptance criteria
 **Repo check**: confirm `Repo` is `API`. If it targets `BackOffice`, `Frontend`, or `Extension`, stop and inform the user — the wrong build-feature skill was invoked.
 
 **Dependency check**: inspect the `blocked_by` array. If any entry is not `Done` or `Validated`:
+
 - `add-comment` listing the blockers and their current status
 - Stop the pipeline and inform the user — do not proceed with implementation
 
@@ -68,11 +69,13 @@ Extract: title, status, priority, epic, `Repo`, description, acceptance criteria
 ## Step 1 — Delegate to the Dev agent
 
 Delegate to the Dev agent. Pass in the prompt:
+
 - The full ticket content (from Step 0) — title, description, acceptance criteria, technical notes, files involved
 - Any comments on the ticket that add context
 - The page ID (so the Dev can update Notion via the wrapper without another fetch)
 
 The Dev agent then executes its full workflow (documented in `.claude/agents/dev.md`):
+
 1. Sync `dev`, create the branch, mark ticket `In Progress`
 2. Read existing patterns and the DB schema page if the ticket touches the database
 3. Implement DB schema → service → route → tests
@@ -91,6 +94,7 @@ The Dev is expected to fix issues found in its own self-review directly, on the 
 ## Final Summary
 
 Once the pipeline completes, present:
+
 1. Notion ticket final status (must be `Validated`)
 2. PR URL (ready to merge into `dev`)
 3. Branch name and files created/modified

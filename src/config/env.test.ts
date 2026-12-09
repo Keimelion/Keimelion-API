@@ -123,11 +123,16 @@ describe('env EMAIL_VERIFICATION_GRACE_DAYS', () => {
   })
 
   // 0 would issue a register session that is already overdue; past 365 the deadline nears the Date limit
-  it.each(['0', '366', '1e9'])('refuses to boot with a grace period of %s days', async (graceDays) => {
-    await expect(
-      loadEnv({ NODE_ENV: NodeEnvs.TEST, EMAIL_VERIFICATION_GRACE_DAYS: graceDays }),
-    ).rejects.toThrow(EXIT_ERROR)
+  it.each(['0', '366', '1e9'])(
+    'refuses to boot with a grace period of %s days',
+    async (graceDays) => {
+      await expect(
+        loadEnv({ NODE_ENV: NodeEnvs.TEST, EMAIL_VERIFICATION_GRACE_DAYS: graceDays }),
+      ).rejects.toThrow(EXIT_ERROR)
 
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('EMAIL_VERIFICATION_GRACE_DAYS'))
-  })
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining('EMAIL_VERIFICATION_GRACE_DAYS'),
+      )
+    },
+  )
 })

@@ -129,14 +129,16 @@ async function maybeAttachAvatar(
   return { row: updated, avatarImage: imageOutcome.image }
 }
 
-export async function verifyEmail(input: VerifyEmailRequestParsed): Promise<ServiceResult<VerifyEmailResponseParsed>> {
+export async function verifyEmail(
+  input: VerifyEmailRequestParsed,
+): Promise<ServiceResult<VerifyEmailResponseParsed>> {
   const user = await findUserByEmailVerifyToken(input.token)
 
   if (!user || !isEmailVerifyLinkUsable(user, new Date())) {
     return serviceError(ErrorCode.BAD_REQUEST)
   }
 
-  const isNewlyVerified = user.emailVerifiedAt === null && await markEmailAsVerified(user.id)
+  const isNewlyVerified = user.emailVerifiedAt === null && (await markEmailAsVerified(user.id))
 
   return {
     data: {
@@ -177,7 +179,7 @@ export async function loginUser(
 ): Promise<ServiceResult<LoginResponseParsed>> {
   const user = await findUserByEmail(input.email)
 
-  if (!user || await isPasswordInvalid(input.password, user.passwordHash)) {
+  if (!user || (await isPasswordInvalid(input.password, user.passwordHash))) {
     return serviceError(ErrorCode.UNAUTHORIZED)
   }
 
@@ -188,16 +190,24 @@ export async function loginUser(
 
   const sessionUser = await adoptBrowserLocale(user, browserLocale)
   const session = await openSession(sessionUser)
-  return { data: { ...session.tokens, user: toUserDetail(session.user) }, httpStatus: HttpStatus.OK }
+  return {
+    data: { ...session.tokens, user: toUserDetail(session.user) },
+    httpStatus: HttpStatus.OK,
+  }
 }
 
-async function adoptBrowserLocale<UserRow extends User>(user: UserRow, browserLocale: Locale | null): Promise<UserRow> {
+async function adoptBrowserLocale<UserRow extends User>(
+  user: UserRow,
+  browserLocale: Locale | null,
+): Promise<UserRow> {
   if (user.locale !== null || browserLocale === null) return user
   await setUserLocaleIfUnset(user.id, browserLocale)
   return { ...user, locale: browserLocale }
 }
 
-export async function refreshAccessToken(rawToken: string): Promise<ServiceResult<RefreshResponseParsed>> {
+export async function refreshAccessToken(
+  rawToken: string,
+): Promise<ServiceResult<RefreshResponseParsed>> {
   const tokenHash = hashSha256Hex(rawToken)
   const existingToken = await findRefreshTokenByHash(tokenHash)
 
@@ -228,10 +238,17 @@ export async function refreshAccessToken(rawToken: string): Promise<ServiceResul
     userId: user.id,
   })
 
-  return { data: { accessToken: token, refreshToken: newRawRefreshToken }, httpStatus: HttpStatus.OK }
+  return {
+    data: { accessToken: token, refreshToken: newRawRefreshToken },
+    httpStatus: HttpStatus.OK,
+  }
 }
 
-export async function logoutUser(payload: JwtPayload, userId: string, refreshToken?: string): Promise<ServiceResult<LogoutResponseParsed>> {
+export async function logoutUser(
+  payload: JwtPayload,
+  userId: string,
+  refreshToken?: string,
+): Promise<ServiceResult<LogoutResponseParsed>> {
   if (!payload.tokenId) {
     return serviceError(ErrorCode.LOGOUT_FAILED)
   }
@@ -271,7 +288,9 @@ export async function requestPasswordReset(
   }
 }
 
-export async function resetPassword(input: ResetPasswordRequestParsed): Promise<ServiceResult<ResetPasswordResponseParsed>> {
+export async function resetPassword(
+  input: ResetPasswordRequestParsed,
+): Promise<ServiceResult<ResetPasswordResponseParsed>> {
   const tokenHash = hashSha256Hex(input.passwordResetToken)
   const user = await findUserByPasswordResetToken(tokenHash)
 
@@ -319,7 +338,11 @@ function sendVerificationEmail(email: string, verifyToken: string, locale: Local
 
 // Never rejects. In production it runs after the response is sent: an account awaiting verification
 // answers as fast as an unknown, verified or cooling-down one. Resolves whether a link was sent.
-async function issueVerificationResend(email: string, rawToken: string, locale: Locale): Promise<boolean> {
+async function issueVerificationResend(
+  email: string,
+  rawToken: string,
+  locale: Locale,
+): Promise<boolean> {
   try {
     const lastIssuedBefore = new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS)
     const isRenewed = await renewEmailVerifyToken(email, rawToken, lastIssuedBefore)
@@ -345,7 +368,9 @@ async function issuePasswordReset(user: User, rawToken: string, locale: Locale):
   try {
     await setPasswordResetToken(user.id, {
       passwordResetToken: hashSha256Hex(rawToken),
-      passwordResetTokenExpiresAt: new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_HOURS * ONE_HOUR_MS),
+      passwordResetTokenExpiresAt: new Date(
+        Date.now() + PASSWORD_RESET_TOKEN_TTL_HOURS * ONE_HOUR_MS,
+      ),
     })
     sendMailInBackground(PASSWORD_RESET_EMAIL_FAILED_EVENT, () => ({
       to: user.email,
@@ -367,7 +392,10 @@ interface OpenedSession<TUser extends User> {
 }
 
 // The returned user carries the activity just recorded (lastActiveAt, userStatus).
-async function openSession<TUser extends User>(user: TUser, tx?: DbTransaction): Promise<OpenedSession<TUser>> {
+async function openSession<TUser extends User>(
+  user: TUser,
+  tx?: DbTransaction,
+): Promise<OpenedSession<TUser>> {
   const { token, tokenId, expiresAt } = await signJwt(user.id, user.role)
   const refreshToken = generateRawRefreshToken()
   const updatedUser = await storeSessionAndUpdateActivity(

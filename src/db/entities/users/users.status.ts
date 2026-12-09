@@ -20,7 +20,8 @@ export function computeUserStatus(user: UserStatusFields, now: Date): UserStatus
   if (user.bannedAt !== null) return UserStatuses.BANNED
   if (user.activatedAt === null) return UserStatuses.INVITED
   if (user.emailVerifiedAt === null) return UserStatuses.UNVERIFIED
-  if ((user.lastActiveAt ?? user.createdAt) < computeInactivityThreshold(now)) return UserStatuses.INACTIVE
+  if ((user.lastActiveAt ?? user.createdAt) < computeInactivityThreshold(now))
+    return UserStatuses.INACTIVE
   return UserStatuses.ACTIVE
 }
 

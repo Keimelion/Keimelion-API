@@ -34,7 +34,9 @@ describe('buildReservationConfirmationEmail', () => {
 
     expect(subject).toBe("C'est réservé : Service à thé")
     expect(text).toContain("Merci Marie, c'est réservé.")
-    expect(text).toContain('Vous avez réservé Service à thé sur la liste « Le mariage de Léa & Axel »')
+    expect(text).toContain(
+      'Vous avez réservé Service à thé sur la liste « Le mariage de Léa & Axel »',
+    )
     expect(html).toContain(`href="${SHOP_URL}"`)
     expect(html).toContain('<strong>Le mariage de Léa &amp; Axel</strong>')
   })
@@ -79,7 +81,12 @@ describe('buildReservationCancellationEmail', () => {
 })
 
 describe('buildReservationDigestEmail', () => {
-  const digestInput = { locale: 'fr' as const, listId: LIST_ID, listTitle: 'Noël', reservationCount: 3 }
+  const digestInput = {
+    locale: 'fr' as const,
+    listId: LIST_ID,
+    listTitle: 'Noël',
+    reservationCount: 3,
+  }
 
   it('gives the number of new reservations and links the owner list page', () => {
     const { subject, html, text } = buildReservationDigestEmail(digestInput)
@@ -91,7 +98,11 @@ describe('buildReservationDigestEmail', () => {
   })
 
   it('uses the singular for one reservation', () => {
-    const { subject } = buildReservationDigestEmail({ ...digestInput, locale: 'en', reservationCount: 1 })
+    const { subject } = buildReservationDigestEmail({
+      ...digestInput,
+      locale: 'en',
+      reservationCount: 1,
+    })
 
     expect(subject).toBe('1 new reservation on “Noël”')
   })

@@ -6,7 +6,6 @@ import { listItems } from '../list-items/list-items.schema.js'
 import type { Item } from './items.schema.js'
 import type { ItemRowWithImage, ItemRowWithSources } from '../../../shared/types/item.js'
 
-
 export interface InsertItemInput {
   name: string
   description: string | null
@@ -15,7 +14,9 @@ export interface InsertItemInput {
   createdByUserId: string | null
 }
 
-type UpdateItemFields = Partial<Pick<typeof items.$inferInsert, 'name' | 'description' | 'gtin' | 'imageId'>>
+type UpdateItemFields = Partial<
+  Pick<typeof items.$inferInsert, 'name' | 'description' | 'gtin' | 'imageId'>
+>
 export type MissingItemFields = Partial<Record<'description' | 'gtin' | 'imageId', string>>
 
 export const ITEM_WITH_SOURCES_WITH = {
@@ -25,7 +26,10 @@ export const ITEM_WITH_SOURCES_WITH = {
   itemTags: { with: { tag: true } },
 } as const
 
-export async function insertItem(input: InsertItemInput, tx?: DbTransaction): Promise<Item | undefined> {
+export async function insertItem(
+  input: InsertItemInput,
+  tx?: DbTransaction,
+): Promise<Item | undefined> {
   const client = tx ?? db
   const [item] = await client.insert(items).values(input).returning()
   return item
@@ -35,7 +39,10 @@ export function findItemById(id: string): Promise<Item | undefined> {
   return db.query.items.findFirst({ where: eq(items.id, id) })
 }
 
-export function findItemByIdWithImage(id: string, tx?: DbTransaction): Promise<ItemRowWithImage | undefined> {
+export function findItemByIdWithImage(
+  id: string,
+  tx?: DbTransaction,
+): Promise<ItemRowWithImage | undefined> {
   const client = tx ?? db
   return client.query.items.findFirst({ where: eq(items.id, id), with: { image: true } })
 }
@@ -75,14 +82,22 @@ export async function updateItem(
   return row
 }
 
-export async function fillMissingItemFields(id: string, fields: MissingItemFields, tx: DbTransaction): Promise<void> {
+export async function fillMissingItemFields(
+  id: string,
+  fields: MissingItemFields,
+  tx: DbTransaction,
+): Promise<void> {
   const { description, gtin, imageId } = fields
   await tx
     .update(items)
     .set({
-      ...(description === undefined ? {} : { description: sql`coalesce(${items.description}, ${description})` }),
+      ...(description === undefined
+        ? {}
+        : { description: sql`coalesce(${items.description}, ${description})` }),
       ...(gtin === undefined ? {} : { gtin: sql`coalesce(${items.gtin}, ${gtin})` }),
-      ...(imageId === undefined ? {} : { imageId: sql`coalesce(${items.imageId}, ${imageId}::uuid)` }),
+      ...(imageId === undefined
+        ? {}
+        : { imageId: sql`coalesce(${items.imageId}, ${imageId}::uuid)` }),
     })
     .where(eq(items.id, id))
 }
@@ -93,7 +108,10 @@ export async function deleteItem(id: string, tx?: DbTransaction): Promise<Item |
   return row
 }
 
-export async function countListItemsReferencing(itemId: string, tx?: DbTransaction): Promise<number> {
+export async function countListItemsReferencing(
+  itemId: string,
+  tx?: DbTransaction,
+): Promise<number> {
   const client = tx ?? db
   const [row] = await client
     .select({ total: count() })
