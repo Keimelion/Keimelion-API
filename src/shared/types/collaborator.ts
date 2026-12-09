@@ -28,7 +28,7 @@ export interface ReceivedInviteRow extends ListInvite {
   invitedByUser: UserRowWithAvatar | null
 }
 
-export function isInviteTokenExpired(
+function isInviteTokenExpired(
   invite: Pick<ListInvite, 'inviteTokenExpiresAt'>,
   now: Date,
 ): boolean {

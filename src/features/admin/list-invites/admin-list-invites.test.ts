@@ -96,7 +96,7 @@ describe('GET /v1/admin/collaborator-invites', () => {
     vi.clearAllMocks()
   })
 
-  it('returns 200 with paginated editor invites and derived isExpired flag', async () => {
+  it('returns 200 with paginated editor invites and their derived status', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     vi.mocked(db.query.listInvites.findMany).mockResolvedValueOnce([
@@ -113,7 +113,6 @@ describe('GET /v1/admin/collaborator-invites', () => {
         id: string
         role: string
         inviteStatus: string
-        isExpired: boolean
         list: { id: string; title: string; slug: string }
       }[]
       pagination: { total: number }
@@ -124,12 +123,9 @@ describe('GET /v1/admin/collaborator-invites', () => {
     expect(body.items).toHaveLength(3)
     expect(body.items[0]?.role).toBe('editor')
     expect(body.items[0]?.list.id).toBe(LIST_ID)
-    expect(body.items.map((item) => [item.inviteStatus, item.isExpired])).toEqual([
-      ['pending', false],
-      ['expired', true],
-      ['accepted', true],
-    ])
+    expect(body.items.map((item) => item.inviteStatus)).toEqual(['pending', 'expired', 'accepted'])
     const bodyText = JSON.stringify(body)
+    expect(bodyText).not.toContain('isExpired')
     expect(bodyText).not.toContain('inviteToken')
     expect(bodyText).not.toContain('inviteTokenExpiresAt')
   })

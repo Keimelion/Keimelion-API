@@ -1,5 +1,4 @@
 import {
-  isInviteTokenExpired,
   resolveInviteStatus,
   toInviteDetail,
   toListMemberUser,
@@ -17,6 +16,5 @@ export function toAdminListInviteDetail(row: AdminListInviteRow, now: Date): Adm
     inviteStatus: resolveInviteStatus(row, now),
     list: { id: row.list.id, title: row.list.title, slug: row.list.slug },
     invitedBy: row.invitedByUser ? toListMemberUser(row.invitedByUser) : null,
-    isExpired: isInviteTokenExpired(row, now),
   }
 }
