@@ -1,17 +1,4 @@
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  lte,
-  notInArray,
-  or,
-  type SQL,
-} from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, lte, notInArray, or, type SQL } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { InviteStatuses } from '@keimelion/sdk/enums'
@@ -19,7 +6,6 @@ import type { InviteStatus } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed } from '@keimelion/sdk/schemas'
 import { listInvites } from './list-invites.schema.js'
 import type { ListInvite } from './list-invites.schema.js'
-import { lists } from '../lists/lists.schema.js'
 import { selectActiveAccountIds, selectBannedAccountEmails } from '../users/users.repository.js'
 import type { List } from '../lists/lists.schema.js'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
@@ -327,10 +313,6 @@ function buildActivePendingForEmailWhere(invitedEmail: string, now: Date): SQL |
     eq(listInvites.invitedEmail, invitedEmail),
     eq(listInvites.inviteStatus, InviteStatuses.PENDING),
     gt(listInvites.inviteTokenExpiresAt, now),
-    inArray(
-      listInvites.listId,
-      db.select({ id: lists.id }).from(lists).where(isNull(lists.deletedAt)),
-    ),
     isSentByActiveAccount(),
   )
 }

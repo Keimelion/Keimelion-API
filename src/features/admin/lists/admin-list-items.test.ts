@@ -24,17 +24,9 @@ const LIST_ROW = {
   title: 'Birthday wishlist',
   slug: 'birthday-wishlist',
   description: null,
-  listStatus: 'active' as const,
   visibility: 'public' as const,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
-}
-
-const DELETED_LIST_ROW = {
-  ...LIST_ROW,
-  id: '00000000-0000-0000-0000-000000000011',
-  deletedAt: new Date('2024-06-01'),
 }
 
 const ITEM_ROW = {
@@ -552,15 +544,6 @@ describe('GET /v1/admin/lists/:id/items', () => {
     mockFindListById(undefined)
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
-    expect(response.status).toBe(404)
-  })
-
-  it('returns 404 when the list is soft-deleted', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListById(DELETED_LIST_ROW)
-
-    const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}/items`, { token })
     expect(response.status).toBe(404)
   })
 

@@ -97,9 +97,7 @@ const MOCK_LIST = {
   title: 'Birthday wishlist',
   slug: 'birthday-abc',
   description: null,
-  listStatus: 'active' as const,
   visibility: 'public' as const,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -497,12 +495,10 @@ describe('POST /v1/lists/:listId/collaborators/invites', () => {
     expect(response.status).toBe(403)
   })
 
-  it('returns 404 when the list is soft-deleted', async () => {
+  it('returns 404 when the list does not exist', async () => {
     const token = await generateTestToken(OWNER_USER.id)
     mockOwnerAuth()
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-      rowWithOwner({ ...MOCK_LIST, deletedAt: new Date('2024-06-01') }, OWNER_USER) as never,
-    )
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}/collaborators/invites`, {
       method: 'POST',
@@ -757,7 +753,7 @@ describe('POST /v1/collaborators/invites/accept', () => {
     expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
   })
 
-  it('returns 404 COLLAB_INVITE_NOT_FOUND when the invite targets a soft-deleted list', async () => {
+  it('returns 404 COLLAB_INVITE_NOT_FOUND when the invited list no longer exists', async () => {
     const token = await generateTestToken(INVITEE_USER.id)
     mockInviteeAuth()
     vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce(BASE_INVITE_ROW)
@@ -1450,19 +1446,6 @@ describe('POST /v1/collaborators/invites/preview', () => {
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
 
-  it('returns 404 COLLAB_INVITE_NOT_FOUND when the list is soft-deleted', async () => {
-    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce({
-      ...RECEIVED_INVITE_ROW,
-      list: { ...RECEIVED_INVITE_ROW.list, deletedAt: new Date() },
-    } as never)
-
-    const response = await postPreview()
-
-    const body = (await response.json()) as { code: string }
-    expect(response.status).toBe(404)
-    expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
-  })
-
   it.each(['accepted', 'declined', 'revoked'] as const)(
     'returns 409 COLLAB_INVITE_ALREADY_RESOLVED when the invite is %s',
     async (inviteStatus) => {
@@ -1644,7 +1627,7 @@ describe('POST /v1/collaborators/invites/:inviteId/accept', () => {
     expect(body.code).toBe('COLLAB_INVITE_NOT_FOUND')
   })
 
-  it('returns 404 COLLAB_INVITE_NOT_FOUND when the list is soft-deleted', async () => {
+  it('returns 404 COLLAB_INVITE_NOT_FOUND when the list no longer exists', async () => {
     vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce(BASE_INVITE_ROW)
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 

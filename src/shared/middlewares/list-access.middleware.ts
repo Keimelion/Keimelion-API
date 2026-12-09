@@ -42,7 +42,7 @@ function buildListAccessMiddleware(
       const listId = await resolveListId(context, options)
       if (!listId) return sendError(ErrorCode.NOT_FOUND)
 
-      const list = await findListWithOwner(listId, { excludeDeleted: true })
+      const list = await findListWithOwner(listId)
       if (!list) return sendError(ErrorCode.NOT_FOUND)
 
       const user = getAuthUser(context)

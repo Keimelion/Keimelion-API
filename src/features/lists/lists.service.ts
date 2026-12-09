@@ -1,7 +1,7 @@
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
-import { ErrorCode, HttpStatus, ListStatuses, ListUserRoles } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus, ListUserRoles } from '@keimelion/sdk/enums'
 import type {
   ListsCreateRequestParsed,
   ListsListQueryParsed,
@@ -19,7 +19,7 @@ import {
   findListWithOwner,
   insertList,
   updateList,
-  softDeleteList,
+  deleteList,
 } from '../../db/entities/lists/lists.repository.js'
 import { insertListUser } from '../../db/entities/list-users/list-users.repository.js'
 import { findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
@@ -152,7 +152,7 @@ export async function setUserListVisibility(
 }
 
 export async function deleteUserList(id: string): Promise<ServiceResult<null>> {
-  await softDeleteList(id)
+  await deleteList(id)
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
 }
 
@@ -173,11 +173,7 @@ export async function insertOwnedList(
 ): Promise<{ row: ListRowWithOwner } | { errorCode: ErrorCode }> {
   for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt += 1) {
     const slug = buildListShareCode()
-    const outcome = await tryInsertList(
-      user,
-      { ...fields, slug, listStatus: ListStatuses.ACTIVE },
-      fillList,
-    )
+    const outcome = await tryInsertList(user, { ...fields, slug }, fillList)
     if ('row' in outcome) return outcome
     if (outcome.retriable) continue
     return { errorCode: outcome.errorCode }

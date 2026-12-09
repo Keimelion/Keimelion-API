@@ -83,10 +83,8 @@ function buildListRow(overrides: Record<string, unknown> = {}): Record<string, u
     title: 'Birthday',
     slug: 'birthday-abc123',
     description: null,
-    listStatus: 'active',
     occasionTypeId: null,
     eventDate: null,
-    deletedAt: null,
     createdAt: new Date('2024-01-01'),
     updatedAt: new Date('2024-01-01'),
     listUsers: [
@@ -235,10 +233,10 @@ describe('POST /v1/reports', () => {
     expect(inserted.targetImageId).toBeNull()
     expect(inserted.targetSnapshot).toMatchObject({
       id: LIST_ID,
-      listStatus: 'active',
       owner: { id: TARGET_USER_ID },
     })
     expect(inserted.targetSnapshot).not.toHaveProperty('items')
+    expect(inserted.targetSnapshot).not.toHaveProperty('listStatus')
     expect(Object.keys(inserted.targetSnapshot.owner as object).sort()).toEqual([
       'avatar',
       'id',
@@ -432,21 +430,11 @@ describe('POST /v1/reports', () => {
       },
     ],
     [
-      'a nonexistent list',
+      'a nonexistent (deleted) list',
       'list',
       LIST_ID,
       (): void => {
         vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
-      },
-    ],
-    [
-      'a soft-deleted list',
-      'list',
-      LIST_ID,
-      (): void => {
-        vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-          buildListRow({ deletedAt: new Date() }) as never,
-        )
       },
     ],
     [

@@ -1,4 +1,4 @@
-import { ErrorCode, HttpStatus, ListStatuses, ListVisibilities } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus, ListVisibilities } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
 import { MAX_LIST_TITLE_LENGTH } from '@keimelion/sdk/schemas'
 import type { ListsDuplicateRequestParsed } from '@keimelion/sdk/schemas'
@@ -30,7 +30,7 @@ export async function duplicateUserList(
   input: ListsDuplicateRequestParsed,
   locale: Locale,
 ): Promise<ServiceResult<{ list: ListDetail }>> {
-  const source = await findListWithOwner(sourceListId, { excludeDeleted: true })
+  const source = await findListWithOwner(sourceListId)
   if (!source) return serviceError(ErrorCode.NOT_FOUND)
 
   const isCallerList = isListContributor(source.listUsers, user.id)
@@ -63,8 +63,7 @@ export async function duplicateUserList(
 }
 
 function isDuplicableInspirationList(list: ListRowWithOwner): boolean {
-  if (list.visibility !== ListVisibilities.PUBLIC || list.listStatus !== ListStatuses.ACTIVE)
-    return false
+  if (list.visibility !== ListVisibilities.PUBLIC) return false
   if (!isInspirationList(list.listUsers)) return false
   return hasActiveOwner(list.listUsers)
 }

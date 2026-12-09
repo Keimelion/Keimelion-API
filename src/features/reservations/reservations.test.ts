@@ -132,9 +132,7 @@ const MOCK_LIST = {
   title: 'My Wishlist',
   slug: 'my-wishlist',
   description: null,
-  listStatus: 'active' as const,
   visibility: ListVisibilities.PUBLIC as ListVisibility,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -175,7 +173,6 @@ function mockListItemLookup(listItem: typeof MOCK_LIST_ITEM = MOCK_LIST_ITEM): v
 
 function mockListWithOwnerLookup(
   options: {
-    deleted?: boolean
     ownerUserId?: string
     editorUserId?: string
     visibility?: ListVisibility
@@ -197,7 +194,6 @@ function mockListWithOwnerLookup(
   const list = {
     ...MOCK_LIST,
     visibility: options.visibility ?? MOCK_LIST.visibility,
-    deletedAt: options.deleted ? new Date('2024-01-02') : null,
     listUsers: [owner, ...editor],
     listTags: [],
   }
@@ -788,9 +784,9 @@ describe('POST /v1/reservations', () => {
       expect(body.code).toBe(ErrorCode.CONFLICT)
     })
 
-    it('returns 404 when the list is soft-deleted', async () => {
+    it('returns 404 when the list no longer exists', async () => {
       mockListItemLookup()
-      mockListWithOwnerLookup({ deleted: true })
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(undefined)
 
       const response = await postReservation({
         listItemId: LIST_ITEM_ID,

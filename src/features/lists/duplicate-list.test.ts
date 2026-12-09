@@ -65,9 +65,7 @@ const SOURCE_LIST = {
   title: 'Birthday',
   slug: 'birthday-abc123',
   description: 'Things I would love',
-  listStatus: 'active' as const,
   visibility: 'public' as const,
-  deletedAt: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -197,7 +195,6 @@ describe('POST /v1/lists/:id/duplicate', () => {
           description: SOURCE_LIST.description,
           occasionTypeId: OCCASION_TYPE_ID,
           eventDate: null,
-          listStatus: 'active',
         }),
       )
       expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('visibility')
@@ -347,11 +344,10 @@ describe('POST /v1/lists/:id/duplicate', () => {
       expect(copiedItems.every((item) => item.addedByUserId === AUTH_USER.id)).toBe(true)
     })
 
-    it.each([
-      ['private', { visibility: 'private' }],
-      ['archived', { listStatus: 'archived' }],
-    ])('answers 404 for a %s inspiration list', async (_label, overrides) => {
-      mockSource(sourceRow([membership(OTHER_USER, ListUserRoles.OWNER)], overrides))
+    it('answers 404 for a private inspiration list', async () => {
+      mockSource(
+        sourceRow([membership(OTHER_USER, ListUserRoles.OWNER)], { visibility: 'private' }),
+      )
       const inserts = mockInserts()
 
       const response = await postDuplicate()
@@ -389,12 +385,6 @@ describe('POST /v1/lists/:id/duplicate', () => {
           membership(OTHER_USER, ListUserRoles.OWNER),
           membership(AUTH_USER, ListUserRoles.VIEWER),
         ]),
-      ],
-      [
-        'a deleted list',
-        sourceRow([membership(AUTH_USER, ListUserRoles.OWNER)], {
-          deletedAt: new Date('2024-06-01'),
-        }),
       ],
       ['an unknown list', undefined],
     ])('answers 404 NOT_FOUND for %s and writes nothing', async (_label, row) => {

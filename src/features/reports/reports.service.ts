@@ -61,7 +61,7 @@ async function findUserTarget(userId: string): Promise<ReportTarget | null> {
 }
 
 async function findListTarget(listId: string): Promise<ReportTarget | null> {
-  const list = await findListWithOwner(listId, { excludeDeleted: true })
+  const list = await findListWithOwner(listId)
   if (!list || !hasActiveOwner(list.listUsers)) return null
   return { snapshot: toListSnapshot(list), imageId: null }
 }

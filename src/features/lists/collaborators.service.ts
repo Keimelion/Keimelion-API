@@ -134,7 +134,7 @@ export async function previewListInvite(
   input: CollaboratorsPreviewInviteRequestParsed,
 ): Promise<ServiceResult<{ invite: ReceivedInviteSummary }>> {
   const invite = await findInviteByTokenHashWithListAndInviter(hashSha256Hex(input.token))
-  if (!invite || invite.list.deletedAt) return serviceError(ErrorCode.COLLAB_INVITE_NOT_FOUND)
+  if (!invite) return serviceError(ErrorCode.COLLAB_INVITE_NOT_FOUND)
   const rejection = findPendingInviteRejection(invite)
   if (rejection) return serviceError(rejection)
   return { data: { invite: toReceivedInviteSummary(invite) }, httpStatus: HttpStatus.OK }

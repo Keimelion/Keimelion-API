@@ -177,13 +177,8 @@ export function toExportListItemRow(
   return { ...toListItemDetail(listItem), isAddedByMe: listItem.addedByUserId === userId }
 }
 
-export interface ExportListRow extends ListDetailWithoutCollaborators {
-  deletedAt: Date | null
-}
-
-export function toExportListRow(list: List): ExportListRow {
-  const row = { ...list, listUsers: [], listTags: [] }
-  return { ...toListDetailWithoutCollaborators(row), deletedAt: list.deletedAt }
+export function toExportListRow(list: List): ListDetailWithoutCollaborators {
+  return toListDetailWithoutCollaborators({ ...list, listUsers: [], listTags: [] })
 }
 
 /**
@@ -312,13 +307,11 @@ const listsEntityDescriptor: ExportEntityDescriptor = {
     'title',
     'slug',
     'description',
-    'listStatus',
     'visibility',
     'occasionTypeId',
     'eventDate',
     'createdAt',
     'updatedAt',
-    'deletedAt',
   ],
   fetchRows: async (userId: string) => {
     const ownedLists = await findListsOwnedByForExport(userId)

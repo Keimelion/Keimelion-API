@@ -121,7 +121,7 @@ export async function createOrUpdateReservation(
   const listItem = await findListItemById(input.listItemId)
   if (!listItem) return serviceError(ErrorCode.NOT_FOUND)
 
-  const list = await findListWithOwner(listItem.listId, { excludeDeleted: true })
+  const list = await findListWithOwner(listItem.listId)
   if (!list || !isListVisibleTo(list, input.authUserId)) return serviceError(ErrorCode.NOT_FOUND)
   if (isInspirationList(list.listUsers))
     return serviceError(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)

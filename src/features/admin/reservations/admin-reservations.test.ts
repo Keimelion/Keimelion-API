@@ -82,8 +82,6 @@ const RESERVATION_ROW = {
       title: 'Wishlist',
       slug: 'wishlist',
       description: null,
-      listStatus: 'active',
-      deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
       listUsers: [

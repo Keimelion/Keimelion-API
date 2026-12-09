@@ -16,8 +16,7 @@ import {
   buildListUpdatePatch,
   findListWithOwner,
   updateList,
-  softDeleteList,
-  restoreList,
+  deleteList,
 } from '../../../db/entities/lists/lists.repository.js'
 import { upsertTagsBySlugs } from '../../../db/entities/tags/tags.repository.js'
 import { replaceListTags } from '../../../db/entities/list-tags/list-tags.repository.js'
@@ -99,7 +98,7 @@ export async function listListItemsByListId(
   displayCurrency: SupportedCurrency,
 ): Promise<ServiceResult<PaginatedResponse<AdminListItemResponse>>> {
   const list = await findAdminListById(id)
-  if (!list || list.deletedAt) return serviceError(ErrorCode.NOT_FOUND)
+  if (!list) return serviceError(ErrorCode.NOT_FOUND)
 
   const [rows, total] = await Promise.all([
     findListItemsByListIdPaged(id, pagination),
@@ -129,7 +128,7 @@ export async function updateListById(
   input: AdminListsUpdateRequestParsed,
 ): Promise<ServiceResult<{ list: AdminListDetail }>> {
   const existingRow = await findAdminListByIdWithOwner(id)
-  if (!existingRow || existingRow.deletedAt) return serviceError(ErrorCode.NOT_FOUND)
+  if (!existingRow) return serviceError(ErrorCode.NOT_FOUND)
 
   const fieldPatch = buildListUpdatePatch(input)
   const { tags } = input
@@ -184,38 +183,11 @@ export async function updateListById(
 }
 
 export async function deleteListById(adminId: string, id: string): Promise<ServiceResult<null>> {
-  const existingRow = await findAdminListById(id)
-  if (!existingRow || existingRow.deletedAt) return serviceError(ErrorCode.NOT_FOUND)
-
-  await softDeleteList(id)
+  const deleted = await deleteList(id)
+  if (!deleted) return serviceError(ErrorCode.NOT_FOUND)
 
   logger.warn({ adminId, action: AdminAction.DELETE_LIST, listId: id })
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
-}
-
-export async function restoreListById(
-  adminId: string,
-  id: string,
-): Promise<ServiceResult<{ list: AdminListDetail }>> {
-  const existingRow = await findAdminListByIdWithOwner(id)
-  if (!existingRow?.deletedAt) return serviceError(ErrorCode.NOT_FOUND)
-
-  const restored = await restoreList(id)
-  if (!restored) return serviceError(ErrorCode.INTERNAL_ERROR)
-
-  logger.info({ adminId, action: AdminAction.RESTORE_LIST, listId: id })
-
-  const aggregates = await buildAggregateMap([id], DEFAULT_DISPLAY_CURRENCY)
-
-  const restoredRow = {
-    ...restored,
-    listUsers: existingRow.listUsers,
-    listTags: existingRow.listTags,
-  }
-  return {
-    data: { list: toAdminListDetail(restoredRow, DEFAULT_DISPLAY_CURRENCY, aggregates.get(id)) },
-    httpStatus: HttpStatus.OK,
-  }
 }
 
 async function buildAggregateMap(
