@@ -2172,6 +2172,34 @@ describe('GET /v1/users/me/reservations', () => {
     expect(body.items[0]?.list.occasionTypeId).toBe(RESERVATION_OCCASION_TYPE_ID)
   })
 
+  it('returns the list eventDate as an ISO date, and null when the list has no date', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    const datedListRow = {
+      ...RESERVATION_PROFILE_ROW,
+      id: '00000000-0000-0000-0000-00000001c003',
+      listItem: {
+        ...RESERVATION_PROFILE_ROW.listItem,
+        list: {
+          ...RESERVATION_PROFILE_ROW.listItem.list,
+          id: '00000000-0000-0000-0000-00000001a003',
+          eventDate: '2026-12-25',
+        },
+      },
+    }
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.reservations.findMany).mockResolvedValueOnce([
+      datedListRow,
+      RESERVATION_PROFILE_ROW,
+    ] as never)
+    mockMyReservationsCountChain(2)
+
+    const response = await apiRequest('/v1/users/me/reservations', { token })
+
+    const body = usersListReservationsResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items.map((entry) => entry.list.eventDate)).toEqual(['2026-12-25', null])
+  })
+
   it('returns the list item customName as the reservation listItem name when set', async () => {
     const token = await generateTestToken(SAFE_USER.id)
     const customNamedRow = {
