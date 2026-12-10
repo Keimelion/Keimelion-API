@@ -80,6 +80,7 @@ export function toReservationProfileEntry(
       slug: row.listItem.list.slug,
       title: row.listItem.list.title,
       occasionTypeId: row.listItem.list.occasionTypeId ?? null,
+      eventDate: row.listItem.list.eventDate,
       ownerDisplayName: ownerUser?.username ?? null,
     },
   }
