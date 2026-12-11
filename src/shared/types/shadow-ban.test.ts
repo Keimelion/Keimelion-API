@@ -8,6 +8,7 @@ import type { AccountState } from './user.js'
 const OWNER_ID = '00000000-0000-0000-0000-000000000001'
 const EDITOR_ID = '00000000-0000-0000-0000-000000000002'
 const VISITOR_ID = '00000000-0000-0000-0000-000000000003'
+const VIEWER_ID = '00000000-0000-0000-0000-000000000004'
 const BAN_DATE = new Date('2026-12-01')
 
 const ACTIVE: AccountState = { deletedAt: null, bannedAt: null }
@@ -32,6 +33,7 @@ function buildList(
     listUsers: [
       { userId: OWNER_ID, role: ListUserRoles.OWNER, user: owner },
       { userId: EDITOR_ID, role: ListUserRoles.EDITOR, user: ACTIVE },
+      { userId: VIEWER_ID, role: ListUserRoles.VIEWER, user: ACTIVE },
     ],
   }
 }
@@ -62,7 +64,13 @@ describe('isListVisibleTo with a shadow-banned owner', () => {
     expect(isListVisibleTo(buildList(DELETED), null)).toBe(false)
   })
 
-  it('keeps the list visible to its members', () => {
+  it('gives a viewer the rights of any visitor', () => {
+    expect(isListVisibleTo(buildList(ACTIVE), VIEWER_ID)).toBe(true)
+    expect(isListVisibleTo(buildList(BANNED), VIEWER_ID)).toBe(false)
+    expect(isListVisibleTo(buildList(ACTIVE, ListVisibilities.PRIVATE), VIEWER_ID)).toBe(false)
+  })
+
+  it('keeps the list visible to its owner and editors', () => {
     expect(isListVisibleTo(buildList(BANNED), EDITOR_ID)).toBe(true)
     expect(isListVisibleTo(buildList(ACTIVE, ListVisibilities.PRIVATE), EDITOR_ID)).toBe(true)
   })

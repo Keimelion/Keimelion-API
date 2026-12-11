@@ -1,6 +1,7 @@
 import type { DbTransaction } from '../../client.js'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, inArray } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
+import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
@@ -14,11 +15,13 @@ import { lists } from './lists.schema.js'
 import type { ListRowWithOwner, PublicListRow } from '../../../shared/types/list.js'
 import type { List } from './lists.schema.js'
 
-// Hydrates every list_users row so callers can treat `row.listUsers` as the full membership
+// Hydrates the owner and the editors so callers can treat `row.listUsers` as the full membership
 // array (e.g. `.some(…)` on it is safe). Owner-only filtering is done at the mapper level
-// via `findOwnerUser`.
+// via `findOwnerUser`. Viewers are left out: they are never shown to the members, and a popular
+// list would load all of them.
 export const LIST_WITH_OWNER = {
   listUsers: {
+    where: inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
     orderBy: [asc(listUsers.createdAt)],
     with: { user: { with: { avatarImage: true } } },
   },
@@ -45,23 +48,26 @@ export function findListWithOwner(id: string): Promise<ListRowWithOwner | undefi
   })
 }
 
+export function findListWithOwnerBySlug(slug: string): Promise<ListRowWithOwner | undefined> {
+  return db.query.lists.findFirst({
+    where: eq(lists.slug, slug),
+    with: LIST_WITH_OWNER,
+  })
+}
+
+export const PUBLIC_LIST_HYDRATION = {
+  ...LIST_WITH_OWNER,
+  listItems: {
+    orderBy: LIST_ITEMS_DISPLAY_ORDER,
+    extras: reservedTotalExtras,
+    with: LIST_ITEM_WITH_ITEM,
+  },
+} satisfies ListWithOwnerConfig
+
 export function findListBySlug(slug: string): Promise<PublicListRow | undefined> {
   return db.query.lists.findFirst({
     where: eq(lists.slug, slug),
-    with: {
-      listUsers: {
-        orderBy: [asc(listUsers.createdAt)],
-        with: { user: { with: { avatarImage: true } } },
-      },
-      listTags: {
-        with: { tag: true },
-      },
-      listItems: {
-        orderBy: LIST_ITEMS_DISPLAY_ORDER,
-        extras: reservedTotalExtras,
-        with: LIST_ITEM_WITH_ITEM,
-      },
-    },
+    with: PUBLIC_LIST_HYDRATION,
   })
 }
 

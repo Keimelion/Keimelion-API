@@ -2507,21 +2507,21 @@ describe('PUT /v1/lists/:id/visibility', () => {
     expect(vi.mocked(db.update)).not.toHaveBeenCalled()
   })
 
-  it.each([ListUserRoles.EDITOR, ListUserRoles.VIEWER])(
-    'returns 403 to a %s of the list',
-    async (role) => {
-      const token = await generateTestToken(AUTH_USER.id)
-      mockAuthChain()
-      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-        rowWithMember(PRIVATE_LIST, role) as never,
-      )
+  it.each([
+    [403, ListUserRoles.EDITOR],
+    [404, ListUserRoles.VIEWER],
+  ])('returns %i to a %s of the list', async (status, role) => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithMember(PRIVATE_LIST, role) as never,
+    )
 
-      const response = await putVisibility(token, { visibility: 'public' })
+    const response = await putVisibility(token, { visibility: 'public' })
 
-      expect(response.status).toBe(403)
-      expect(vi.mocked(db.update)).not.toHaveBeenCalled()
-    },
-  )
+    expect(response.status).toBe(status)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+  })
 
   it('returns 404 to a user who is not a member of the list', async () => {
     const token = await generateTestToken(AUTH_USER.id)

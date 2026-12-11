@@ -109,10 +109,17 @@ export async function findListTagsForOwner(userId: string): Promise<ListTag[]> {
   })
 }
 
-// Memberships on the user's own lists + the user's memberships on other people's lists.
+// Owner and editors of the user's own lists + the user's memberships on other people's lists, viewed
+// lists included. The viewers of the user's own lists are never revealed.
 export async function findListUsersForExport(userId: string): Promise<ListUser[]> {
   return db.query.listUsers.findMany({
-    where: or(inArray(listUsers.listId, ownedListIds(userId)), eq(listUsers.userId, userId)),
+    where: or(
+      and(
+        inArray(listUsers.listId, ownedListIds(userId)),
+        inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
+      ),
+      eq(listUsers.userId, userId),
+    ),
   })
 }
 

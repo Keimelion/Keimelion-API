@@ -65,20 +65,13 @@ export function isInspirationList(listUsers: readonly ListMembership<unknown>[])
   return isListOwner(listUsers, inspirationOwnerUserId)
 }
 
-export function isListMember(
-  listUsers: readonly ListMembership<unknown>[],
-  userId: string,
-): boolean {
-  return listUsers.some((member) => member.userId === userId)
-}
-
-// Members always see their list. Anyone else sees it only while it is public and its owner's
+// The owner and the editors always see their list. Anyone else, viewers included, sees it only while it is public and its owner's
 // account is active (shadow ban); otherwise they get the same 404 as an unknown list.
 export function isListVisibleTo(
   list: Pick<List, 'visibility'> & { listUsers: readonly ListMembership<AccountState | null>[] },
   userId: string | null,
 ): boolean {
-  if (userId !== null && isListMember(list.listUsers, userId)) return true
+  if (userId !== null && isListContributor(list.listUsers, userId)) return true
   return list.visibility === ListVisibilities.PUBLIC && hasActiveOwner(list.listUsers)
 }
 

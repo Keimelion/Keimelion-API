@@ -65,6 +65,8 @@ function rolePriority(summary: CollaboratorSummary): number {
 }
 
 // A banned editor disappears from the members of the list (shadow ban); the owner always stays.
+// Viewers are never shown.
 function isVisibleMember(member: ListUserWithUser): boolean {
+  if (member.role === ListUserRoles.VIEWER) return false
   return member.role === ListUserRoles.OWNER || isActiveAccount(member.user)
 }
