@@ -64,19 +64,9 @@ app.use(
   }),
 )
 
-// 2. Secure HTTP headers
-app.use('*', secureHeaders())
-
-// 3. Rate limiter
-app.use('*', rateLimitMiddleware)
-
-// 4. Structured request logger
-app.use('*', loggerMiddleware)
-
-// 5. Locale resolution — sets locale on context for all request handlers
-app.use('*', resolveLocaleMiddleware)
-
-// 6. CORS
+// 2. CORS — before the rate limiter: preflights are answered here (204) and never consume the
+// limit, and every response below, a 429 included, carries the CORS headers the browser needs to
+// read it instead of reporting a CORS failure.
 app.use(
   '*',
   cors({
@@ -86,6 +76,18 @@ app.use(
     credentials: true,
   }),
 )
+
+// 3. Secure HTTP headers
+app.use('*', secureHeaders())
+
+// 4. Rate limiter
+app.use('*', rateLimitMiddleware)
+
+// 5. Structured request logger
+app.use('*', loggerMiddleware)
+
+// 6. Locale resolution — sets locale on context for all request handlers
+app.use('*', resolveLocaleMiddleware)
 
 // 7. Dev-only static mount for uploaded image variants. In production, nginx
 // serves /uploads/* directly before Hono (see KEI-123 tech notes), so this
