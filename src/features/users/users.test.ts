@@ -980,6 +980,31 @@ describe('GET /v1/users/me/export', () => {
     expect(row).not.toHaveProperty('deletedAt')
   })
 
+  it("exports the user's viewer memberships but never the viewers of their own lists", async () => {
+    const listUsersDescriptor = EXPORT_ENTITY_REGISTRY.find(
+      (descriptor) => descriptor.filename === 'list-users.csv',
+    )
+    vi.mocked(db.query.listUsers.findMany).mockResolvedValueOnce([
+      {
+        listId: '00000000-0000-0000-0000-0000000000a1',
+        role: 'viewer',
+        createdAt: new Date('2026-12-01'),
+        updatedAt: new Date('2026-12-02'),
+      },
+    ] as never)
+
+    const rows = await listUsersDescriptor?.fetchRows(SAFE_USER.id)
+
+    const exportQuery = vi.mocked(db.query.listUsers.findMany).mock.calls[0]?.[0]
+    const where = new PgDialect().sqlToQuery(exportQuery?.where as SQL)
+    expect(rows).toEqual([
+      expect.objectContaining({ listId: '00000000-0000-0000-0000-0000000000a1', role: 'viewer' }),
+    ])
+    expect(where.sql).toContain('"list_users"."role" in (')
+    expect(where.sql).toContain('or "list_users"."user_id" = $')
+    expect(where.params).not.toContain('viewer')
+  })
+
   it('returns an empty lists.csv row set when the user owns no lists', async () => {
     const listsDescriptor = EXPORT_ENTITY_REGISTRY.find(
       (descriptor) => descriptor.filename === 'lists.csv',

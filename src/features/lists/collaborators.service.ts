@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
-import { ErrorCode, HttpStatus, InviteStatuses, ListUserRoles } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus, InviteStatuses } from '@keimelion/sdk/enums'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
 import { env } from '../../config/env.js'
 import { hashSha256Hex } from '../../shared/utils/hash.js'
@@ -15,7 +15,7 @@ import { serviceError } from '../../shared/utils/response.js'
 import {
   deleteListEditor,
   findActiveEditorForList,
-  insertListUser,
+  upsertListEditor,
 } from '../../db/entities/list-users/list-users.repository.js'
 import { findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
 import {
@@ -68,6 +68,12 @@ export const INVITE_TOKEN_BYTE_LENGTH = 32
 // UPDATE loses the race (status changed or expiry passed between read and write).
 class InviteResolvedError extends Error {
   override readonly name = 'InviteResolvedError'
+}
+
+// Thrown from inside the accept transaction to roll the invite back when the acceptor is already
+// the owner or an editor of the list.
+class AlreadyMemberError extends Error {
+  override readonly name = 'AlreadyMemberError'
 }
 
 // Thrown from inside claimInviteSlot to roll the write back when the list already has another
@@ -434,15 +440,17 @@ async function acceptPendingInvite(
         { unexpiredAt: acceptedAt, tx },
       )
       if (!updated) throw new InviteResolvedError('Invite was resolved or expired')
-      const membership = await insertListUser(invite.listId, acceptor.id, ListUserRoles.EDITOR, tx)
-      if (!membership) throw new Error('Editor list_users insert returned no row')
+      const membership = await upsertListEditor(invite.listId, acceptor.id, tx)
+      if (!membership) throw new AlreadyMemberError('Acceptor is already the owner or an editor')
       return updated
     })
   } catch (error) {
     if (error instanceof InviteResolvedError) {
       return serviceError(ErrorCode.COLLAB_INVITE_ALREADY_RESOLVED)
     }
-    if (isPgUniqueViolation(error)) return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
+    if (error instanceof AlreadyMemberError || isPgUniqueViolation(error)) {
+      return serviceError(ErrorCode.COLLAB_ALREADY_MEMBER)
+    }
     logger.error({ error, inviteId: invite.id }, 'Collaborator invite accept failed')
     return serviceError(ErrorCode.INTERNAL_ERROR)
   }

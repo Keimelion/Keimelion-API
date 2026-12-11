@@ -4,7 +4,7 @@ import { HonoContextKey } from '../enums/context-key.js'
 import { sendError } from '../utils/response.js'
 import { logger } from '../utils/logger.js'
 import { findListWithOwner } from '../../db/entities/lists/lists.repository.js'
-import { isListContributor, isListMember, isListOwner } from '../types/list.js'
+import { isListContributor, isListOwner } from '../types/list.js'
 import { getAuthUser } from './auth.js'
 import type { AppVariables } from '../types/app.js'
 import type { ListRowWithOwner } from '../types/list.js'
@@ -15,7 +15,7 @@ type AccessCheck = (list: ListRowWithOwner, userId: string) => boolean
 export interface ListAccessMiddlewareOptions {
   paramName: string
   resolveListId?: (context: AppContext) => Promise<string | null>
-  // Answers 404 instead of 403 to a non-member, so the list's existence does not leak.
+  // Answers 404 instead of 403 to anyone but the owner and the editors, so the list's existence does not leak.
   hideFromNonMembers?: boolean
 }
 
@@ -46,7 +46,7 @@ function buildListAccessMiddleware(
       if (!list) return sendError(ErrorCode.NOT_FOUND)
 
       const user = getAuthUser(context)
-      if (options.hideFromNonMembers && !isListMember(list.listUsers, user.id)) {
+      if (options.hideFromNonMembers && !isListContributor(list.listUsers, user.id)) {
         return sendError(ErrorCode.NOT_FOUND)
       }
       if (!checkAccess(list, user.id)) return sendError(ErrorCode.FORBIDDEN)

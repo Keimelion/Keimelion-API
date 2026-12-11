@@ -136,6 +136,16 @@ function mockInviteeAuth(user: typeof INVITEE_USER = INVITEE_USER): void {
   vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(user)
 }
 
+function mockEditorUpsert(rows: unknown[]): ReturnType<typeof vi.fn> {
+  const onConflictDoUpdate = vi.fn().mockReturnValueOnce({
+    returning: vi.fn().mockResolvedValueOnce(rows),
+  })
+  vi.mocked(db.insert).mockReturnValueOnce({
+    values: vi.fn().mockReturnValueOnce({ onConflictDoUpdate }),
+  } as never)
+  return onConflictDoUpdate
+}
+
 function mockListWithOwner(owner: unknown = OWNER_USER): void {
   vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(rowWithOwner(MOCK_LIST, owner) as never)
 }
@@ -579,20 +589,16 @@ describe('POST /v1/collaborators/invites/accept', () => {
         }),
       }),
     } as never)
-    vi.mocked(db.insert).mockReturnValueOnce({
-      values: vi.fn().mockReturnValueOnce({
-        returning: vi.fn().mockResolvedValueOnce([
-          {
-            id: '00000000-0000-0000-0000-00000000d200',
-            listId: LIST_ID,
-            userId: INVITEE_USER.id,
-            role: 'editor' as const,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-        ]),
-      }),
-    } as never)
+    mockEditorUpsert([
+      {
+        id: '00000000-0000-0000-0000-00000000d200',
+        listId: LIST_ID,
+        userId: INVITEE_USER.id,
+        role: 'editor' as const,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ])
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
       ...INVITEE_USER,
       avatarImage: null,
@@ -749,6 +755,51 @@ describe('POST /v1/collaborators/invites/accept', () => {
     const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('COLLAB_INVITE_ALREADY_RESOLVED')
+  })
+
+  it('turns the row of a viewer who accepts into an editor row with a fresh join date', async () => {
+    const token = await generateTestToken(INVITEE_USER.id)
+    mockInviteeAuth()
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce(BASE_INVITE_ROW)
+    mockInviteListExists()
+    mockInviteUpdate([{ ...BASE_INVITE_ROW, inviteStatus: 'accepted', acceptedAt: new Date() }])
+    const upsert = mockEditorUpsert([EDITOR_MEMBERSHIP])
+
+    const response = await apiRequest('/v1/collaborators/invites/accept', {
+      method: 'POST',
+      token,
+      body: { token: RAW_TOKEN },
+    })
+
+    const config = upsert.mock.calls[0]?.[0] as { set: object; setWhere: SQL }
+    const setWhere = dialect.sqlToQuery(config.setWhere)
+    expect(response.status).toBe(200)
+    expect(config.set).toEqual({
+      role: 'editor',
+      createdAt: expect.any(Date) as Date,
+      updatedAt: expect.any(Date) as Date,
+    })
+    expect(setWhere.sql).toBe('"list_users"."role" = $1')
+    expect(setWhere.params).toEqual(['viewer'])
+  })
+
+  it('returns 409 COLLAB_ALREADY_MEMBER when the acceptor is already the owner or an editor', async () => {
+    const token = await generateTestToken(INVITEE_USER.id)
+    mockInviteeAuth()
+    vi.mocked(db.query.listInvites.findFirst).mockResolvedValueOnce(BASE_INVITE_ROW)
+    mockInviteListExists()
+    mockInviteUpdate([{ ...BASE_INVITE_ROW, inviteStatus: 'accepted', acceptedAt: new Date() }])
+    mockEditorUpsert([])
+
+    const response = await apiRequest('/v1/collaborators/invites/accept', {
+      method: 'POST',
+      token,
+      body: { token: RAW_TOKEN },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('COLLAB_ALREADY_MEMBER')
   })
 
   it('returns 409 COLLAB_ALREADY_MEMBER on 23505 race during accept', async () => {
@@ -1387,15 +1438,7 @@ function mockAcceptWrites(): void {
       acceptedAt: new Date(),
     },
   ])
-  vi.mocked(db.insert).mockReturnValueOnce({
-    values: vi.fn().mockReturnValueOnce({
-      returning: vi
-        .fn()
-        .mockResolvedValueOnce([
-          { ...EDITOR_MEMBERSHIP, id: '00000000-0000-0000-0000-00000000d200' },
-        ]),
-    }),
-  } as never)
+  mockEditorUpsert([{ ...EDITOR_MEMBERSHIP, id: '00000000-0000-0000-0000-00000000d200' }])
 }
 
 describe('POST /v1/collaborators/invites/preview', () => {
