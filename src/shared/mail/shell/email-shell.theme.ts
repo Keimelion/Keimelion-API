@@ -31,7 +31,6 @@ export const EmailFonts = {
 } as const
 
 export const EmailBannerThemes = {
-  WAITLIST: 'waitlist',
   RESERVATION: 'reservation',
   ACCOUNT: 'account',
   LAUNCH: 'launch',
@@ -42,7 +41,6 @@ export const EmailBannerThemes = {
 export type EmailBannerTheme = (typeof EmailBannerThemes)[keyof typeof EmailBannerThemes]
 
 export const EMAIL_BANNER_COLORS: Record<EmailBannerTheme, string> = {
-  [EmailBannerThemes.WAITLIST]: '#CDB8F5',
   [EmailBannerThemes.RESERVATION]: '#A8E0C0',
   [EmailBannerThemes.ACCOUNT]: '#9FCBF2',
   [EmailBannerThemes.LAUNCH]: '#F2BF3D',

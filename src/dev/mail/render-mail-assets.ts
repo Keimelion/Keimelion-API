@@ -166,8 +166,6 @@ function bannerArtwork(theme: EmailBannerTheme): BannerArtwork {
       return giftBoxArtwork(EMAIL_BANNER_COLORS.launch, GIFT_BOX_ROSE)
     case EmailBannerThemes.RESERVATION:
       return reservationArtwork()
-    case EmailBannerThemes.WAITLIST:
-      return giftBoxArtwork(EMAIL_BANNER_COLORS.waitlist, GIFT_BOX_MUSTARD)
   }
 }
 

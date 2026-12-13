@@ -7,11 +7,8 @@ import { buildListInvitationEmail } from '../../features/lists/emails/list-invit
 import { buildReservationCancellationEmail } from '../../features/reservations/emails/reservation-cancellation.email.js'
 import { buildReservationConfirmationEmail } from '../../features/reservations/emails/reservation-confirmation.email.js'
 import { buildReservationDigestEmail } from '../../features/reservations/emails/reservation-digest.email.js'
-import { buildWaitlistConfirmationEmail } from '../../features/waitlist/emails/waitlist-confirmation.email.js'
 import type { RenderedEmail } from '../../shared/mail/shell/email-shell.js'
 
-const SAMPLE_CONFIRMATION_TOKEN = 'Xq3vS4mpLeConfirmationTokenForPreview000001'
-const SAMPLE_UNSUBSCRIBE_TOKEN = 'Xq3vS4mpLeUnsubscribeTokenForPreview0000001'
 const SAMPLE_VERIFY_TOKEN = '00000000-0000-4000-8000-000000000176'
 const SAMPLE_RESET_TOKEN = 'a1b2c3d4'.repeat(8)
 const SAMPLE_STAFF_EMAIL = 'camille@example.com'
@@ -38,16 +35,6 @@ export interface CatalogEmail {
 
 // Every email the API sends, rendered with sample data. Used by `mail:dev` and `mail:test` only.
 export const EMAIL_CATALOG: CatalogEmail[] = [
-  {
-    name: 'waitlist-confirmation',
-    description: 'Waitlist double opt-in: confirm the address',
-    render: (locale) =>
-      buildWaitlistConfirmationEmail({
-        locale,
-        confirmationToken: SAMPLE_CONFIRMATION_TOKEN,
-        unsubscribeToken: SAMPLE_UNSUBSCRIBE_TOKEN,
-      }),
-  },
   {
     name: 'email-verification',
     description: 'Registration: verify the email address (web app link)',

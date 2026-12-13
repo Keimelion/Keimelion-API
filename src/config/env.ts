@@ -88,7 +88,6 @@ const baseEnvSchema = z.object({
   UPLOADS_MAX_SIZE_BYTES: z.coerce.number().int().positive().default(10_000_000),
   UPLOADS_PUBLIC_BASE_URL: z.url().default('http://localhost:3000/uploads'),
   IMAGE_ORPHAN_GRACE_HOURS: z.coerce.number().int().min(1).default(24),
-  WAITLIST_CONFIRMATION_VALIDITY_DAYS: z.coerce.number().int().min(1).default(7),
   GUEST_RESERVATION_RETENTION_MONTHS: z.coerce.number().int().min(1).default(6),
   AMAZON_ASSOCIATE_TAG: z
     .string()

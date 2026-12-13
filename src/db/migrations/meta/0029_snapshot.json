@@ -1,5 +1,5 @@
 {
-  "id": "91df69cb-c8d6-4344-bfc2-4eb66587a0ea",
+  "id": "99f411cc-4008-4069-8b6c-f0411534b036",
   "prevId": "c09a116f-b41c-4045-8a84-9b3d662fa0bf",
   "version": "7",
   "dialect": "postgresql",
@@ -418,6 +418,96 @@
         "usd_rate_positive_check": {
           "name": "usd_rate_positive_check",
           "value": "\"currencies\".\"usd_rate\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.daily_stats": {
+      "name": "daily_stats",
+      "schema": "",
+      "columns": {
+        "date": {
+          "name": "date",
+          "type": "date",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "new_users": {
+          "name": "new_users",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "items_created": {
+          "name": "items_created",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reservations_created": {
+          "name": "reservations_created",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lists_created": {
+          "name": "lists_created",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "list_items_added": {
+          "name": "list_items_added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "computed_at": {
+          "name": "computed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "new_users_non_negative_check": {
+          "name": "new_users_non_negative_check",
+          "value": "\"daily_stats\".\"new_users\" >= 0"
+        },
+        "items_created_non_negative_check": {
+          "name": "items_created_non_negative_check",
+          "value": "\"daily_stats\".\"items_created\" >= 0"
+        },
+        "reservations_created_non_negative_check": {
+          "name": "reservations_created_non_negative_check",
+          "value": "\"daily_stats\".\"reservations_created\" >= 0"
+        },
+        "lists_created_non_negative_check": {
+          "name": "lists_created_non_negative_check",
+          "value": "\"daily_stats\".\"lists_created\" >= 0"
+        },
+        "list_items_added_non_negative_check": {
+          "name": "list_items_added_non_negative_check",
+          "value": "\"daily_stats\".\"list_items_added\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -3702,151 +3792,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "email_verify_token_hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.waitlist_entries": {
-      "name": "waitlist_entries",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "email": {
-          "name": "email",
-          "type": "varchar(254)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "locale": {
-          "name": "locale",
-          "type": "locale",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "consent_given_at": {
-          "name": "consent_given_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confirmed_at": {
-          "name": "confirmed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmation_token_hash": {
-          "name": "confirmation_token_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmation_token_expires_at": {
-          "name": "confirmation_token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmation_sent_at": {
-          "name": "confirmation_sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "unsubscribe_token_hash": {
-          "name": "unsubscribe_token_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "launch_email_sent_at": {
-          "name": "launch_email_sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "waitlist_entries_unconfirmed_expires_at_idx": {
-          "name": "waitlist_entries_unconfirmed_expires_at_idx",
-          "columns": [
-            {
-              "expression": "confirmation_token_expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"waitlist_entries\".\"confirmed_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "waitlist_entries_launch_email_sent_at_idx": {
-          "name": "waitlist_entries_launch_email_sent_at_idx",
-          "columns": [
-            {
-              "expression": "launch_email_sent_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"waitlist_entries\".\"launch_email_sent_at\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "waitlist_entries_email_locale_unique": {
-          "name": "waitlist_entries_email_locale_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "email",
-            "locale"
-          ]
-        },
-        "waitlist_entries_confirmation_token_hash_unique": {
-          "name": "waitlist_entries_confirmation_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "confirmation_token_hash"
-          ]
-        },
-        "waitlist_entries_unsubscribe_token_hash_unique": {
-          "name": "waitlist_entries_unsubscribe_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "unsubscribe_token_hash"
           ]
         }
       },

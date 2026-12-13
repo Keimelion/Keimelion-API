@@ -9,7 +9,6 @@ import { cleanupOrphanImages } from './jobs/cleanup-orphan-images.js'
 import { fxRatesRefresh } from './jobs/fx-rates-refresh.js'
 import { hardDeleteInactiveUsers } from './jobs/hard-delete-inactive-users.js'
 import { markInactiveUsersJob } from './jobs/mark-inactive-users.js'
-import { purgeWaitlistEntries } from './jobs/purge-waitlist-entries.js'
 import { purgeGuestReservationData } from './jobs/purge-guest-reservation-data.js'
 import { sendReservationDigestsJob } from './jobs/send-reservation-digests.js'
 import { computeDailyStatsJob } from './jobs/compute-daily-stats.js'
@@ -23,7 +22,6 @@ const jobs: CronJob[] = [
   hardDeleteInactiveUsers,
   markInactiveUsersJob,
   cleanupOrphanImages,
-  purgeWaitlistEntries,
   purgeGuestReservationData,
   sendReservationDigestsJob,
   affiliateUrlGeneration,
