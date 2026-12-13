@@ -9,7 +9,7 @@ const content: EmailShellContent = {
   locale: 'fr',
   subject: 'Sujet',
   preheader: 'Aperçu dans la boîte',
-  bannerTheme: EmailBannerThemes.WAITLIST,
+  bannerTheme: EmailBannerThemes.ACCOUNT,
   kicker: 'presque emballé !',
   title: "Il ne reste qu'un clic.",
   paragraphs: ['Premier paragraphe.'],
@@ -34,7 +34,7 @@ describe('renderEmail', () => {
     const positions = indexesOf(html, [
       'Aperçu dans la boîte',
       'keimêlion',
-      EMAIL_BANNER_COLORS.waitlist,
+      EMAIL_BANNER_COLORS.account,
       'presque emballé !',
       'Il ne reste qu&#39;un clic.',
       'Premier paragraphe.',
@@ -98,7 +98,7 @@ describe('renderEmail', () => {
 
   it('scales the banner with its width so the illustration keeps its ratio on phones', () => {
     const { html } = renderEmail(content)
-    const bannerImage = /<img src="[^"]*banner-waitlist\.png"[^>]*>/.exec(html)?.[0] ?? ''
+    const bannerImage = /<img src="[^"]*banner-account\.png"[^>]*>/.exec(html)?.[0] ?? ''
 
     expect(bannerImage).toContain('width: 100%')
     expect(bannerImage).toContain('height: auto')
@@ -108,7 +108,7 @@ describe('renderEmail', () => {
   it('loads the logo mark and banner from the API email assets, as decorative images', () => {
     const { html } = renderEmail(content)
 
-    expect(html).toContain('src="http://localhost:3000/assets/mail/banner-waitlist.png"')
+    expect(html).toContain('src="http://localhost:3000/assets/mail/banner-account.png"')
     expect(html.split('src="http://localhost:3000/assets/mail/mark.png"')).toHaveLength(4)
     expect(html.match(/<img /g)).toHaveLength(4)
     expect(html.match(/<img [^>]*alt=""/g)).toHaveLength(4)

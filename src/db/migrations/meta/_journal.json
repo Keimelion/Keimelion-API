@@ -5,393 +5,211 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1775319744032,
-      "tag": "0000_init",
+      "when": 1797170343267,
+      "tag": "0000_extensions",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1775338001909,
-      "tag": "0001_add-auth-fields",
+      "when": 1797170344267,
+      "tag": "0001_currencies",
       "breakpoints": true
     },
     {
       "idx": 2,
       "version": "7",
-      "when": 1775988456409,
-      "tag": "0002_add-access-tokens",
+      "when": 1797170345267,
+      "tag": "0002_occasion-types",
       "breakpoints": true
     },
     {
       "idx": 3,
       "version": "7",
-      "when": 1776075936164,
-      "tag": "0003_hard-delete-inactive-users",
+      "when": 1797170346267,
+      "tag": "0003_occasion-type-translations",
       "breakpoints": true
     },
     {
       "idx": 4,
       "version": "7",
-      "when": 1776187967136,
-      "tag": "0004_add-password-reset-token",
+      "when": 1797170347267,
+      "tag": "0004_categories",
       "breakpoints": true
     },
     {
       "idx": 5,
       "version": "7",
-      "when": 1788360105151,
-      "tag": "0005_refresh_tokens",
+      "when": 1797170348267,
+      "tag": "0005_category-translations",
       "breakpoints": true
     },
     {
       "idx": 6,
       "version": "7",
-      "when": 1789213533683,
-      "tag": "0006_add-occasion-types",
+      "when": 1797170349267,
+      "tag": "0006_shops",
       "breakpoints": true
     },
     {
       "idx": 7,
       "version": "7",
-      "when": 1789300179508,
-      "tag": "0007_add_occasion_type_translations",
+      "when": 1797170350267,
+      "tag": "0007_users",
       "breakpoints": true
     },
     {
       "idx": 8,
       "version": "7",
-      "when": 1791383245774,
-      "tag": "0008_add-items-lists-shops-item-sources",
+      "when": 1797170351267,
+      "tag": "0008_images",
       "breakpoints": true
     },
     {
       "idx": 9,
       "version": "7",
-      "when": 1791540341887,
-      "tag": "0009_add-categories-and-item-categories",
+      "when": 1797170352267,
+      "tag": "0009_access-tokens",
       "breakpoints": true
     },
     {
       "idx": 10,
       "version": "7",
-      "when": 1791554668683,
-      "tag": "0010_add-tags-and-item-tags",
+      "when": 1797170353267,
+      "tag": "0010_refresh-tokens",
       "breakpoints": true
     },
     {
       "idx": 11,
       "version": "7",
-      "when": 1791754204499,
-      "tag": "0011_add-list-tags",
+      "when": 1797170354267,
+      "tag": "0011_user-deletion-audit",
       "breakpoints": true
     },
     {
       "idx": 12,
       "version": "7",
-      "when": 1791908727022,
-      "tag": "0012_add-category-translations",
+      "when": 1797170355267,
+      "tag": "0012_tags",
       "breakpoints": true
     },
     {
       "idx": 13,
       "version": "7",
-      "when": 1792579761255,
-      "tag": "0013_add-currencies-and-fk",
+      "when": 1797170356267,
+      "tag": "0013_items",
       "breakpoints": true
     },
     {
       "idx": 14,
       "version": "7",
-      "when": 1792588499707,
-      "tag": "0014_add-user-default-currency",
+      "when": 1797170357267,
+      "tag": "0014_item-categories",
       "breakpoints": true
     },
     {
       "idx": 15,
       "version": "7",
-      "when": 1792663364646,
-      "tag": "0015_switch-user-default-currency-to-eur",
+      "when": 1797170358267,
+      "tag": "0015_item-tags",
       "breakpoints": true
     },
     {
       "idx": 16,
       "version": "7",
-      "when": 1792664265481,
-      "tag": "0016_add-feedback-table",
+      "when": 1797170359267,
+      "tag": "0016_item-sources",
       "breakpoints": true
     },
     {
       "idx": 17,
       "version": "7",
-      "when": 1792764036244,
-      "tag": "0017_add_images_and_image_fks",
+      "when": 1797170360267,
+      "tag": "0017_item-contributions",
       "breakpoints": true
     },
     {
       "idx": 18,
       "version": "7",
-      "when": 1792792961216,
-      "tag": "0018_index_list_collaborators_owner_joins",
+      "when": 1797170361267,
+      "tag": "0018_item-trending-scores",
       "breakpoints": true
     },
     {
       "idx": 19,
       "version": "7",
-      "when": 1792802005889,
-      "tag": "0019_pgenum_item_invite_reason",
+      "when": 1797170362267,
+      "tag": "0019_affiliate-clicks",
       "breakpoints": true
     },
     {
       "idx": 20,
       "version": "7",
-      "when": 1792802019406,
-      "tag": "0020_check_constraints",
+      "when": 1797170363267,
+      "tag": "0020_lists",
       "breakpoints": true
     },
     {
       "idx": 21,
       "version": "7",
-      "when": 1792835291676,
-      "tag": "0021_add-reservations-table",
+      "when": 1797170364267,
+      "tag": "0021_list-users",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "7",
-      "when": 1793617922246,
-      "tag": "0022_add_items_image_id_fk",
+      "when": 1797170365267,
+      "tag": "0022_list-invites",
       "breakpoints": true
     },
     {
       "idx": 23,
       "version": "7",
-      "when": 1793633177572,
-      "tag": "0023_drop_list_items_image_id",
+      "when": 1797170366267,
+      "tag": "0023_list-tags",
       "breakpoints": true
     },
     {
       "idx": 24,
       "version": "7",
-      "when": 1793723375334,
-      "tag": "0024_split_list_collaborators_into_list_users_and_list_invites",
+      "when": 1797170367267,
+      "tag": "0024_list-items",
       "breakpoints": true
     },
     {
       "idx": 25,
       "version": "7",
-      "when": 1793808092073,
-      "tag": "0025_upload_only_images",
+      "when": 1797170368267,
+      "tag": "0025_reservations",
       "breakpoints": true
     },
     {
       "idx": 26,
       "version": "7",
-      "when": 1793819032002,
-      "tag": "0026_reservations_anonymous",
+      "when": 1797170369267,
+      "tag": "0026_reservation-digests",
       "breakpoints": true
     },
     {
       "idx": 27,
       "version": "7",
-      "when": 1793969826633,
+      "when": 1797170370267,
       "tag": "0027_reports",
       "breakpoints": true
     },
     {
       "idx": 28,
       "version": "7",
-      "when": 1794239994336,
-      "tag": "0028_add_waitlist_entries",
+      "when": 1797170371267,
+      "tag": "0028_feedback",
       "breakpoints": true
     },
     {
       "idx": 29,
       "version": "7",
-      "when": 1794396190900,
-      "tag": "0029_waitlist_double_opt_in",
-      "breakpoints": true
-    },
-    {
-      "idx": 30,
-      "version": "7",
-      "when": 1794738627973,
-      "tag": "0030_remove-shops-is-active",
-      "breakpoints": true
-    },
-    {
-      "idx": 31,
-      "version": "7",
-      "when": 1794740622635,
-      "tag": "0031_item-sources-affiliate-urls",
-      "breakpoints": true
-    },
-    {
-      "idx": 32,
-      "version": "7",
-      "when": 1794759019351,
-      "tag": "0032_list-items-custom-name",
-      "breakpoints": true
-    },
-    {
-      "idx": 33,
-      "version": "7",
-      "when": 1794760999433,
-      "tag": "0033_items-gtin-source-url-unique",
-      "breakpoints": true
-    },
-    {
-      "idx": 34,
-      "version": "7",
-      "when": 1794786552136,
-      "tag": "0034_item-sources-created-by",
-      "breakpoints": true
-    },
-    {
-      "idx": 35,
-      "version": "7",
-      "when": 1794825131333,
-      "tag": "0035_users-activated-at",
-      "breakpoints": true
-    },
-    {
-      "idx": 36,
-      "version": "7",
-      "when": 1794826740150,
-      "tag": "0036_users-user-status",
-      "breakpoints": true
-    },
-    {
-      "idx": 37,
-      "version": "7",
-      "when": 1794853462442,
-      "tag": "0037_remove-purchased-archived-statuses",
-      "breakpoints": true
-    },
-    {
-      "idx": 38,
-      "version": "7",
-      "when": 1794912077375,
-      "tag": "0038_lists-event-date",
-      "breakpoints": true
-    },
-    {
-      "idx": 39,
-      "version": "7",
-      "when": 1794917993948,
-      "tag": "0039_users-email-verify-token-hash",
-      "breakpoints": true
-    },
-    {
-      "idx": 40,
-      "version": "7",
-      "when": 1794998043685,
-      "tag": "0040_list-items-custom-url",
-      "breakpoints": true
-    },
-    {
-      "idx": 41,
-      "version": "7",
-      "when": 1795109360720,
-      "tag": "0041_item-contributions",
-      "breakpoints": true
-    },
-    {
-      "idx": 42,
-      "version": "7",
-      "when": 1795109993096,
-      "tag": "0042_align-timestamps",
-      "breakpoints": true
-    },
-    {
-      "idx": 43,
-      "version": "7",
-      "when": 1796065884763,
-      "tag": "0043_reservation-emails-and-email-preferences",
-      "breakpoints": true
-    },
-    {
-      "idx": 44,
-      "version": "7",
-      "when": 1796211493476,
-      "tag": "0044_affiliate-clicks",
-      "breakpoints": true
-    },
-    {
-      "idx": 45,
-      "version": "7",
-      "when": 1796231057371,
-      "tag": "0045_list-visibility-and-list-items-added-by",
-      "breakpoints": true
-    },
-    {
-      "idx": 46,
-      "version": "7",
-      "when": 1796373584481,
-      "tag": "0046_unaccent-trigram-extensions",
-      "breakpoints": true
-    },
-    {
-      "idx": 47,
-      "version": "7",
-      "when": 1796373590516,
-      "tag": "0047_items-search-indexes",
-      "breakpoints": true
-    },
-    {
-      "idx": 48,
-      "version": "7",
-      "when": 1796375773603,
-      "tag": "0048_user-first-last-name",
-      "breakpoints": true
-    },
-    {
-      "idx": 49,
-      "version": "7",
-      "when": 1796595390202,
-      "tag": "0049_invite_status_expired",
-      "breakpoints": true
-    },
-    {
-      "idx": 50,
-      "version": "7",
-      "when": 1796781286550,
-      "tag": "0050_daily-stats",
-      "breakpoints": true
-    },
-    {
-      "idx": 51,
-      "version": "7",
-      "when": 1796785579900,
-      "tag": "0051_compute-reserved-total-on-read",
-      "breakpoints": true
-    },
-    {
-      "idx": 52,
-      "version": "7",
-      "when": 1796822371483,
-      "tag": "0052_hard-delete-lists",
-      "breakpoints": true
-    },
-    {
-      "idx": 53,
-      "version": "7",
-      "when": 1796826363461,
-      "tag": "0053_derive-expired-invite-status",
-      "breakpoints": true
-    },
-    {
-      "idx": 54,
-      "version": "7",
-      "when": 1796828559063,
-      "tag": "0054_db-schema-hardening",
-      "breakpoints": true
-    },
-    {
-      "idx": 55,
-      "version": "7",
-      "when": 1796834756221,
-      "tag": "0055_item-trending-scores",
+      "when": 1797170373267,
+      "tag": "0029_daily-stats",
       "breakpoints": true
     }
   ]

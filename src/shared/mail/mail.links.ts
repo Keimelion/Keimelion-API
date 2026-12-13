@@ -45,7 +45,7 @@ export function privacyPolicyLink(locale: Locale): EmailLink {
 
 // Tokens travel in the URL fragment: browsers never send it to the server, so it stays out of
 // the reverse-proxy access logs.
-export function buildFragmentTokenUrl(baseUrl: string, path: string, token: string): string {
+function buildFragmentTokenUrl(baseUrl: string, path: string, token: string): string {
   const url = new URL(path, baseUrl)
   url.hash = new URLSearchParams({ [TOKEN_PARAMETER]: token }).toString()
   return url.href

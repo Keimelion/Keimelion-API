@@ -1,72 +1,11 @@
 {
-  "id": "0aa31913-c5af-46f2-891b-3e8b8624044f",
-  "prevId": "f5d4bc05-f0a6-4706-bfc8-1021c6d829b8",
+  "id": "5347c0ba-adbe-4584-91aa-cef4d1b7ffc5",
+  "prevId": "7cc7f33c-b4fa-4c16-8ba6-d838d835192a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.access_tokens": {
-      "name": "access_tokens",
-      "schema": "",
-      "columns": {
-        "token_id": {
-          "name": "token_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "access_tokens_expires_at_idx": {
-          "name": "access_tokens_expires_at_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "access_tokens_user_id_users_id_fk": {
-          "name": "access_tokens_user_id_users_id_fk",
-          "tableFrom": "access_tokens",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.refresh_tokens": {
-      "name": "refresh_tokens",
+    "public.categories": {
+      "name": "categories",
       "schema": "",
       "columns": {
         "id": {
@@ -76,23 +15,24 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "user_id": {
-          "name": "user_id",
+        "parent_id": {
+          "name": "parent_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
+        "slug": {
+          "name": "slug",
+          "type": "varchar(80)",
           "primaryKey": false,
           "notNull": true
         },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
+        "depth": {
+          "name": "depth",
+          "type": "smallint",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
@@ -101,34 +41,20 @@
           "notNull": true,
           "default": "now()"
         },
-        "revoked_at": {
-          "name": "revoked_at",
+        "updated_at": {
+          "name": "updated_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
-        "refresh_tokens_user_id_idx": {
-          "name": "refresh_tokens_user_id_idx",
+        "categories_parent_id_idx": {
+          "name": "categories_parent_id_idx",
           "columns": [
             {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "refresh_tokens_expires_at_idx": {
-          "name": "refresh_tokens_expires_at_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
+              "expression": "parent_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -141,12 +67,12 @@
         }
       },
       "foreignKeys": {
-        "refresh_tokens_user_id_users_id_fk": {
-          "name": "refresh_tokens_user_id_users_id_fk",
-          "tableFrom": "refresh_tokens",
-          "tableTo": "users",
+        "categories_parent_id_categories_id_fk": {
+          "name": "categories_parent_id_categories_id_fk",
+          "tableFrom": "categories",
+          "tableTo": "categories",
           "columnsFrom": [
-            "user_id"
+            "parent_id"
           ],
           "columnsTo": [
             "id"
@@ -157,59 +83,141 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "refresh_tokens_token_hash_unique": {
-          "name": "refresh_tokens_token_hash_unique",
+        "categories_slug_unique": {
+          "name": "categories_slug_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "token_hash"
+            "slug"
           ]
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "slug_slug_check": {
+          "name": "slug_slug_check",
+          "value": "\"categories\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+        },
+        "depth_non_negative_check": {
+          "name": "depth_non_negative_check",
+          "value": "\"categories\".\"depth\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.user_deletion_audit": {
-      "name": "user_deletion_audit",
+    "public.category_translations": {
+      "name": "category_translations",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
+        "category_id": {
+          "name": "category_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "email": {
-          "name": "email",
-          "type": "varchar(255)",
+        "locale": {
+          "name": "locale",
+          "type": "locale",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
+        "name": {
+          "name": "name",
+          "type": "varchar(120)",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "hard_deleted_at": {
-          "name": "hard_deleted_at",
+        "created_at": {
+          "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
-        "reason": {
-          "name": "reason",
-          "type": "varchar(30)",
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "category_translations_category_id_categories_id_fk": {
+          "name": "category_translations_category_id_categories_id_fk",
+          "tableFrom": "category_translations",
+          "tableTo": "categories",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "category_translations_category_id_locale_pk": {
+          "name": "category_translations_category_id_locale_pk",
+          "columns": [
+            "category_id",
+            "locale"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "name_non_empty_check": {
+          "name": "name_non_empty_check",
+          "value": "char_length(\"category_translations\".\"name\") >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.currencies": {
+      "name": "currencies",
+      "schema": "",
+      "columns": {
+        "code": {
+          "name": "code",
+          "type": "char(3)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decimals": {
+          "name": "decimals",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 2
+        },
+        "usd_rate": {
+          "name": "usd_rate",
+          "type": "numeric(18, 8)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "usd_rate_as_of": {
+          "name": "usd_rate_as_of",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "created_at": {
           "name": "created_at",
@@ -231,132 +239,40 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "decimals_non_negative_check": {
+          "name": "decimals_non_negative_check",
+          "value": "\"currencies\".\"decimals\" >= 0"
+        },
+        "usd_rate_positive_check": {
+          "name": "usd_rate_positive_check",
+          "value": "\"currencies\".\"usd_rate\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.users": {
-      "name": "users",
+    "public.occasion_type_translations": {
+      "name": "occasion_type_translations",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "occasion_type_id": {
+          "name": "occasion_type_id",
           "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "username": {
-          "name": "username",
+        "locale": {
+          "name": "locale",
+          "type": "locale",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
           "type": "varchar(100)",
           "primaryKey": false,
-          "notNull": false
-        },
-        "password_hash": {
-          "name": "password_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "auth_provider": {
-          "name": "auth_provider",
-          "type": "auth_provider",
-          "typeSchema": "public",
-          "primaryKey": false,
           "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "user_role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'user'"
-        },
-        "avatar_url": {
-          "name": "avatar_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_cgv_accepted": {
-          "name": "is_cgv_accepted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "cgv_accepted_at": {
-          "name": "cgv_accepted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_marketing_opted_in": {
-          "name": "is_marketing_opted_in",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "email_verify_token": {
-          "name": "email_verify_token",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_verify_token_expires_at": {
-          "name": "email_verify_token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_verified_at": {
-          "name": "email_verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "password_reset_token": {
-          "name": "password_reset_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "password_reset_token_expires_at": {
-          "name": "password_reset_token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_active_at": {
-          "name": "last_active_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "banned_at": {
-          "name": "banned_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ban_reason": {
-          "name": "ban_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -373,72 +289,120 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "users_password_reset_token_idx": {
-          "name": "users_password_reset_token_idx",
-          "columns": [
-            {
-              "expression": "password_reset_token",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
+      "indexes": {},
+      "foreignKeys": {
+        "occasion_type_translations_occasion_type_id_occasion_types_id_fk": {
+          "name": "occasion_type_translations_occasion_type_id_occasion_types_id_fk",
+          "tableFrom": "occasion_type_translations",
+          "tableTo": "occasion_types",
+          "columnsFrom": [
+            "occasion_type_id"
           ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {
+        "occasion_type_translations_occasion_type_id_locale_pk": {
+          "name": "occasion_type_translations_occasion_type_id_locale_pk",
+          "columns": [
+            "occasion_type_id",
+            "locale"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "label_non_empty_check": {
+          "name": "label_non_empty_check",
+          "value": "char_length(\"occasion_type_translations\".\"label\") >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.occasion_types": {
+      "name": "occasion_types",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "slug": {
+          "name": "slug",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "emoji": {
+          "name": "emoji",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "users_email_unique": {
-          "name": "users_email_unique",
+        "occasion_types_slug_unique": {
+          "name": "occasion_types_slug_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "email"
-          ]
-        },
-        "users_username_unique": {
-          "name": "users_username_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "username"
-          ]
-        },
-        "users_email_verify_token_unique": {
-          "name": "users_email_verify_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "email_verify_token"
+            "slug"
           ]
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "slug_slug_check": {
+          "name": "slug_slug_check",
+          "value": "\"occasion_types\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+        },
+        "sort_order_non_negative_check": {
+          "name": "sort_order_non_negative_check",
+          "value": "\"occasion_types\".\"sort_order\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     }
   },
-  "enums": {
-    "public.auth_provider": {
-      "name": "auth_provider",
-      "schema": "public",
-      "values": [
-        "email",
-        "google"
-      ]
-    },
-    "public.user_role": {
-      "name": "user_role",
-      "schema": "public",
-      "values": [
-        "user",
-        "moderator",
-        "admin"
-      ]
-    }
-  },
+  "enums": {},
   "schemas": {},
   "sequences": {},
   "roles": {},
