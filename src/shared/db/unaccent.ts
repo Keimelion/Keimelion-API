@@ -4,7 +4,7 @@ import { index } from 'drizzle-orm/pg-core'
 import type { AnyPgColumn, IndexBuilder } from 'drizzle-orm/pg-core'
 
 // Postgres unaccent() is only STABLE, so it cannot back an index: immutable_unaccent() is the
-// IMMUTABLE wrapper created by migration 0046_unaccent-trigram-extensions.
+// IMMUTABLE wrapper created by the baseline migration.
 export function unaccent(value: SQLWrapper | string): SQL {
   return sql`immutable_unaccent(${value})`
 }
