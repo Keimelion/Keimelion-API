@@ -22,6 +22,7 @@ import {
   usersGetProfileResponseSchema,
   usersListReservationsResponseSchema,
   usersUpdateProfileResponseSchema,
+  USERNAME_TAKEN_MESSAGE,
 } from '@keimelion/sdk/schemas'
 
 const SAFE_USER = {
@@ -273,6 +274,33 @@ describe('PATCH /v1/users/me', () => {
     usersUpdateProfileResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.user.username).toBe('newusername')
+  })
+
+  it('returns 409 USERNAME_TAKEN when another account uses the username', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    const uniqueViolation = Object.assign(new Error('duplicate key'), {
+      code: '23505',
+      constraint_name: 'users_username_unique',
+    })
+
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValueOnce({
+        where: vi.fn().mockReturnValueOnce({
+          returning: vi.fn().mockRejectedValueOnce(uniqueViolation),
+        }),
+      }),
+    } as never)
+
+    const response = await apiRequest('/v1/users/me', {
+      method: 'PATCH',
+      token,
+      body: { username: 'taken' },
+    })
+
+    const body = (await response.json()) as { code: string; message: string }
+    expect(response.status).toBe(409)
+    expect(body).toMatchObject({ code: 'USERNAME_TAKEN', message: USERNAME_TAKEN_MESSAGE })
   })
 
   it('keeps returning the current avatar when the avatar is not changed', async () => {

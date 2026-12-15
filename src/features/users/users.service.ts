@@ -47,6 +47,8 @@ import {
   findMyReservationsPaged,
   updateUserProfile,
 } from './users.repository.js'
+import type { UpdateUserProfileFields } from './users.repository.js'
+import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
 import { toUserDetail } from '../../shared/types/user.js'
 import { toFeedbackDetail } from '../../shared/types/feedback.js'
 import { toItemDetail } from '../../shared/types/item.js'
@@ -132,10 +134,8 @@ export async function updateProfile(
     return serviceError(ErrorCode.NO_FIELDS_TO_UPDATE)
   }
 
-  const updatedUser = await runWithImageRollback(newImageId, 'user.update_profile', () =>
-    updateUserProfile(userId, patch),
-  )
-  if (!updatedUser) return serviceError(ErrorCode.USER_UPDATE_FAILED)
+  const updatedUser = await updateProfileRow(userId, patch, newImageId)
+  if ('errorCode' in updatedUser) return serviceError(updatedUser.errorCode)
 
   await cleanupReplacedImage(
     previousAvatarImageId,
@@ -154,6 +154,24 @@ export async function updateProfile(
       }),
     },
     httpStatus: HttpStatus.OK,
+  }
+}
+
+// Another account may hold the username: the unique constraint answers USERNAME_TAKEN.
+async function updateProfileRow(
+  userId: string,
+  patch: UpdateUserProfileFields,
+  newImageId: string | null,
+): Promise<User | { errorCode: ErrorCode }> {
+  try {
+    const updatedUser = await runWithImageRollback(newImageId, 'user.update_profile', () =>
+      updateUserProfile(userId, patch),
+    )
+    return updatedUser ?? { errorCode: ErrorCode.USER_UPDATE_FAILED }
+  } catch (error: unknown) {
+    const errorCode = findUserUniqueErrorCode(error)
+    if (errorCode === null) throw error
+    return { errorCode }
   }
 }
 

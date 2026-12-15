@@ -29,7 +29,7 @@ type ResetPasswordFields = Pick<
   'passwordHash' | 'passwordResetTokenHash' | 'passwordResetTokenExpiresAt'
 >
 
-type UpdateUserProfileFields = Partial<
+export type UpdateUserProfileFields = Partial<
   Pick<
     typeof users.$inferInsert,
     | 'username'

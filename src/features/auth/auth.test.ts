@@ -18,6 +18,7 @@ import {
   resetPasswordResponseSchema,
   validationErrorMetadataSchema,
   verifyEmailResponseSchema,
+  USERNAME_TAKEN_MESSAGE,
 } from '@keimelion/sdk/schemas'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
 import { sendMail } from '../../shared/mail/mail.sender.js'
@@ -220,6 +221,28 @@ describe('POST /v1/auth/register', () => {
     expect(db.transaction).toHaveBeenCalledOnce()
     expect(sendMail).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['users_username_unique', 'USERNAME_TAKEN', USERNAME_TAKEN_MESSAGE],
+    ['users_email_lower_unique', 'CONFLICT', 'Resource already exists'],
+  ])(
+    'answers 409 and sends no email when the %s constraint refuses the account',
+    async (constraintName, code, message) => {
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+      vi.mocked(db.transaction).mockRejectedValueOnce(
+        Object.assign(new Error('duplicate key'), {
+          code: '23505',
+          constraint_name: constraintName,
+        }),
+      )
+
+      const response = await postRegister()
+
+      expect(response.status).toBe(409)
+      expect(await response.json()).toMatchObject({ code, message })
+      expect(sendMail).not.toHaveBeenCalled()
+    },
+  )
 
   it('activates the account at registration and stores the unverified status', async () => {
     const valuesSpy = mockRegistrationInserts()

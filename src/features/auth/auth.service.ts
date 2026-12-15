@@ -40,6 +40,7 @@ import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-toke
 import { findRefreshTokenByHash } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
 import { findUserById } from '../../db/entities/users/users.repository.js'
 import { isEmailVerificationOverdue } from '../../db/entities/users/users.email-verification.js'
+import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
 import { RESEND_VERIFICATION_COOLDOWN_SECONDS } from '@keimelion/sdk/schemas'
 import type {
   ForgotPasswordRequestParsed,
@@ -82,17 +83,8 @@ export async function registerUser(
   }
 
   const emailVerifyToken = randomUUID()
-  // Account and session commit together: a failed session never leaves an account the client
-  // cannot sign in to, nor a 409 on its retry.
-  const registration = await db.transaction(async (tx) => {
-    const createdUser = await insertUser({ ...input, locale: emailLocale }, emailVerifyToken, tx)
-    if (!createdUser) return null
-    return openSession(createdUser, tx)
-  })
-
-  if (!registration) {
-    return serviceError(ErrorCode.USER_CREATION_FAILED)
-  }
+  const registration = await createAccountWithSession(input, emailLocale, emailVerifyToken)
+  if ('errorCode' in registration) return serviceError(registration.errorCode)
 
   sendVerificationEmail(input.email, emailVerifyToken, emailLocale)
 
@@ -105,6 +97,28 @@ export async function registerUser(
       user: toUserDetail({ ...finalUser.row, avatarImage: finalUser.avatarImage }),
     },
     httpStatus: HttpStatus.CREATED,
+  }
+}
+
+// Account and session commit together: a failed session never leaves an account the client cannot
+// sign in to, nor a 409 on its retry. The unique constraints decide whether the email or the
+// username is taken, so a signup racing past the email check gets the same answer.
+async function createAccountWithSession(
+  input: RegisterRequestParsed,
+  emailLocale: Locale,
+  emailVerifyToken: string,
+): Promise<OpenedSession<User> | { errorCode: ErrorCode }> {
+  try {
+    const registration = await db.transaction(async (tx) => {
+      const createdUser = await insertUser({ ...input, locale: emailLocale }, emailVerifyToken, tx)
+      if (!createdUser) return null
+      return openSession(createdUser, tx)
+    })
+    return registration ?? { errorCode: ErrorCode.USER_CREATION_FAILED }
+  } catch (error: unknown) {
+    const errorCode = findUserUniqueErrorCode(error)
+    if (errorCode === null) throw error
+    return { errorCode }
   }
 }
 
