@@ -4,6 +4,7 @@ import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
 import { ErrorCode, HttpStatus, ListUserRoles } from '@keimelion/sdk/enums'
 import type {
   ListsCreateRequestParsed,
+  ListsListEntryParsed,
   ListsListQueryParsed,
   ListsSetVisibilityRequestParsed,
   ListsUpdateRequestParsed,
@@ -63,14 +64,17 @@ export async function createUserList(
 export async function listUserLists(
   userId: string,
   input: ListsListQueryParsed,
-): Promise<ServiceResult<PaginatedResponse<ListDetail>>> {
+): Promise<ServiceResult<PaginatedResponse<ListsListEntryParsed>>> {
   const [rows, total] = await Promise.all([
     findListsAccessibleBy(userId, input, input.sort),
     countListsAccessibleBy(userId),
   ])
 
   const collaboratorsByListId = await buildCollaboratorsByListId(rows)
-  const items = rows.map((row) => toListDetail(row, collaboratorsByListId.get(row.id) ?? []))
+  const items = rows.map((row) => ({
+    ...toListDetail(row, collaboratorsByListId.get(row.id) ?? []),
+    itemCount: row.itemCount,
+  }))
   return {
     data: buildPaginatedResponse(items, input, total),
     httpStatus: HttpStatus.OK,
