@@ -3,6 +3,7 @@ import {
   DEFAULT_SOURCE_CURRENCY,
   itemImageUrlSchema,
   itemSourcePriceSchema,
+  scrapedPriceSchema,
   MAX_ITEM_NAME_LENGTH,
   supportedCurrencyEnum,
 } from '@keimelion/sdk/schemas'
@@ -28,11 +29,6 @@ interface ScrapedOffer {
 
 const WHITESPACE_REGEX = /\s+/g
 const WWW_PREFIX_REGEX = /^www\./
-const PRICE_SPACE_REGEX = /\s/g
-const DECIMAL_COMMA_PRICE_REGEX = /^(?:\d{1,3}(?:\.\d{3})+|\d+),\d{1,2}$/
-const THOUSANDS_COMMA_PRICE_REGEX = /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/
-const DOT_REGEX = /\./g
-const COMMA_REGEX = /,/g
 
 // Read only: nothing is written. The draft is a valid add-product request the client edits, then sends
 // to POST /v1/lists/:id/items, which creates the item (and downloads imageUrl) exactly as before.
@@ -94,18 +90,8 @@ function resolveScrapedName(title: string | null, sourceUrl: string): string {
 
 function parseScrapedOffer(page: ScrapedProduct): ScrapedOffer | null {
   if (page.priceAmount === null || page.priceCurrency === null) return null
-  const price = itemSourcePriceSchema.safeParse(normalizeScrapedPrice(page.priceAmount))
+  const price = scrapedPriceSchema.safeParse(page.priceAmount)
   const currency = supportedCurrencyEnum.safeParse(page.priceCurrency.trim().toUpperCase())
   if (!price.success || !currency.success) return null
   return { price: price.data, currency: currency.data }
-}
-
-// Accepts the usual shop spellings: 1299.99, 1 299,99, 1.299,99, 1,299.99. Anything else is left as is
-// and rejected by itemSourcePriceSchema, which drops the price rather than guessing.
-function normalizeScrapedPrice(amount: string): string {
-  const compact = amount.replace(PRICE_SPACE_REGEX, '')
-  if (DECIMAL_COMMA_PRICE_REGEX.test(compact))
-    return compact.replace(DOT_REGEX, '').replace(',', '.')
-  if (THOUSANDS_COMMA_PRICE_REGEX.test(compact)) return compact.replace(COMMA_REGEX, '')
-  return compact
 }
