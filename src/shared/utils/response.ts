@@ -5,6 +5,7 @@ import type { ErrorCode } from '@keimelion/sdk/enums'
 import type { ApiErrorBodyParsed } from '@keimelion/sdk/schemas'
 import {
   DUPLICATE_SHOP_IN_SOURCES_MESSAGE,
+  USERNAME_TAKEN_MESSAGE,
   LIST_ITEM_ALREADY_EXISTS_MESSAGE,
   LIST_ITEMS_ORDER_MISMATCH_MESSAGE,
   SLUG_GENERATION_EXHAUSTED_MESSAGE,
@@ -45,6 +46,7 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
   ACCOUNT_BANNED: { status: HttpStatus.FORBIDDEN, message: 'This account has been suspended' },
   NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: 'Resource not found' },
   CONFLICT: { status: HttpStatus.CONFLICT, message: 'Resource already exists' },
+  USERNAME_TAKEN: { status: HttpStatus.CONFLICT, message: USERNAME_TAKEN_MESSAGE },
   DUPLICATE_SHOP_FOR_ITEM: {
     status: HttpStatus.CONFLICT,
     message: DUPLICATE_SHOP_IN_SOURCES_MESSAGE,
