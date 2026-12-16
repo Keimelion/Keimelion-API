@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import * as schema from '../index.js'
-import { reservedTotalExtras } from './list-items.repository.js'
+import { itemCountExtras, reservedTotalExtras } from './list-items.repository.js'
 
 const renderingDb = drizzle.mock({ schema })
 
@@ -23,5 +23,15 @@ describe('reservedTotalExtras', () => {
 
     expect(query.sql).toContain('where "reservations"."list_item_id" = "lists_listItems"."id"')
     expect(query.sql).not.toContain('"reservations"."list_item_id" = "list_items"."id"')
+  })
+})
+
+describe('itemCountExtras', () => {
+  it('counts the items of the aliased list', () => {
+    const query = renderingDb.query.lists
+      .findMany({ extras: itemCountExtras, with: { listUsers: true } })
+      .toSQL()
+
+    expect(query.sql).toContain('from "list_items" where "list_items"."list_id" = "lists"."id"')
   })
 })

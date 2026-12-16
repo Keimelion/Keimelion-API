@@ -1,5 +1,5 @@
 import type { DbTransaction } from '../../client.js'
-import { and, asc, eq, getTableColumns, sql, sum } from 'drizzle-orm'
+import { and, asc, count, eq, getTableColumns, sql, sum } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { QueryBuilder } from 'drizzle-orm/pg-core'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
@@ -60,6 +60,15 @@ export function reservedTotalExtras(listItem: { id: AnyPgColumn }): {
   quantityReservedTotal: SQL.Aliased<number>
 } {
   return { quantityReservedTotal: reservedQuantityTotal(listItem.id).as('quantity_reserved_total') }
+}
+
+// How many items a list holds, whatever their desired quantities. Same alias rule as above.
+export function itemCountExtras(list: { id: AnyPgColumn }): { itemCount: SQL.Aliased<number> } {
+  const itemCount = subqueryBuilder
+    .select({ total: count() })
+    .from(listItems)
+    .where(eq(listItems.listId, list.id))
+  return { itemCount: sql<number>`(${itemCount})::integer`.as('item_count') }
 }
 
 export async function insertListItemIfAbsent(

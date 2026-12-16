@@ -555,6 +555,8 @@ describe('POST /v1/lists', () => {
   })
 })
 
+const ITEM_COUNT = 18
+
 describe('GET /v1/lists', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -566,7 +568,7 @@ describe('GET /v1/lists', () => {
     mockAuthChain()
     mockOwnedListsSubquery([LIST_ID])
     vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
-      rowWithOwner(MOCK_LIST, AUTH_USER),
+      { ...rowWithOwner(MOCK_LIST, AUTH_USER), itemCount: ITEM_COUNT },
     ] as never)
     mockCountChain(1)
     mockOwnedListsSubquery([LIST_ID])
@@ -581,7 +583,7 @@ describe('GET /v1/lists', () => {
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
     expect(body.pagination.total).toBe(1)
-    expect(body.items[0]?.id).toBe(LIST_ID)
+    expect(body.items[0]).toMatchObject({ id: LIST_ID, itemCount: ITEM_COUNT })
   })
 
   it('returns an empty page when user owns no lists', async () => {
@@ -607,7 +609,10 @@ describe('GET /v1/lists', () => {
       mockAuthChain()
       mockOwnedListsSubquery([LIST_ID])
       vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
-        rowWithOwner({ ...MOCK_LIST, eventDate: EVENT_DATE }, AUTH_USER),
+        {
+          ...rowWithOwner({ ...MOCK_LIST, eventDate: EVENT_DATE }, AUTH_USER),
+          itemCount: ITEM_COUNT,
+        },
       ] as never)
       mockCountChain(1)
       mockOwnedListsSubquery([LIST_ID])
@@ -2423,7 +2428,7 @@ describe('list visibility', () => {
     mockAuthChain()
     mockOwnedListsSubquery([LIST_ID])
     vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
-      rowWithOwner(MOCK_LIST, AUTH_USER),
+      { ...rowWithOwner(MOCK_LIST, AUTH_USER), itemCount: ITEM_COUNT },
     ] as never)
     mockCountChain(1)
     mockOwnedListsSubquery([LIST_ID])

@@ -12,6 +12,7 @@ import { listItems } from '../../db/entities/list-items/list-items.schema.js'
 import {
   LIST_ITEM_WITH_ITEM,
   LIST_ITEMS_DISPLAY_ORDER,
+  itemCountExtras,
   reservedTotalExtras,
 } from '../../db/entities/list-items/list-items.repository.js'
 import { getOffset } from '../../shared/utils/pagination.js'
@@ -29,17 +30,22 @@ export const userListsEntity = defineEntity({
 
 export type UserListsSortField = keyof typeof userListsEntity.sortable
 
+export interface ListRowWithItemCount extends ListRowWithOwner {
+  itemCount: number
+}
+
 export async function findListsAccessibleBy(
   userId: string,
   pagination: PaginationQueryParsed,
   sort: SortInput<UserListsSortField> | undefined,
-): Promise<ListRowWithOwner[]> {
+): Promise<ListRowWithItemCount[]> {
   const offset = getOffset(pagination)
   return db.query.lists.findMany({
     where: accessibleListsWhere(userId),
     orderBy: userListsEntity.buildOrderBy(sort),
     limit: pagination.limit,
     offset,
+    extras: itemCountExtras,
     with: LIST_WITH_OWNER,
   })
 }
