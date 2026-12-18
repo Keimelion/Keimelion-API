@@ -38,11 +38,22 @@ import {
 } from './auth.repository.js'
 import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
 import { findRefreshTokenByHash } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
-import { findUserById } from '../../db/entities/users/users.repository.js'
+import { findUserById, findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
+import {
+  consumeExtensionCode,
+  insertExtensionCode,
+} from '../../db/entities/extension-codes/extension-codes.repository.js'
 import { isEmailVerificationOverdue } from '../../db/entities/users/users.email-verification.js'
 import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
-import { RESEND_VERIFICATION_COOLDOWN_SECONDS } from '@keimelion/sdk/schemas'
+import {
+  EXTENSION_CODE_HEX_LENGTH,
+  EXTENSION_CODE_TTL_SECONDS,
+  RESEND_VERIFICATION_COOLDOWN_SECONDS,
+} from '@keimelion/sdk/schemas'
 import type {
+  ExtensionCodeCreateResponseParsed,
+  ExtensionCodeExchangeRequestParsed,
+  ExtensionCodeExchangeResponseParsed,
   ForgotPasswordRequestParsed,
   ForgotPasswordResponseParsed,
   LoginRequestParsed,
@@ -62,6 +73,9 @@ import type { ServiceResult } from '../../shared/types/service.js'
 
 const PASSWORD_RESET_TOKEN_TTL_HOURS = 1
 const REFRESH_TOKEN_BYTE_LENGTH = 32
+const HEX_CHARACTERS_PER_BYTE = 2
+const EXTENSION_CODE_BYTE_LENGTH = EXTENSION_CODE_HEX_LENGTH / HEX_CHARACTERS_PER_BYTE
+const EXTENSION_CODE_TTL_MS = EXTENSION_CODE_TTL_SECONDS * ONE_SECOND_MS
 const PASSWORD_RESET_GENERIC_MESSAGE = 'If this email is registered, a reset link has been sent'
 const VERIFICATION_RESEND_GENERIC_MESSAGE =
   'If this email belongs to an account awaiting verification, a new verification link has been sent'
@@ -254,6 +268,44 @@ export async function refreshAccessToken(
 
   return {
     data: { accessToken: token, refreshToken: newRawRefreshToken },
+    httpStatus: HttpStatus.OK,
+  }
+}
+
+// The web app hands this code to the browser extension, which trades it for a session of its own:
+// sharing the web app's refresh token would sign one of them out at the next rotation.
+export async function createExtensionCode(
+  user: User,
+): Promise<ServiceResult<ExtensionCodeCreateResponseParsed>> {
+  const code = randomBytes(EXTENSION_CODE_BYTE_LENGTH).toString('hex')
+  const expiresAt = new Date(Date.now() + EXTENSION_CODE_TTL_MS)
+  await insertExtensionCode({ userId: user.id, codeHash: hashSha256Hex(code), expiresAt })
+  return { data: { code, expiresAt }, httpStatus: HttpStatus.CREATED }
+}
+
+// The code is spent before the account checks: a code refused for a banned account cannot be
+// tried again once the ban is lifted.
+export async function exchangeExtensionCode(
+  input: ExtensionCodeExchangeRequestParsed,
+): Promise<ServiceResult<ExtensionCodeExchangeResponseParsed>> {
+  const userId = await consumeExtensionCode(hashSha256Hex(input.code), new Date())
+  if (!userId) {
+    return serviceError(ErrorCode.INVALID_EXTENSION_CODE)
+  }
+
+  const user = await findUserByIdWithAvatar(userId)
+  if (!user || user.deletedAt) {
+    return serviceError(ErrorCode.INVALID_EXTENSION_CODE)
+  }
+
+  const sessionDenial = resolveSessionDenial(user)
+  if (sessionDenial) {
+    return serviceError(sessionDenial)
+  }
+
+  const session = await openSession(user)
+  return {
+    data: { ...session.tokens, user: toUserDetail(session.user) },
     httpStatus: HttpStatus.OK,
   }
 }

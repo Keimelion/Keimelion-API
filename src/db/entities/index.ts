@@ -1,6 +1,7 @@
 export * from './users/users.schema.js'
 export * from './access-tokens/access-tokens.schema.js'
 export * from './refresh-tokens/refresh-tokens.schema.js'
+export * from './extension-codes/extension-codes.schema.js'
 export * from './user-deletion-audit/user-deletion-audit.schema.js'
 export * from './occasion-types/occasion-types.schema.js'
 export * from './lists/lists.schema.js'

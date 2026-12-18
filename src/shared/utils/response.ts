@@ -104,6 +104,10 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.UNAUTHORIZED,
     message: 'Invalid or expired refresh token',
   },
+  INVALID_EXTENSION_CODE: {
+    status: HttpStatus.BAD_REQUEST,
+    message: 'Invalid, used or expired extension code',
+  },
   INVALID_CREDENTIALS: { status: HttpStatus.BAD_REQUEST, message: 'Current password is incorrect' },
   INVALID_OPERATION: {
     status: HttpStatus.BAD_REQUEST,

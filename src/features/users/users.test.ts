@@ -24,6 +24,7 @@ import {
   usersUpdateProfileResponseSchema,
   USERNAME_TAKEN_MESSAGE,
 } from '@keimelion/sdk/schemas'
+import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
 
 const SAFE_USER = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -636,7 +637,7 @@ describe('DELETE /v1/users/me', () => {
     expect(auditArgs).not.toHaveProperty('hardDeletedAt')
   })
 
-  it('revokes all access tokens and refresh tokens within the transaction', async () => {
+  it('revokes all access tokens, refresh tokens and extension codes within the transaction', async () => {
     const token = await generateTestToken(SAFE_USER.id)
 
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
@@ -646,7 +647,8 @@ describe('DELETE /v1/users/me', () => {
 
     await apiRequest('/v1/users/me', { method: 'DELETE', token })
 
-    expect(tx.delete).toHaveBeenCalledTimes(2)
+    expect(tx.delete).toHaveBeenCalledTimes(3)
+    expect(tx.delete).toHaveBeenCalledWith(extensionCodes)
   })
 
   it('returns 401 when not authenticated', async () => {

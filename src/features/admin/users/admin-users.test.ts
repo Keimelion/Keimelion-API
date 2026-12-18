@@ -23,6 +23,7 @@ import {
   adminUsersUpdateResponseSchema,
   messageResponseSchema,
 } from '@keimelion/sdk/schemas'
+import { extensionCodes } from '../../../db/entities/extension-codes/extension-codes.schema.js'
 
 vi.mock('../../../shared/utils/logger.js', () => ({
   logger: {
@@ -828,7 +829,7 @@ describe('PATCH /v1/admin/users/:id', () => {
     expect(setArgs).not.toHaveProperty('bannedAt')
   })
 
-  it('revokes both token types when role changes', async () => {
+  it('revokes every token type and pending extension codes when role changes', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     const updatedUser = { ...TARGET_USER, role: 'moderator' as const }
     let capturedTx: { delete: ReturnType<typeof vi.fn> } | undefined
@@ -858,7 +859,8 @@ describe('PATCH /v1/admin/users/:id', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(capturedTx?.delete).toHaveBeenCalledTimes(2)
+    expect(capturedTx?.delete).toHaveBeenCalledTimes(3)
+    expect(capturedTx?.delete).toHaveBeenCalledWith(extensionCodes)
   })
 
   it('skips token revocation when provided role equals current role', async () => {
