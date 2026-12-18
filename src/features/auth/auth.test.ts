@@ -7,6 +7,9 @@ import { env } from '../../config/env.js'
 import { ErrorCode } from '@keimelion/sdk/enums'
 import {
   EMAIL_MAX_LENGTH,
+  EXTENSION_CODE_TTL_SECONDS,
+  extensionCodeCreateResponseSchema,
+  extensionCodeExchangeResponseSchema,
   RESEND_VERIFICATION_COOLDOWN_SECONDS,
   apiErrorBodySchema,
   forgotPasswordResponseSchema,
@@ -28,6 +31,7 @@ import { hashSha256Hex } from '../../shared/utils/hash.js'
 import { logger } from '../../shared/utils/logger.js'
 import { ONE_DAY_MS, ONE_HOUR_MS, ONE_MINUTE_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { accessTokens } from '../../db/entities/access-tokens/access-tokens.schema.js'
+import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 
 vi.mock('../../shared/mail/mail.sender.js', () => ({ sendMail: vi.fn() }))
@@ -1919,5 +1923,152 @@ describe('POST /v1/auth/register — multipart guards', () => {
     expect(response.status).toBe(422)
     expect(body.metadata.issues[0]).toMatchObject({ path: 'email', code: 'invalid_format' })
     expect(typeof body.metadata.issues[0]?.message).toBe('string')
+  })
+})
+
+const EXTENSION_CODE = 'e'.repeat(64)
+
+function mockConsumedExtensionCode(userId: string | null): ReturnType<typeof vi.fn> {
+  const setSpy = vi.fn(() => ({
+    where: vi.fn(() => ({
+      returning: vi.fn(() => Promise.resolve(userId === null ? [] : [{ userId }])),
+    })),
+  }))
+  vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as never)
+  return setSpy
+}
+
+describe('POST /v1/auth/extension-codes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('returns 201 with a single-use code and stores only its hash', async () => {
+    const token = await generateTestToken(VALID_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValueOnce(ACCESS_TOKEN_ENTRY)
+    const valuesSpy = vi.fn()
+    vi.mocked(db.insert).mockReturnValueOnce({ values: valuesSpy } as never)
+    const before = Date.now()
+
+    const response = await apiRequest('/v1/auth/extension-codes', { method: 'POST', token })
+
+    const body = extensionCodeCreateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(201)
+    expect(vi.mocked(db.insert)).toHaveBeenCalledWith(extensionCodes)
+    expect(valuesSpy).toHaveBeenCalledWith({
+      userId: VALID_USER.id,
+      codeHash: hashSha256Hex(body.code),
+      expiresAt: body.expiresAt,
+    })
+    expect(body.expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + EXTENSION_CODE_TTL_SECONDS * ONE_SECOND_MS - ONE_SECOND_MS,
+    )
+    expect(body.expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + EXTENSION_CODE_TTL_SECONDS * ONE_SECOND_MS,
+    )
+  })
+
+  it('returns a different code on each call', async () => {
+    const token = await generateTestToken(VALID_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValue(VALID_USER)
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+
+    const first = await apiRequest('/v1/auth/extension-codes', { method: 'POST', token })
+    const second = await apiRequest('/v1/auth/extension-codes', { method: 'POST', token })
+
+    const firstBody = extensionCodeCreateResponseSchema.parse(await first.json())
+    const secondBody = extensionCodeCreateResponseSchema.parse(await second.json())
+    expect(firstBody.code).not.toBe(secondBody.code)
+  })
+
+  it('returns 401 without an access token', async () => {
+    const response = await apiRequest('/v1/auth/extension-codes', { method: 'POST' })
+
+    expect(response.status).toBe(401)
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /v1/auth/extension-codes/exchange', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('returns 200 with a new session of the code owner', async () => {
+    const setSpy = mockConsumedExtensionCode(VALID_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
+
+    const response = await apiRequest('/v1/auth/extension-codes/exchange', {
+      method: 'POST',
+      body: { code: EXTENSION_CODE },
+    })
+
+    const body = extensionCodeExchangeResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.update)).toHaveBeenCalledWith(extensionCodes)
+    expect(setSpy).toHaveBeenCalledWith({ usedAt: expect.any(Date) as Date })
+    expect(body.user.id).toBe(VALID_USER.id)
+    expect(body.refreshToken).toMatch(/^[a-f0-9]{64}$/)
+    expect(decodeJwt(body.accessToken).sub).toBe(VALID_USER.id)
+  })
+
+  it('returns 400 INVALID_EXTENSION_CODE for an unknown, used or expired code', async () => {
+    mockConsumedExtensionCode(null)
+
+    const response = await apiRequest('/v1/auth/extension-codes/exchange', {
+      method: 'POST',
+      body: { code: EXTENSION_CODE },
+    })
+
+    const body = apiErrorBodySchema.parse(await response.json())
+    expect(response.status).toBe(400)
+    expect(body.code).toBe(ErrorCode.INVALID_EXTENSION_CODE)
+    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+  })
+
+  it('returns 400 INVALID_EXTENSION_CODE when the account was deleted meanwhile', async () => {
+    mockConsumedExtensionCode(VALID_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...VALID_USER,
+      deletedAt: new Date(),
+    })
+
+    const response = await apiRequest('/v1/auth/extension-codes/exchange', {
+      method: 'POST',
+      body: { code: EXTENSION_CODE },
+    })
+
+    const body = apiErrorBodySchema.parse(await response.json())
+    expect(response.status).toBe(400)
+    expect(body.code).toBe(ErrorCode.INVALID_EXTENSION_CODE)
+  })
+
+  it('returns 403 ACCOUNT_BANNED for a banned account, without opening a session', async () => {
+    mockConsumedExtensionCode(VALID_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+      ...VALID_USER,
+      bannedAt: new Date(),
+    })
+
+    const response = await apiRequest('/v1/auth/extension-codes/exchange', {
+      method: 'POST',
+      body: { code: EXTENSION_CODE },
+    })
+
+    const body = apiErrorBodySchema.parse(await response.json())
+    expect(response.status).toBe(403)
+    expect(body.code).toBe(ErrorCode.ACCOUNT_BANNED)
+    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+  })
+
+  it('returns 422 for a malformed code, without touching the database', async () => {
+    const response = await apiRequest('/v1/auth/extension-codes/exchange', {
+      method: 'POST',
+      body: { code: 'not-a-code' },
+    })
+
+    expect(response.status).toBe(422)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
   })
 })

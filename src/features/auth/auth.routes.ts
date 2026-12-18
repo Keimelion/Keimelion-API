@@ -7,6 +7,7 @@ import { mountLogout } from './endpoints/logout.js'
 import { mountForgotPassword } from './endpoints/forgot-password.js'
 import { mountResetPassword } from './endpoints/reset-password.js'
 import { mountRefresh } from './endpoints/refresh.js'
+import { mountExtensionCodes } from './endpoints/extension-codes.js'
 
 export const authRouter = createFeatureRouter()
 mountRegister(authRouter)
@@ -17,3 +18,4 @@ mountLogout(authRouter)
 mountForgotPassword(authRouter)
 mountResetPassword(authRouter)
 mountRefresh(authRouter)
+mountExtensionCodes(authRouter)
