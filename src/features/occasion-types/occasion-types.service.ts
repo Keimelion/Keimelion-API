@@ -5,7 +5,9 @@ import { toPublicOccasionType } from './occasion-types.mapper.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type { PublicOccasionType } from './occasion-types.mapper.js'
 
-export async function listOccasionTypes(locale: Locale): Promise<ServiceResult<PublicOccasionType[]>> {
+export async function listOccasionTypes(
+  locale: Locale,
+): Promise<ServiceResult<PublicOccasionType[]>> {
   const rows = await listActiveOccasionTypes(locale)
   return {
     data: rows.map(toPublicOccasionType),

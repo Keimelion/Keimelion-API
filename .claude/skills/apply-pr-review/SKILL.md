@@ -62,6 +62,7 @@ node scripts/notion/notion.mjs get-page <page-id>
 Store its full content: title, description, acceptance criteria, technical approach, PR URL, comments.
 
 Collect:
+
 - Resolved `$REPO` (e.g. `Keimelion/Keimelion-API`)
 - PR number and branch name
 - Only actionable comments (not outdated, not already replied to, not from dismissed reviews)
@@ -74,6 +75,7 @@ Collect:
 Read the files touched by the comments to understand the context. Then delegate all comments to the Dev agent in a single pass — the Dev holds every hat (implementation, architecture, quality, security, testing), so there is no bucketing.
 
 Include in the delegation prompt:
+
 - Resolved repo slug (e.g. `Keimelion/Keimelion-API`), PR number, branch name
 - **Full Notion ticket content** (description, acceptance criteria, technical approach)
 - Every comment: comment id, file path, line number, commented line(s), comment body
@@ -82,6 +84,7 @@ Include in the delegation prompt:
 Dev agent tasks — for each comment:
 
 ### If the change is coherent and should be applied:
+
 1. Apply the fix directly (Edit/Write). If the change requires architectural judgment (naming, abstraction, boundary), the Dev exercises that judgment using the coding standards and the surrounding code as the reference — the same standard it applies during a fresh implementation.
 2. Run `npm test -- --run`, `npx tsc --noEmit`, `npx eslint src/` — must be clean
 3. Reply to the comment on GitHub:
@@ -91,6 +94,7 @@ Dev agent tasks — for each comment:
    ```
 
 ### If the change contradicts the architecture, standards, or established patterns:
+
 1. Do NOT apply it
 2. Reply to the comment on GitHub explaining why:
    ```bash
@@ -140,6 +144,7 @@ Inform the user that the PR is updated and ready for their re-review. Include th
 ## Output
 
 Present to the user:
+
 1. **Applied** — list of comments that were implemented (file:line + what changed)
 2. **Pushed back** — list of comments where the Dev disagreed (file:line + one-line reason)
 3. **PR link** — so the user can see the inline replies and re-review

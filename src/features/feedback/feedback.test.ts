@@ -2,29 +2,31 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
-import {
-  feedbackCreateResponseSchema,
-  MAX_FEEDBACK_CONTEXT_BYTES,
-} from '@keimelion/sdk/schemas'
+import { feedbackCreateResponseSchema, MAX_FEEDBACK_CONTEXT_BYTES } from '@keimelion/sdk/schemas'
 
 const AUTH_USER = {
   id: '00000000-0000-0000-0000-000000000100',
   email: 'user@example.com',
   username: 'reporter',
+  firstName: null,
+  lastName: null,
   passwordHash: 'hashed',
   authProvider: 'email' as const,
   role: 'user' as const,
   avatarImageId: null,
-  isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
+  isGiftReservedEmailOptedIn: false,
+  locale: 'fr' as const,
   defaultCurrencyCode: 'EUR',
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetToken: null,
+  passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
+  activatedAt: new Date('2024-01-01'),
+  userStatus: 'active' as const,
   deletedAt: null,
   bannedAt: null,
   banReason: null,
@@ -93,7 +95,7 @@ describe('POST /v1/feedback', () => {
       },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       feedback: { id: string; userId: string | null; title: string; status: string }
     }
     feedbackCreateResponseSchema.parse(body)
@@ -121,7 +123,7 @@ describe('POST /v1/feedback', () => {
       },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       feedback: { id: string; userId: string | null }
     }
     expect(response.status).toBe(201)
@@ -150,7 +152,7 @@ describe('POST /v1/feedback', () => {
       },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       feedback: { context: typeof context }
     }
     expect(response.status).toBe(201)
@@ -191,7 +193,7 @@ describe('POST /v1/feedback', () => {
       body: { title: '', description: 'Has a description but no title' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('UNPROCESSABLE_ENTITY')
   })
@@ -263,7 +265,7 @@ describe('POST /v1/feedback', () => {
       },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       metadata: { issues: { path: string; message: string }[] }
     }
     expect(response.status).toBe(422)
@@ -308,7 +310,7 @@ describe('POST /v1/feedback', () => {
       },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(500)
     expect(body.code).toBe('FEEDBACK_CREATION_FAILED')
   })

@@ -6,16 +6,18 @@ import type { ApiErrorBodyParsed } from '@keimelion/sdk/schemas'
 import { HonoContextKey } from '../enums/context-key.js'
 import { env } from '../../config/env.js'
 import { errorMap, sendError } from './response.js'
+import { ONE_HOUR_MS, ONE_MINUTE_MS } from './time.js'
 import type { AppVariables } from '../types/app.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 
-const ONE_MINUTE_MS = 60 * 1000
-const TEN_MINUTES_MS = 10 * 60 * 1000
-const ONE_HOUR_MS = 60 * 60 * 1000
+const TEN_MINUTES_MS = 10 * ONE_MINUTE_MS
 const MULTIPART_FIELDS_OVERHEAD_BYTES = 64 * 1024
+const MULTIPART_CONTENT_TYPE = 'multipart/form-data'
 
 export function getClientIp(context: Context): string {
-  return context.req.header('x-forwarded-for') ?? context.req.header('cf-connecting-ip') ?? 'unknown'
+  return (
+    context.req.header('x-forwarded-for') ?? context.req.header('cf-connecting-ip') ?? 'unknown'
+  )
 }
 
 export function createRateLimiter(limit: number, windowMs: number = ONE_MINUTE_MS) {
@@ -30,20 +32,20 @@ export function createRateLimiter(limit: number, windowMs: number = ONE_MINUTE_M
 
 // STRICT — hot credential paths: brute-force surface (login, logout, change-password).
 // STANDARD — normal writes: signup and admin-triggered mutations.
-// SENSITIVE — side-effect-heavy or brute-force-resistant paths: password reset flow, token refresh.
+// SENSITIVE — side-effect-heavy or brute-force-resistant paths: password reset and email verification
+// flows, token refresh.
 // UPLOAD — image uploads: expensive (sharp decode + webp encode × 3) and disk-bound; tighter than STANDARD.
 // PUBLIC — unauthenticated reads (shared wishlists by slug). Tighter than STANDARD because the
 // anonymous surface is a scraping target; still high enough for a human browsing one list.
-// WAITLIST_SIGNUP — anonymous landing form: a human signs up once, so anything beyond a retry is abuse.
-// WAITLIST_TOKEN — confirm / unsubscribe links: a human clicks once, the limit blunts token guessing.
+// URL_SCRAPE — add-by-URL: each call makes the API fetch a third-party page and its image, so it is
+// tighter than STANDARD to keep the API from being used as an outbound request amplifier.
 export const RATE_LIMITS = {
   STRICT: () => createRateLimiter(5, ONE_MINUTE_MS),
   STANDARD: () => createRateLimiter(20, ONE_MINUTE_MS),
   SENSITIVE: () => createRateLimiter(10, TEN_MINUTES_MS),
   UPLOAD: () => createRateLimiter(10, ONE_MINUTE_MS),
   PUBLIC: () => createRateLimiter(10, ONE_MINUTE_MS),
-  WAITLIST_SIGNUP: () => createRateLimiter(3, ONE_MINUTE_MS),
-  WAITLIST_TOKEN: () => createRateLimiter(10, ONE_MINUTE_MS),
+  URL_SCRAPE: () => createRateLimiter(10, ONE_MINUTE_MS),
 } as const
 
 // Picks the limiter according to the caller's auth state. Must be mounted AFTER
@@ -69,9 +71,35 @@ const uploadBodyLimit = bodyLimit({
 export function multipartOnly(middleware: MiddlewareHandler): MiddlewareHandler {
   return async (context, next) => {
     const contentType = context.req.header('Content-Type') ?? ''
-    if (!contentType.toLowerCase().startsWith('multipart/form-data')) return next()
+    if (!contentType.toLowerCase().startsWith(MULTIPART_CONTENT_TYPE)) return next()
     return middleware(context, () => runUploadBodyLimit(context, next))
   }
+}
+
+// JSON routes where one optional field makes the API fetch a remote resource (imageUrl on add item): only
+// the requests carrying that field also go through the given limiter (typically RATE_LIMITS.URL_SCRAPE).
+// Every non-multipart body is checked, whatever its Content-Type: parseJsonOrMultipart reads them all as
+// JSON, so keying on application/json would let a text/plain body skip the limiter.
+// Hono caches the parsed body, so the route reads it again for free.
+export function jsonFieldOnly(field: string, middleware: MiddlewareHandler): MiddlewareHandler {
+  return async (context, next) => {
+    const contentType = context.req.header('Content-Type') ?? ''
+    if (contentType.toLowerCase().startsWith(MULTIPART_CONTENT_TYPE)) return next()
+    if (!hasJsonField(await readJsonBody(context), field)) return next()
+    return middleware(context, next)
+  }
+}
+
+async function readJsonBody(context: Context): Promise<unknown> {
+  try {
+    return await context.req.json()
+  } catch {
+    return null
+  }
+}
+
+function hasJsonField(body: unknown, field: string): boolean {
+  return typeof body === 'object' && body !== null && field in body
 }
 
 async function runUploadBodyLimit(
@@ -85,7 +113,9 @@ async function runUploadBodyLimit(
 // Per-user when authenticated (keyed on user.id so a single account cannot bypass by rotating IPs),
 // per-IP for anonymous callers. Must be mounted AFTER optionalAuthMiddleware so that
 // HonoContextKey.USER is populated.
-function feedbackKeyGenerator(prefix: string): (context: Context<{ Variables: AppVariables }>) => string {
+function feedbackKeyGenerator(
+  prefix: string,
+): (context: Context<{ Variables: AppVariables }>) => string {
   return (context) => {
     // optionalAuthMiddleware may skip setting USER when the request is anonymous,
     // so the typed value can be undefined at runtime despite the AppVariables shape.

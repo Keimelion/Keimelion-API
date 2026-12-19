@@ -4,9 +4,7 @@ import { deleteImageById } from '../../db/entities/images/images.repository.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { ErrorCode } from '@keimelion/sdk/enums'
 
-export type OptionalImageOutcome =
-  | { image: Image | null }
-  | { errorCode: ErrorCode }
+export type OptionalImageOutcome = { image: Image | null } | { errorCode: ErrorCode }
 
 export async function processOptionalImage(
   buffer: Buffer | null,
@@ -18,7 +16,7 @@ export async function processOptionalImage(
   return { image: result.image }
 }
 
-async function rollbackImage(imageId: string | null, context: string): Promise<void> {
+export async function rollbackImage(imageId: string | null, context: string): Promise<void> {
   if (!imageId) return
   try {
     await deleteImageById(imageId)

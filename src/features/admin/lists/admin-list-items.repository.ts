@@ -3,13 +3,16 @@ import { db } from '../../../db/client.js'
 import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
 import { currencies } from '../../../db/entities/currencies/currencies.schema.js'
-import type { ListItem } from '../../../db/entities/list-items/list-items.schema.js'
-import type { ItemRowWithSources } from '../../../shared/types/item.js'
+import { reservedTotalExtras } from '../../../db/entities/list-items/list-items.repository.js'
+import type {
+  ItemRowWithSources,
+  ListItemRowWithReservedTotal,
+} from '../../../shared/types/item.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import type { SupportedCurrency } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed } from '@keimelion/sdk/schemas'
 
-export interface AdminListItemRow extends ListItem {
+export interface AdminListItemRow extends ListItemRowWithReservedTotal {
   item: ItemRowWithSources
 }
 
@@ -33,6 +36,7 @@ export function findListItemsByListIdPaged(
     orderBy: [sql`${listItems.sortOrder} ASC NULLS LAST`, asc(listItems.createdAt)],
     limit: pagination.limit,
     offset,
+    extras: reservedTotalExtras,
     with: {
       item: {
         with: {

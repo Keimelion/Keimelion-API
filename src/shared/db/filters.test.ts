@@ -34,14 +34,18 @@ describe('parseFilterQuery', () => {
   })
 
   it('parses multiple filters on different fields', () => {
-    const result = parseFilterQuery('http://localhost/v1/admin/users?email[ilike]=acme&createdAt[gte]=2024-01-01')
+    const result = parseFilterQuery(
+      'http://localhost/v1/admin/users?email[ilike]=acme&createdAt[gte]=2024-01-01',
+    )
     expect(result).toHaveLength(2)
     expect(result).toContainEqual({ field: 'email', operator: 'ilike', value: 'acme' })
     expect(result).toContainEqual({ field: 'createdAt', operator: 'gte', value: '2024-01-01' })
   })
 
   it('parses a filter with an array value', () => {
-    const result = parseFilterQuery('http://localhost/v1/admin/users?role[in][]=admin&role[in][]=moderator')
+    const result = parseFilterQuery(
+      'http://localhost/v1/admin/users?role[in][]=admin&role[in][]=moderator',
+    )
     expect(result).toHaveLength(1)
     expect(result[0]).toEqual({ field: 'role', operator: 'in', value: ['admin', 'moderator'] })
   })
@@ -117,7 +121,9 @@ describe('buildFilterSchema — whitelist enforcement', () => {
   })
 
   it('passes validation for between on createdAt (whitelisted)', () => {
-    const filters = [{ field: 'createdAt', operator: 'between', value: ['2024-01-01', '2024-12-31'] }]
+    const filters = [
+      { field: 'createdAt', operator: 'between', value: ['2024-01-01', '2024-12-31'] },
+    ]
     const result = testSchema.safeParse(filters)
     expect(result.success).toBe(true)
   })
@@ -244,14 +250,24 @@ describe('buildFilterSchema — valueType auto-defaults', () => {
   const booleanSchema = buildFilterSchema(booleanConfig)
 
   it('boolean valueType accepts "true"/"false"', () => {
-    expect(booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: 'true' }]).success).toBe(true)
-    expect(booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: 'false' }]).success).toBe(true)
+    expect(
+      booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: 'true' }]).success,
+    ).toBe(true)
+    expect(
+      booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: 'false' }]).success,
+    ).toBe(true)
   })
 
   it('boolean valueType rejects other truthy/falsy strings', () => {
-    expect(booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: 'yes' }]).success).toBe(false)
-    expect(booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: '1' }]).success).toBe(false)
-    expect(booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: '' }]).success).toBe(false)
+    expect(
+      booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: 'yes' }]).success,
+    ).toBe(false)
+    expect(
+      booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: '1' }]).success,
+    ).toBe(false)
+    expect(
+      booleanSchema.safeParse([{ field: 'isActive', operator: 'eq', value: '' }]).success,
+    ).toBe(false)
   })
 
   const numberConfig: FilterConfig<{ score: number }> = {
@@ -260,15 +276,27 @@ describe('buildFilterSchema — valueType auto-defaults', () => {
   const numberSchema = buildFilterSchema(numberConfig)
 
   it('number valueType accepts numeric strings (int and decimal, negative allowed)', () => {
-    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: '42' }]).success).toBe(true)
-    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: '-3.14' }]).success).toBe(true)
-    expect(numberSchema.safeParse([{ field: 'score', operator: 'gte', value: '0' }]).success).toBe(true)
+    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: '42' }]).success).toBe(
+      true,
+    )
+    expect(
+      numberSchema.safeParse([{ field: 'score', operator: 'eq', value: '-3.14' }]).success,
+    ).toBe(true)
+    expect(numberSchema.safeParse([{ field: 'score', operator: 'gte', value: '0' }]).success).toBe(
+      true,
+    )
   })
 
   it('number valueType rejects non-numeric strings', () => {
-    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: 'abc' }]).success).toBe(false)
-    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: 'NaN' }]).success).toBe(false)
-    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: '1e5' }]).success).toBe(false)
+    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: 'abc' }]).success).toBe(
+      false,
+    )
+    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: 'NaN' }]).success).toBe(
+      false,
+    )
+    expect(numberSchema.safeParse([{ field: 'score', operator: 'eq', value: '1e5' }]).success).toBe(
+      false,
+    )
   })
 
   const dateConfig: FilterConfig<{ createdAt: Date }> = {
@@ -277,13 +305,24 @@ describe('buildFilterSchema — valueType auto-defaults', () => {
   const dateSchema = buildFilterSchema(dateConfig)
 
   it('date valueType accepts ISO 8601 with offset', () => {
-    expect(dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: '2024-01-01T00:00:00Z' }]).success).toBe(true)
-    expect(dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: '2024-01-01T12:00:00+02:00' }]).success).toBe(true)
+    expect(
+      dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: '2024-01-01T00:00:00Z' }])
+        .success,
+    ).toBe(true)
+    expect(
+      dateSchema.safeParse([
+        { field: 'createdAt', operator: 'gte', value: '2024-01-01T12:00:00+02:00' },
+      ]).success,
+    ).toBe(true)
   })
 
   it('date valueType rejects non-ISO strings', () => {
-    expect(dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: 'not-a-date' }]).success).toBe(false)
-    expect(dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: '2024-01-01' }]).success).toBe(false)
+    expect(
+      dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: 'not-a-date' }]).success,
+    ).toBe(false)
+    expect(
+      dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: '2024-01-01' }]).success,
+    ).toBe(false)
   })
 
   it('explicit valueSchema takes precedence over valueType default', () => {
@@ -296,14 +335,22 @@ describe('buildFilterSchema — valueType auto-defaults', () => {
       },
     }
     const schema = buildFilterSchema(config)
-    expect(schema.safeParse([{ field: 'status', operator: 'eq', value: 'open' }]).success).toBe(true)
-    expect(schema.safeParse([{ field: 'status', operator: 'eq', value: 'other' }]).success).toBe(false)
+    expect(schema.safeParse([{ field: 'status', operator: 'eq', value: 'open' }]).success).toBe(
+      true,
+    )
+    expect(schema.safeParse([{ field: 'status', operator: 'eq', value: 'other' }]).success).toBe(
+      false,
+    )
   })
 })
 
 describe('buildFilterSchema — valueSchema override', () => {
   const enumConfig: FilterConfig<{ role: string }> = {
-    role: { column: mockColumn, operators: ['eq', 'in'], valueSchema: z.enum(['admin', 'moderator', 'user']) },
+    role: {
+      column: mockColumn,
+      operators: ['eq', 'in'],
+      valueSchema: z.enum(['admin', 'moderator', 'user']),
+    },
   }
   const enumSchema = buildFilterSchema(enumConfig)
 
@@ -318,9 +365,13 @@ describe('buildFilterSchema — valueSchema override', () => {
   })
 
   it('applies the value schema per-item for the "in" operator', () => {
-    const good = enumSchema.safeParse([{ field: 'role', operator: 'in', value: ['admin', 'moderator'] }])
+    const good = enumSchema.safeParse([
+      { field: 'role', operator: 'in', value: ['admin', 'moderator'] },
+    ])
     expect(good.success).toBe(true)
-    const bad = enumSchema.safeParse([{ field: 'role', operator: 'in', value: ['admin', 'superuser'] }])
+    const bad = enumSchema.safeParse([
+      { field: 'role', operator: 'in', value: ['admin', 'superuser'] },
+    ])
     expect(bad.success).toBe(false)
   })
 
@@ -334,18 +385,26 @@ describe('buildFilterSchema — valueSchema override', () => {
   const dateSchema = buildFilterSchema(dateConfig)
 
   it('accepts gte with a valid ISO date', () => {
-    const result = dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: '2024-01-01T00:00:00Z' }])
+    const result = dateSchema.safeParse([
+      { field: 'createdAt', operator: 'gte', value: '2024-01-01T00:00:00Z' },
+    ])
     expect(result.success).toBe(true)
   })
 
   it('rejects gte with an invalid date', () => {
-    const result = dateSchema.safeParse([{ field: 'createdAt', operator: 'gte', value: 'not-a-date' }])
+    const result = dateSchema.safeParse([
+      { field: 'createdAt', operator: 'gte', value: 'not-a-date' },
+    ])
     expect(result.success).toBe(false)
   })
 
   it('applies the value schema per-item for the "between" operator', () => {
     const good = dateSchema.safeParse([
-      { field: 'createdAt', operator: 'between', value: ['2024-01-01T00:00:00Z', '2024-12-31T00:00:00Z'] },
+      {
+        field: 'createdAt',
+        operator: 'between',
+        value: ['2024-01-01T00:00:00Z', '2024-12-31T00:00:00Z'],
+      },
     ])
     expect(good.success).toBe(true)
     const bad = dateSchema.safeParse([
@@ -359,9 +418,15 @@ describe('buildFilterSchema — valueSchema override', () => {
       deletedAt: { column: mockColumn, operators: ['isNull'], valueSchema: z.iso.datetime() },
     }
     const schema = buildFilterSchema(config)
-    expect(schema.safeParse([{ field: 'deletedAt', operator: 'isNull', value: 'true' }]).success).toBe(true)
-    expect(schema.safeParse([{ field: 'deletedAt', operator: 'isNull', value: 'false' }]).success).toBe(true)
-    expect(schema.safeParse([{ field: 'deletedAt', operator: 'isNull', value: '2024-01-01' }]).success).toBe(false)
+    expect(
+      schema.safeParse([{ field: 'deletedAt', operator: 'isNull', value: 'true' }]).success,
+    ).toBe(true)
+    expect(
+      schema.safeParse([{ field: 'deletedAt', operator: 'isNull', value: 'false' }]).success,
+    ).toBe(true)
+    expect(
+      schema.safeParse([{ field: 'deletedAt', operator: 'isNull', value: '2024-01-01' }]).success,
+    ).toBe(false)
   })
 })
 

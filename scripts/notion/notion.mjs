@@ -54,7 +54,7 @@ async function notionFetch(path, init = {}) {
       ...init,
       signal: AbortSignal.timeout(NOTION_TIMEOUT_MS),
       headers: {
-        'Authorization': `Bearer ${NOTION_TOKEN}`,
+        Authorization: `Bearer ${NOTION_TOKEN}`,
         'Notion-Version': NOTION_VERSION,
         'Content-Type': 'application/json',
         ...(init.headers ?? {}),
@@ -83,19 +83,32 @@ function richTextToPlain(richText) {
 
 function extractPropertyValue(property) {
   switch (property.type) {
-    case 'title': return richTextToPlain(property.title)
-    case 'rich_text': return richTextToPlain(property.rich_text)
-    case 'select': return property.select?.name ?? null
-    case 'status': return property.status?.name ?? null
-    case 'multi_select': return property.multi_select.map((option) => option.name)
-    case 'url': return property.url
-    case 'email': return property.email
-    case 'phone_number': return property.phone_number
-    case 'number': return property.number
-    case 'checkbox': return property.checkbox
-    case 'date': return property.date
-    case 'people': return property.people.map((person) => person.name ?? person.id)
-    case 'relation': return property.relation.map((relation) => relation.id)
+    case 'title':
+      return richTextToPlain(property.title)
+    case 'rich_text':
+      return richTextToPlain(property.rich_text)
+    case 'select':
+      return property.select?.name ?? null
+    case 'status':
+      return property.status?.name ?? null
+    case 'multi_select':
+      return property.multi_select.map((option) => option.name)
+    case 'url':
+      return property.url
+    case 'email':
+      return property.email
+    case 'phone_number':
+      return property.phone_number
+    case 'number':
+      return property.number
+    case 'checkbox':
+      return property.checkbox
+    case 'date':
+      return property.date
+    case 'people':
+      return property.people.map((person) => person.name ?? person.id)
+    case 'relation':
+      return property.relation.map((relation) => relation.id)
     case 'unique_id': {
       const prefix = property.unique_id.prefix
       const number = property.unique_id.number
@@ -105,13 +118,26 @@ function extractPropertyValue(property) {
       const formula = property.formula
       return formula[formula.type] ?? null
     }
-    default: return null
+    default:
+      return null
   }
 }
 
 const NOTION_PROPERTY_TYPE_KEYS = new Set([
-  'title', 'rich_text', 'select', 'status', 'multi_select', 'url', 'email',
-  'phone_number', 'number', 'checkbox', 'date', 'people', 'relation', 'files',
+  'title',
+  'rich_text',
+  'select',
+  'status',
+  'multi_select',
+  'url',
+  'email',
+  'phone_number',
+  'number',
+  'checkbox',
+  'date',
+  'people',
+  'relation',
+  'files',
 ])
 
 function isAlreadyWrappedProperty(value) {
@@ -120,22 +146,30 @@ function isAlreadyWrappedProperty(value) {
 }
 
 function splitCsv(value) {
-  return value.split(',').map((entry) => entry.trim()).filter(Boolean)
+  return value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
 }
 
 function buildPropertyPatch(type, rawValue) {
   switch (type) {
-    case 'status': return { status: { name: rawValue } }
-    case 'select': return { select: { name: rawValue } }
+    case 'status':
+      return { status: { name: rawValue } }
+    case 'select':
+      return { select: { name: rawValue } }
     case 'multi_select': {
       return { multi_select: splitCsv(rawValue).map((name) => ({ name })) }
     }
     case 'relation': {
       return { relation: splitCsv(rawValue).map((id) => ({ id })) }
     }
-    case 'url': return { url: rawValue }
-    case 'email': return { email: rawValue }
-    case 'phone_number': return { phone_number: rawValue }
+    case 'url':
+      return { url: rawValue }
+    case 'email':
+      return { email: rawValue }
+    case 'phone_number':
+      return { phone_number: rawValue }
     case 'number': {
       const numeric = Number(rawValue)
       if (Number.isNaN(numeric)) {
@@ -144,10 +178,14 @@ function buildPropertyPatch(type, rawValue) {
       }
       return { number: numeric }
     }
-    case 'checkbox': return { checkbox: rawValue === 'true' }
-    case 'date': return { date: { start: rawValue } }
-    case 'title': return { title: [{ type: 'text', text: { content: rawValue } }] }
-    case 'rich_text': return { rich_text: [{ type: 'text', text: { content: rawValue } }] }
+    case 'checkbox':
+      return { checkbox: rawValue === 'true' }
+    case 'date':
+      return { date: { start: rawValue } }
+    case 'title':
+      return { title: [{ type: 'text', text: { content: rawValue } }] }
+    case 'rich_text':
+      return { rich_text: [{ type: 'text', text: { content: rawValue } }] }
     default:
       console.error(`Unsupported property type: ${type}`)
       process.exit(1)
@@ -167,7 +205,8 @@ function buildPropertyValue(type, value, propName) {
   if (isAlreadyWrappedProperty(value)) return value
   if (value === null) return { [type]: null }
   if (Array.isArray(value)) {
-    if (type === 'multi_select') return { multi_select: value.map((name) => ({ name: String(name) })) }
+    if (type === 'multi_select')
+      return { multi_select: value.map((name) => ({ name: String(name) })) }
     if (type === 'relation') return { relation: value.map((id) => ({ id: String(id) })) }
     if (type === 'people') return { people: value.map((id) => ({ id: String(id) })) }
     console.error(`Property "${propName}" (${type}) does not accept an array value`)
@@ -248,10 +287,7 @@ async function getPage(rawId) {
     properties[name] = value
     if (property.type === 'title') title = value
   }
-  const [blocks, comments] = await Promise.all([
-    fetchPageBlocks(pageId),
-    fetchPageComments(pageId),
-  ])
+  const [blocks, comments] = await Promise.all([fetchPageBlocks(pageId), fetchPageComments(pageId)])
   const body = blocksToPlain(blocks)
   const blockedByIds = Array.isArray(rawProperties['Blocked By']?.relation)
     ? rawProperties['Blocked By'].relation.map((relation) => relation.id)
@@ -415,74 +451,100 @@ async function createPage(rawParentId, propertiesArg) {
 }
 
 function printUsage() {
-  process.stdout.write([
-    'Usage: node scripts/notion/notion.mjs <command> [args...]',
-    '',
-    'Read:',
-    '  get-page <page-id>',
-    '  describe-database <db-id>                  # print property names, types and select options',
-    '  search <query> [<object-type>]             # object-type: page | database (optional).',
-    '                                             # Full-text only — does NOT match unique_id prefixes like KEI-110;',
-    '                                             # use query-database with a unique_id filter for ticket-ID lookups.',
-    '  query-database <db-id> [<payload-json>]    # payload: {filter, sorts, page_size, limit}; use `-` for stdin',
-    '                                             # page_size: rows per request (max 100). limit: total cap (default: all).',
-    '',
-    'Write:',
-    '  set-status <page-id> <status>              # convenience for the Status property',
-    '  set-property <page-id> <name> <value>      # any property; type auto-detected (relation/multi_select: comma-separated)',
-    '  add-comment <page-id> <text>',
-    '  create-page <database-id> <properties>     # properties: JSON object; use `-` for stdin.',
-    '                                             # Each value may be a plain string/number/bool/array/null — the wrapper',
-    '                                             # fetches the DB schema and auto-wraps per property type. Pass a fully',
-    '                                             # Notion-shaped object (e.g. {rich_text:[...]}) to override the auto-wrap.',
-    '',
-    'Env:',
-    '  NOTION_TOKEN       (required) Notion integration secret',
-    '  NOTION_VERSION     (optional) Notion API version, default 2022-06-28',
-    '  NOTION_TIMEOUT_MS  (optional) Per-request timeout in ms, default 30000',
-    '',
-  ].join('\n'))
+  process.stdout.write(
+    [
+      'Usage: node scripts/notion/notion.mjs <command> [args...]',
+      '',
+      'Read:',
+      '  get-page <page-id>',
+      '  describe-database <db-id>                  # print property names, types and select options',
+      '  search <query> [<object-type>]             # object-type: page | database (optional).',
+      '                                             # Full-text only — does NOT match unique_id prefixes like KEI-110;',
+      '                                             # use query-database with a unique_id filter for ticket-ID lookups.',
+      '  query-database <db-id> [<payload-json>]    # payload: {filter, sorts, page_size, limit}; use `-` for stdin',
+      '                                             # page_size: rows per request (max 100). limit: total cap (default: all).',
+      '',
+      'Write:',
+      '  set-status <page-id> <status>              # convenience for the Status property',
+      '  set-property <page-id> <name> <value>      # any property; type auto-detected (relation/multi_select: comma-separated)',
+      '  add-comment <page-id> <text>',
+      '  create-page <database-id> <properties>     # properties: JSON object; use `-` for stdin.',
+      '                                             # Each value may be a plain string/number/bool/array/null — the wrapper',
+      '                                             # fetches the DB schema and auto-wraps per property type. Pass a fully',
+      '                                             # Notion-shaped object (e.g. {rich_text:[...]}) to override the auto-wrap.',
+      '',
+      'Env:',
+      '  NOTION_TOKEN       (required) Notion integration secret',
+      '  NOTION_VERSION     (optional) Notion API version, default 2022-06-28',
+      '  NOTION_TIMEOUT_MS  (optional) Per-request timeout in ms, default 30000',
+      '',
+    ].join('\n'),
+  )
 }
 
 async function main() {
   switch (command) {
     case 'get-page': {
-      if (!args[0]) { printUsage(); process.exit(1) }
+      if (!args[0]) {
+        printUsage()
+        process.exit(1)
+      }
       await getPage(args[0])
       return
     }
     case 'set-status': {
-      if (!args[0] || !args[1]) { printUsage(); process.exit(1) }
+      if (!args[0] || !args[1]) {
+        printUsage()
+        process.exit(1)
+      }
       await setStatus(args[0], args[1])
       return
     }
     case 'set-property': {
-      if (!args[0] || !args[1] || args[2] === undefined) { printUsage(); process.exit(1) }
+      if (!args[0] || !args[1] || args[2] === undefined) {
+        printUsage()
+        process.exit(1)
+      }
       await setProperty(args[0], args[1], args[2])
       return
     }
     case 'add-comment': {
-      if (!args[0] || !args[1]) { printUsage(); process.exit(1) }
+      if (!args[0] || !args[1]) {
+        printUsage()
+        process.exit(1)
+      }
       await addComment(args[0], args[1])
       return
     }
     case 'search': {
-      if (!args[0]) { printUsage(); process.exit(1) }
+      if (!args[0]) {
+        printUsage()
+        process.exit(1)
+      }
       await search(args[0], args[1])
       return
     }
     case 'query-database': {
-      if (!args[0]) { printUsage(); process.exit(1) }
+      if (!args[0]) {
+        printUsage()
+        process.exit(1)
+      }
       await queryDatabase(args[0], args[1])
       return
     }
     case 'describe-database': {
-      if (!args[0]) { printUsage(); process.exit(1) }
+      if (!args[0]) {
+        printUsage()
+        process.exit(1)
+      }
       await describeDatabase(args[0])
       return
     }
     case 'create-page': {
-      if (!args[0] || !args[1]) { printUsage(); process.exit(1) }
+      if (!args[0] || !args[1]) {
+        printUsage()
+        process.exit(1)
+      }
       await createPage(args[0], args[1])
       return
     }

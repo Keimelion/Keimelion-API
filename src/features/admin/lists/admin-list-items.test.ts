@@ -3,9 +3,8 @@ import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
 import { makeAdminUser } from '../../../shared/test/fixtures/users.js'
-import {
-  adminListsListItemsResponseSchema,
-} from '@keimelion/sdk/schemas'
+import { ItemStatuses } from '@keimelion/sdk/enums'
+import { adminListsListItemsResponseSchema } from '@keimelion/sdk/schemas'
 
 // This suite asserts on `displayCurrency: 'USD'` as the admin's default — override
 // `defaultCurrencyCode` on every variant so the fixture change does not alter behaviour.
@@ -21,19 +20,13 @@ const NON_ADMIN_USER = makeAdminUser({
 const LIST_ROW = {
   id: '00000000-0000-0000-0000-000000000010',
   occasionTypeId: null,
+  eventDate: null,
   title: 'Birthday wishlist',
   slug: 'birthday-wishlist',
   description: null,
-  listStatus: 'active' as const,
-  deletedAt: null,
+  visibility: 'public' as const,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
-}
-
-const DELETED_LIST_ROW = {
-  ...LIST_ROW,
-  id: '00000000-0000-0000-0000-000000000011',
-  deletedAt: new Date('2024-06-01'),
 }
 
 const ITEM_ROW = {
@@ -54,7 +47,6 @@ const SHOP_ROW = {
   logoUrl: null,
   isAffiliated: false,
   sortOrder: 0,
-  isActive: true,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -129,9 +121,10 @@ interface ListItemRow {
   itemId: string
   quantityDesired: number
   quantityReservedTotal: number
-  itemStatus: string
   sortOrder: number | null
   creatorNote: string | null
+  customName: string | null
+  customUrl: string | null
   createdAt: Date
   updatedAt: Date
   item: Omit<typeof ITEM_ROW, 'imageId'> & {
@@ -146,6 +139,9 @@ interface ListItemRow {
 interface BuildListItemRowOptions {
   itemCategories?: CategoryLinkRow[]
   itemTags?: TagLinkRow[]
+  customName?: string | null
+  customUrl?: string | null
+  quantityReservedTotal?: number
 }
 
 function buildListItemRow(
@@ -159,10 +155,11 @@ function buildListItemRow(
     listId: LIST_ROW.id,
     itemId: ITEM_ROW.id,
     quantityDesired: 1,
-    quantityReservedTotal: 0,
-    itemStatus: 'available',
+    quantityReservedTotal: options.quantityReservedTotal ?? 0,
     sortOrder,
     creatorNote: null,
+    customName: options.customName ?? null,
+    customUrl: options.customUrl ?? null,
     createdAt: new Date('2024-01-01'),
     updatedAt: new Date('2024-01-01'),
     item: {
@@ -195,21 +192,14 @@ const TAG_LINK: TagLinkRow = {
   tag: { id: '00000000-0000-0000-0000-000000000080', slug: 'fantasy', name: 'fantasy' },
 }
 
-const LIST_ITEM_WITH_PRICED = buildListItemRow(
-  '00000000-0000-0000-0000-000000000050',
-  10,
-  [PRICED_SOURCE],
-)
-const LIST_ITEM_WITH_MIXED = buildListItemRow(
-  '00000000-0000-0000-0000-000000000051',
-  20,
-  [PRICED_SOURCE, UNPRICED_SOURCE],
-)
-const LIST_ITEM_WITHOUT_SOURCES = buildListItemRow(
-  '00000000-0000-0000-0000-000000000052',
-  null,
-  [],
-)
+const LIST_ITEM_WITH_PRICED = buildListItemRow('00000000-0000-0000-0000-000000000050', 10, [
+  PRICED_SOURCE,
+])
+const LIST_ITEM_WITH_MIXED = buildListItemRow('00000000-0000-0000-0000-000000000051', 20, [
+  PRICED_SOURCE,
+  UNPRICED_SOURCE,
+])
+const LIST_ITEM_WITHOUT_SOURCES = buildListItemRow('00000000-0000-0000-0000-000000000052', null, [])
 
 const ACCESS_TOKEN_ENTRY = makeAccessTokenEntry(ADMIN_USER.id)
 
@@ -266,7 +256,7 @@ describe('GET /v1/admin/lists/:id/items', () => {
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: {
         id: string
         item: { id: string }
@@ -314,7 +304,7 @@ describe('GET /v1/admin/lists/:id/items', () => {
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: {
         image?: unknown
         item: { image: { urls: { sm: string; md: string; lg: string } } | null }
@@ -334,13 +324,11 @@ describe('GET /v1/admin/lists/:id/items', () => {
     mockFindListById(LIST_ROW)
     mockFindListItems([LIST_ITEM_WITH_PRICED])
     mockCountChain(1)
-    mockListItemAverages([
-      { list_item_id: LIST_ITEM_WITH_PRICED.id, average_price: '21.73' },
-    ])
+    mockListItemAverages([{ list_item_id: LIST_ITEM_WITH_PRICED.id, average_price: '21.73' }])
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { averagePrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -354,13 +342,13 @@ describe('GET /v1/admin/lists/:id/items', () => {
     mockFindListById(LIST_ROW)
     mockFindListItems([LIST_ITEM_WITH_PRICED])
     mockCountChain(1)
-    mockListItemAverages([
-      { list_item_id: LIST_ITEM_WITH_PRICED.id, average_price: '19.99' },
-    ])
+    mockListItemAverages([{ list_item_id: LIST_ITEM_WITH_PRICED.id, average_price: '19.99' }])
 
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items?currency=EUR`, { token })
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items?currency=EUR`, {
+      token,
+    })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { averagePrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -374,13 +362,11 @@ describe('GET /v1/admin/lists/:id/items', () => {
     mockFindListById(LIST_ROW)
     mockFindListItems([LIST_ITEM_WITH_PRICED])
     mockCountChain(1)
-    mockListItemAverages([
-      { list_item_id: LIST_ITEM_WITH_PRICED.id, average_price: '18.50' },
-    ])
+    mockListItemAverages([{ list_item_id: LIST_ITEM_WITH_PRICED.id, average_price: '18.50' }])
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { averagePrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -395,9 +381,11 @@ describe('GET /v1/admin/lists/:id/items', () => {
     mockCountChain(1)
     mockListItemAverages([])
 
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items?currency=GBP`, { token })
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items?currency=GBP`, {
+      token,
+    })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { averagePrice: string | null; displayCurrency: string }[]
     }
     expect(response.status).toBe(200)
@@ -409,7 +397,9 @@ describe('GET /v1/admin/lists/:id/items', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items?currency=XYZ`, { token })
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items?currency=XYZ`, {
+      token,
+    })
     expect(response.status).toBe(422)
   })
 
@@ -430,7 +420,7 @@ describe('GET /v1/admin/lists/:id/items', () => {
       headers: { 'Accept-Language': 'fr' },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: {
         item: {
           categories: { id: string; slug: string; name: string }[]
@@ -456,11 +446,74 @@ describe('GET /v1/admin/lists/:id/items', () => {
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { sources: unknown[] }[]
     }
     expect(response.status).toBe(200)
     expect(body.items[0]?.sources).toEqual([])
+  })
+
+  it('returns the reserved total and computes itemStatus from it', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindListById(LIST_ROW)
+    mockFindListItems([
+      buildListItemRow('00000000-0000-0000-0000-0000000000e1', null, [], {
+        quantityReservedTotal: 1,
+      }),
+      LIST_ITEM_WITHOUT_SOURCES,
+    ])
+    mockCountChain(2)
+
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
+
+    const body = adminListsListItemsResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(
+      body.items.map((listItem) => [listItem.quantityReservedTotal, listItem.itemStatus]),
+    ).toEqual([
+      [1, ItemStatuses.RESERVED],
+      [0, ItemStatuses.AVAILABLE],
+    ])
+  })
+
+  it('returns the per-list customName alongside the catalogue item name', async () => {
+    const customName = 'Grandma birthday gift'
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindListById(LIST_ROW)
+    mockFindListItems([
+      buildListItemRow('00000000-0000-0000-0000-0000000000d1', null, [], { customName }),
+      LIST_ITEM_WITHOUT_SOURCES,
+    ])
+    mockCountChain(2)
+
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
+
+    const body = adminListsListItemsResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items.map((listItem) => listItem.customName)).toEqual([customName, null])
+    expect(body.items[0]?.item.name).toBe(ITEM_ROW.name)
+  })
+
+  it('returns the per-list customUrl without adding it to the item sources', async () => {
+    const customUrl = 'https://tiny-shop.example/product/42'
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindListById(LIST_ROW)
+    mockFindListItems([
+      buildListItemRow('00000000-0000-0000-0000-0000000000d1', null, [], { customUrl }),
+      LIST_ITEM_WITHOUT_SOURCES,
+    ])
+    mockCountChain(2)
+
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
+
+    const body = adminListsListItemsResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items.map((listItem) => listItem.customUrl)).toEqual([customUrl, null])
+    expect(body.items[0]?.sources).toEqual([])
+    expect(body.items[0]?.item.sources).toEqual([])
   })
 
   it('honours pagination query (page=2, limit=1)', async () => {
@@ -470,12 +523,11 @@ describe('GET /v1/admin/lists/:id/items', () => {
     mockFindListItems([LIST_ITEM_WITH_MIXED])
     mockCountChain(2)
 
-    const response = await apiRequest(
-      `/v1/admin/lists/${LIST_ROW.id}/items?page=2&limit=1`,
-      { token },
-    )
+    const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items?page=2&limit=1`, {
+      token,
+    })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: unknown[]
       pagination: { page: number; limit: number; total: number; totalPages: number }
     }
@@ -492,15 +544,6 @@ describe('GET /v1/admin/lists/:id/items', () => {
     mockFindListById(undefined)
 
     const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}/items`, { token })
-    expect(response.status).toBe(404)
-  })
-
-  it('returns 404 when the list is soft-deleted', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindListById(DELETED_LIST_ROW)
-
-    const response = await apiRequest(`/v1/admin/lists/${DELETED_LIST_ROW.id}/items`, { token })
     expect(response.status).toBe(404)
   })
 

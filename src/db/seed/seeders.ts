@@ -17,6 +17,9 @@ import { seedFeedback } from '../entities/feedback/feedback.fixture.js'
 import { seedReservations } from '../entities/reservations/reservations.fixture.js'
 import { seedImages } from './seed-images.js'
 
+// Every seeder is idempotent: inserts use an untargeted onConflictDoNothing(), so a row the app
+// already created or changed (e.g. a reservation cancelled then made again under a new id) skips the
+// fixture on any unique constraint instead of failing the whole seed.
 export type Seeder = (db: typeof Db) => Promise<void>
 
 export const SEEDERS: readonly Seeder[] = [

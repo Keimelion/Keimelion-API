@@ -8,7 +8,13 @@ export { findItemByIdWithSources } from '../../db/entities/items/items.repositor
 
 type InsertReportInput = Pick<
   typeof reports.$inferInsert,
-  'userId' | 'targetType' | 'targetId' | 'targetSnapshot' | 'targetImageId' | 'reason' | 'description'
+  | 'userId'
+  | 'targetType'
+  | 'targetId'
+  | 'targetSnapshot'
+  | 'targetImageId'
+  | 'reason'
+  | 'description'
 >
 
 export async function insertReport(input: InsertReportInput): Promise<Report | undefined> {

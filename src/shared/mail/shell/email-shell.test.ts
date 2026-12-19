@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderEmail } from './email-shell.js'
-import type { EmailShellContent } from './email-shell.js'
+import type { EmailLinkText, EmailShellContent } from './email-shell.js'
 import { EMAIL_BANNER_COLORS, EmailBannerThemes } from './email-shell.theme.js'
 
 const ACTION_URL = 'https://keimelion.test/confirm#token=abc'
@@ -9,13 +9,14 @@ const content: EmailShellContent = {
   locale: 'fr',
   subject: 'Sujet',
   preheader: 'Aperçu dans la boîte',
-  bannerTheme: EmailBannerThemes.WAITLIST,
+  bannerTheme: EmailBannerThemes.ACCOUNT,
   kicker: 'presque emballé !',
   title: "Il ne reste qu'un clic.",
-  paragraphs: ['Bonjour,', 'Premier paragraphe.'],
+  paragraphs: ['Premier paragraphe.'],
   action: { label: 'Confirmer', url: ACTION_URL },
   infoBox: { highlight: 'Valable 7 jours.', text: 'Ensuite, un seul e-mail.' },
   closingNote: 'Ignorez cet e-mail.',
+  footerReason: null,
   footerLinks: [
     { label: 'Politique de confidentialité', url: 'https://keimelion.test/privacy' },
     { label: 'Supprimer mon inscription', url: 'https://keimelion.test/delete#token=def' },
@@ -33,7 +34,7 @@ describe('renderEmail', () => {
     const positions = indexesOf(html, [
       'Aperçu dans la boîte',
       'keimêlion',
-      EMAIL_BANNER_COLORS.waitlist,
+      EMAIL_BANNER_COLORS.account,
       'presque emballé !',
       'Il ne reste qu&#39;un clic.',
       'Premier paragraphe.',
@@ -97,7 +98,7 @@ describe('renderEmail', () => {
 
   it('scales the banner with its width so the illustration keeps its ratio on phones', () => {
     const { html } = renderEmail(content)
-    const bannerImage = /<img src="[^"]*banner-waitlist\.png"[^>]*>/.exec(html)?.[0] ?? ''
+    const bannerImage = /<img src="[^"]*banner-account\.png"[^>]*>/.exec(html)?.[0] ?? ''
 
     expect(bannerImage).toContain('width: 100%')
     expect(bannerImage).toContain('height: auto')
@@ -107,7 +108,7 @@ describe('renderEmail', () => {
   it('loads the logo mark and banner from the API email assets, as decorative images', () => {
     const { html } = renderEmail(content)
 
-    expect(html).toContain('src="http://localhost:3000/assets/mail/banner-waitlist.png"')
+    expect(html).toContain('src="http://localhost:3000/assets/mail/banner-account.png"')
     expect(html.split('src="http://localhost:3000/assets/mail/mark.png"')).toHaveLength(4)
     expect(html.match(/<img /g)).toHaveLength(4)
     expect(html.match(/<img [^>]*alt=""/g)).toHaveLength(4)
@@ -127,9 +128,7 @@ Premier paragraphe.
 Confirmer :
 ${ACTION_URL}
 
-Valable 7 jours.
-
-Ensuite, un seul e-mail.
+Valable 7 jours. Ensuite, un seul e-mail.
 
 Ignorez cet e-mail.
 
@@ -143,6 +142,71 @@ Politique de confidentialité : https://keimelion.test/privacy
 Supprimer mon inscription : https://keimelion.test/delete#token=def
 `)
   })
+
+  it('sets the bold runs of a paragraph in strong, escaped, and keeps them inline in the text', () => {
+    const { html, text } = renderEmail({
+      ...content,
+      paragraphs: [
+        ['Un compte ', { strong: '<modérateur>' }, ' pour ', { strong: 'a&b@x.fr' }, '.'],
+      ],
+    })
+
+    expect(html).toContain(
+      'Un compte <strong>&lt;modérateur&gt;</strong> pour <strong>a&amp;b@x.fr</strong>.</p>',
+    )
+    expect(text).toContain('\n\nUn compte <modérateur> pour a&b@x.fr.\n\n')
+  })
+
+  it('renders a link run as an escaped inline anchor, and as its label and URL in the text', () => {
+    const shopRun: EmailLinkText = {
+      link: { label: 'Voir <la> boutique', url: 'https://keimelion.test/go?a=1&b=2' },
+    }
+    const { html, text } = renderEmail({ ...content, paragraphs: [['Envie ? ', shopRun, '.']] })
+
+    expect(html).toContain(
+      'Envie ? <a class="k-link" href="https://keimelion.test/go?a=1&amp;b=2" target="_blank"',
+    )
+    expect(html).toContain('>Voir &lt;la&gt; boutique</a>.</p>')
+    expect(text).toContain(
+      '\n\nEnvie ? Voir <la> boutique (https://keimelion.test/go?a=1&b=2).\n\n',
+    )
+  })
+
+  it('renders the runs of a closing note, links included', () => {
+    const signupRun: EmailLinkText = {
+      link: { label: 'Créer un compte', url: 'https://keimelion.test/signup' },
+    }
+    const { html, text } = renderEmail({ ...content, closingNote: ['Pas de compte ? ', signupRun] })
+
+    expect(html).toContain('Pas de compte ? <a class="k-link" href="https://keimelion.test/signup"')
+    expect(text).toContain(
+      '\n\nPas de compte ? Créer un compte (https://keimelion.test/signup)\n\n',
+    )
+  })
+
+  it('opens the footer with the reason the recipient gets the email', () => {
+    const reason = 'Vous recevez cet e-mail car <Léa> vous a invité.'
+    const { html, text } = renderEmail({ ...content, footerReason: reason })
+
+    const positions = indexesOf(html, [
+      'le trésor que l&#39;on garde',
+      'Vous recevez cet e-mail car &lt;Léa&gt; vous a invité.',
+      'Alban Pierson',
+    ])
+    expect(positions.every((position) => position >= 0)).toBe(true)
+    expect(positions).toEqual([...positions].sort((left, right) => left - right))
+    expect(text).toContain(`—\n${reason}\nKeimêlion est édité par`)
+  })
+
+  it.each(Object.values(EmailBannerThemes))(
+    'loads the %s banner from the API email assets',
+    (theme) => {
+      const { html } = renderEmail({ ...content, bannerTheme: theme })
+
+      expect(html).toContain(`bgcolor="${EMAIL_BANNER_COLORS[theme]}"`)
+      expect(html).toContain(`src="http://localhost:3000/assets/mail/banner-${theme}.png"`)
+    },
+  )
 
   it('uses the English shell copy for an English email', () => {
     const { html, text } = renderEmail({ ...content, locale: 'en' })

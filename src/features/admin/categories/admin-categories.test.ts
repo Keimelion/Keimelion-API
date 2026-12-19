@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminCategoriesCreateResponseSchema,
@@ -18,7 +21,6 @@ vi.mock('../../../shared/utils/logger.js', () => ({
     error: vi.fn(),
   },
 }))
-
 
 const NON_ADMIN_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
@@ -71,9 +73,7 @@ const GRANDCHILD_CATEGORY = {
 
 const GRANDCHILD_CATEGORY_WITH_TRANSLATIONS = {
   ...GRANDCHILD_CATEGORY,
-  translations: [
-    { categoryId: GRANDCHILD_CATEGORY.id, locale: 'en' as const, name: 'Android' },
-  ],
+  translations: [{ categoryId: GRANDCHILD_CATEGORY.id, locale: 'en' as const, name: 'Android' }],
 }
 
 const ACCESS_TOKEN_ENTRY = makeAccessTokenEntry(ADMIN_USER.id)
@@ -151,15 +151,16 @@ function mockUpdateTransaction(options: {
       insertMock.mockReturnValueOnce(buildInsertTranslationChain())
     }
 
-    const updateMock = options.updatedRow === undefined
-      ? vi.fn()
-      : vi.fn().mockReturnValueOnce({
-          set: vi.fn().mockReturnValueOnce({
-            where: vi.fn().mockReturnValueOnce({
-              returning: vi.fn().mockResolvedValueOnce([options.updatedRow]),
+    const updateMock =
+      options.updatedRow === undefined
+        ? vi.fn()
+        : vi.fn().mockReturnValueOnce({
+            set: vi.fn().mockReturnValueOnce({
+              where: vi.fn().mockReturnValueOnce({
+                returning: vi.fn().mockResolvedValueOnce([options.updatedRow]),
+              }),
             }),
-          }),
-        })
+          })
 
     const tx = {
       insert: insertMock,
@@ -229,7 +230,12 @@ describe('POST /v1/admin/categories', () => {
     })
 
     const body = (await response.json()) as {
-      category: { slug: string; depth: number; parentId: string | null; translations: Record<string, string> }
+      category: {
+        slug: string
+        depth: number
+        parentId: string | null
+        translations: Record<string, string>
+      }
     }
     adminCategoriesCreateResponseSchema.parse(body)
     expect(response.status).toBe(201)

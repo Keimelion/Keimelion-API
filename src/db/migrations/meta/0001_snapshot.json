@@ -1,120 +1,50 @@
 {
-  "id": "9b70dc6d-4dea-4a2d-a580-2eea80660ef1",
-  "prevId": "00dc6975-527c-4a92-a077-8e9a677685dd",
+  "id": "79973932-f0ff-4e39-a4c7-3506d03b0dd3",
+  "prevId": "4fe9a7b8-899e-41eb-b7b3-356458537b28",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.users": {
-      "name": "users",
+    "public.currencies": {
+      "name": "currencies",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
+        "code": {
+          "name": "code",
+          "type": "char(3)",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
-        "email": {
-          "name": "email",
+        "name": {
+          "name": "name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "username": {
-          "name": "username",
-          "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "password_hash": {
-          "name": "password_hash",
+        "symbol": {
+          "name": "symbol",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "auth_provider": {
-          "name": "auth_provider",
-          "type": "auth_provider",
-          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
-        "role": {
-          "name": "role",
-          "type": "user_role",
-          "typeSchema": "public",
+        "decimals": {
+          "name": "decimals",
+          "type": "smallint",
           "primaryKey": false,
           "notNull": true,
-          "default": "'user'"
+          "default": 2
         },
-        "avatar_url": {
-          "name": "avatar_url",
-          "type": "text",
+        "usd_rate": {
+          "name": "usd_rate",
+          "type": "numeric(18, 8)",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "is_cgv_accepted": {
-          "name": "is_cgv_accepted",
-          "type": "boolean",
+        "usd_rate_as_of": {
+          "name": "usd_rate_as_of",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": false
-        },
-        "cgv_accepted_at": {
-          "name": "cgv_accepted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_marketing_opted_in": {
-          "name": "is_marketing_opted_in",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "email_verify_token": {
-          "name": "email_verify_token",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_verify_token_expires_at": {
-          "name": "email_verify_token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_verified_at": {
-          "name": "email_verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_active_at": {
-          "name": "last_active_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "banned_at": {
-          "name": "banned_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ban_reason": {
-          "name": "ban_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
+          "default": "now()"
         },
         "created_at": {
           "name": "created_at",
@@ -134,53 +64,22 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "users_email_unique": {
-          "name": "users_email_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "decimals_non_negative_check": {
+          "name": "decimals_non_negative_check",
+          "value": "\"currencies\".\"decimals\" >= 0"
         },
-        "users_username_unique": {
-          "name": "users_username_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "username"
-          ]
-        },
-        "users_email_verify_token_unique": {
-          "name": "users_email_verify_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "email_verify_token"
-          ]
+        "usd_rate_positive_check": {
+          "name": "usd_rate_positive_check",
+          "value": "\"currencies\".\"usd_rate\" > 0"
         }
       },
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },
-  "enums": {
-    "public.auth_provider": {
-      "name": "auth_provider",
-      "schema": "public",
-      "values": [
-        "email",
-        "google"
-      ]
-    },
-    "public.user_role": {
-      "name": "user_role",
-      "schema": "public",
-      "values": [
-        "user",
-        "moderator",
-        "admin"
-      ]
-    }
-  },
+  "enums": {},
   "schemas": {},
   "sequences": {},
   "roles": {},

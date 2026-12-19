@@ -45,17 +45,17 @@ interface Item {
 interface Item {
   id: string
   name: string
-  reservedBy: string | null   // null = not reserved, intentional absence
-  deletedAt: Date | null      // null = not deleted
+  reservedBy: string | null // null = not reserved, intentional absence
+  deletedAt: Date | null // null = not deleted
 }
 
 interface CreateItemInput {
-  name: string                // required to create
+  name: string // required to create
   listId: string
 }
 
 interface UpdateItemInput {
-  name?: string               // optional on update — field may or may not be changed
+  name?: string // optional on update — field may or may not be changed
 }
 ```
 
@@ -81,7 +81,7 @@ const createItemSchema = z.object({
 })
 
 itemRouter.post('/', zValidator('json', createItemSchema), async (c) => {
-  const input = c.req.valid('json')   // fully typed, validated
+  const input = c.req.valid('json') // fully typed, validated
   const result = await createItem(input)
   return c.json(result.data, result.httpStatus)
 })
@@ -140,17 +140,17 @@ async function getList(id: string) {
 
 Use full, descriptive names. Abbreviations save keystrokes but cost clarity.
 
-| ❌ Avoid | ✅ Use |
-|---|---|
-| `req`, `res` | `request`, `response` |
-| `err` | `error` |
-| `usr`, `u` | `user` |
-| `db` (local var) | `database` or keep `db` only for the imported client |
-| `msg` | `message` |
-| `val` | `value` |
-| `ctx` | `context` |
-| `cb` | `callback` |
-| `idx`, `i` | use descriptive loop variable or `.map()` / `.filter()` |
+| ❌ Avoid         | ✅ Use                                                  |
+| ---------------- | ------------------------------------------------------- |
+| `req`, `res`     | `request`, `response`                                   |
+| `err`            | `error`                                                 |
+| `usr`, `u`       | `user`                                                  |
+| `db` (local var) | `database` or keep `db` only for the imported client    |
+| `msg`            | `message`                                               |
+| `val`            | `value`                                                 |
+| `ctx`            | `context`                                               |
+| `cb`             | `callback`                                              |
+| `idx`, `i`       | use descriptive loop variable or `.map()` / `.filter()` |
 
 Exception: well-known, unambiguous domain acronyms (`id`, `url`, `uuid`, `http`) are acceptable.
 
@@ -173,6 +173,7 @@ if (!isListOwnedByUser(list, userId)) { ... }
 ```
 
 The only acceptable comments are:
+
 - Workarounds for external library bugs (with a link to the issue)
 - Non-obvious legal or compliance requirements
 
@@ -385,9 +386,13 @@ All async code uses `async/await`. Never chain `.then()` or `.catch()` — it mi
 ```typescript
 // ❌
 function getUser(id: string) {
-  return db.query.users.findFirst({ where: eq(users.id, id) })
+  return db.query.users
+    .findFirst({ where: eq(users.id, id) })
     .then((user) => ({ data: user, httpStatus: HttpStatus.OK }))
-    .catch((err) => ({ data: sendError(ErrorCode.INTERNAL), httpStatus: HttpStatus.INTERNAL_SERVER_ERROR }))
+    .catch((err) => ({
+      data: sendError(ErrorCode.INTERNAL),
+      httpStatus: HttpStatus.INTERNAL_SERVER_ERROR,
+    }))
 }
 
 // ✅
@@ -422,6 +427,7 @@ export function getUserById() { ... }
 `@typescript-eslint/restrict-template-expressions` forbids values typed as `any`, `null`, `undefined`, or object types inside template literals. Only `string`, `number`, `boolean`, and `bigint` are allowed directly.
 
 Common triggers:
+
 - Optional env vars typed `string | undefined`
 - Properties of objects with `any` index signatures (e.g. untyped external payloads)
 - Values that haven't been narrowed yet
@@ -431,7 +437,7 @@ Fix by narrowing, converting, or avoiding template literals where possible:
 ```typescript
 // ❌ — string | undefined, any, or object
 const msg = `Status: ${maybeNull}`
-const url = `${env.APP_URL}/path`  // if APP_URL were string | undefined
+const url = `${env.APP_URL}/path` // if APP_URL were string | undefined
 
 // ✅ — narrow or convert before interpolating
 const msg = `Status: ${maybeNull ?? 'unknown'}`
@@ -649,7 +655,10 @@ This keeps the repository honest about which columns it touches, and removes the
 
 ```typescript
 // ❌ — cast hides the type mismatch; adding a wrong field compiles but fails at runtime
-export async function updateUserProfile(userId: string, input: UpdateProfileInput): Promise<User | undefined> {
+export async function updateUserProfile(
+  userId: string,
+  input: UpdateProfileInput,
+): Promise<User | undefined> {
   const [user] = await db
     .update(users)
     .set(pickDefined(input) as Partial<typeof users.$inferInsert>)
@@ -660,17 +669,15 @@ export async function updateUserProfile(userId: string, input: UpdateProfileInpu
 
 // ✅ — local type alias names the allowed columns; compiler catches unknown ones
 // repository
-type UpdateUserProfileFields = Partial<Pick<typeof users.$inferInsert, 'username' | 'avatarUrl' | 'isMarketingOptedIn'>>
+type UpdateUserProfileFields = Partial<
+  Pick<typeof users.$inferInsert, 'username' | 'avatarUrl' | 'isMarketingOptedIn'>
+>
 
 export async function updateUserProfile(
   userId: string,
   input: UpdateUserProfileFields,
 ): Promise<User | undefined> {
-  const [user] = await db
-    .update(users)
-    .set(input)
-    .where(eq(users.id, userId))
-    .returning()
+  const [user] = await db.update(users).set(input).where(eq(users.id, userId)).returning()
   return user
 }
 
@@ -730,6 +737,7 @@ export async function registerUser(input: RegisterInput) {
 Cross-entity data (item → sources, list → owner, occasion_type → translations…) is fetched in one query via Drizzle `relations()` + `db.query.X.findMany({ with: {...} })`. Do not extract FK ids and issue a second `findByIds` → `Map<id, Entity>` in the service.
 
 Wiring:
+
 - `src/db/entities/<entity>/<entity>.relations.ts` declares the `relations()` — one file per entity
 - `src/db/entities/index.ts` registers each relations export alongside the schema
 - The repository exposes a dedicated variant per hydration shape, named `findXWithY` (e.g. `findItemByIdWithSources`, `findAdminListByIdWithOwner`, `findOccasionTypeByIdWithTranslations`)
@@ -742,14 +750,14 @@ Wiring:
 
 ```typescript
 // ✅ — one query, hydrated shape, single-arg mapper
-const item = await findItemByIdWithSources(id)  // .sources[*].shop populated
+const item = await findItemByIdWithSources(id) // .sources[*].shop populated
 if (!item) return serviceError(NOT_FOUND)
 return toItemWithSources(item)
 
 // ❌ — manual batch-load, two-arg mapper
 const item = await findItemById(id)
 const sources = await findItemSourcesByItemId(id)
-const shopsById = await findShopsByIds(sources.map(s => s.shopId).filter(Boolean))
+const shopsById = await findShopsByIds(sources.map((s) => s.shopId).filter(Boolean))
 return toItemWithSources(item, sources, shopsById)
 ```
 
@@ -782,6 +790,7 @@ router.post('/register', createRateLimiter(10), zValidator(...), async (c) => { 
 Each distinct failure mode has its own error code. `INTERNAL_ERROR` and `NOT_FOUND` are only acceptable when the situation is genuinely generic.
 
 Add a specific code when:
+
 - The client needs to distinguish this error from a similar one
 - The generic message would be misleading or uninformative
 
@@ -790,7 +799,10 @@ Add a specific code when:
 return { data: sendError(ErrorCode.INTERNAL_ERROR), httpStatus: HttpStatus.INTERNAL_SERVER_ERROR }
 
 // ✅
-return { data: sendError(ErrorCode.USER_CREATION_FAILED), httpStatus: HttpStatus.INTERNAL_SERVER_ERROR }
+return {
+  data: sendError(ErrorCode.USER_CREATION_FAILED),
+  httpStatus: HttpStatus.INTERNAL_SERVER_ERROR,
+}
 ```
 
 ---
@@ -814,7 +826,10 @@ const email = input.email.toLowerCase().trim()
 
 // ✅ — normalised once at the boundary
 const loginSchema = z.object({
-  email: z.string().email().transform(v => v.toLowerCase().trim()),
+  email: z
+    .string()
+    .email()
+    .transform((v) => v.toLowerCase().trim()),
   username: z.string().trim().regex(USERNAME_REGEX).nullable().optional(),
 })
 ```
@@ -827,12 +842,21 @@ Use `ServiceResult<T>` instead of creating a named interface for every function'
 
 ```typescript
 // ❌ — six interfaces, all structurally identical
-interface RegisterResult { data: { user: SafeUser } | Response; httpStatus: number }
-interface GetProfileResult { data: { user: SafeUser } | Response; httpStatus: number }
+interface RegisterResult {
+  data: { user: SafeUser } | Response
+  httpStatus: number
+}
+interface GetProfileResult {
+  data: { user: SafeUser } | Response
+  httpStatus: number
+}
 // ...
 
 // ✅ — one generic, used inline
-interface ServiceResult<T> { data: T | Response; httpStatus: number }
+interface ServiceResult<T> {
+  data: T | Response
+  httpStatus: number
+}
 
 async function registerUser(input: RegisterInput): Promise<ServiceResult<{ user: SafeUser }>>
 async function getProfile(userId: string): Promise<ServiceResult<{ user: SafeUser }>>

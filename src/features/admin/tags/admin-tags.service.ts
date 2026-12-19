@@ -46,9 +46,7 @@ export async function listTags(
   }
 }
 
-export async function getTagById(
-  id: string,
-): Promise<ServiceResult<{ tag: TagDetail }>> {
+export async function getTagById(id: string): Promise<ServiceResult<{ tag: TagDetail }>> {
   const row = await findTagById(id)
   if (!row) return serviceError(ErrorCode.TAG_NOT_FOUND)
   return { data: { tag: toTagDetail(row) }, httpStatus: HttpStatus.OK }
@@ -76,10 +74,7 @@ export async function updateTagById(
   return { data: { tag: toTagDetail(outcome.row) }, httpStatus: HttpStatus.OK }
 }
 
-export async function deleteTagById(
-  adminId: string,
-  id: string,
-): Promise<ServiceResult<null>> {
+export async function deleteTagById(adminId: string, id: string): Promise<ServiceResult<null>> {
   const existing = await findTagById(id)
   if (!existing) return serviceError(ErrorCode.TAG_NOT_FOUND)
 
@@ -87,4 +82,3 @@ export async function deleteTagById(
   logger.warn({ adminId, action: AdminAction.DELETE_TAG, tagId: id, slug: existing.slug })
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
 }
-

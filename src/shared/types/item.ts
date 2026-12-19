@@ -10,12 +10,19 @@ import type {
   CategoryTranslation,
 } from '../../db/entities/categories/categories.schema.js'
 import type { Tag } from '../../db/entities/tags/tags.schema.js'
-import type { Locale } from '@keimelion/sdk/enums'
+import { ItemStatuses } from '@keimelion/sdk/enums'
+import type { ItemStatus, Locale } from '@keimelion/sdk/enums'
 import { toShopPublic } from './shop.js'
 import { resolveCategoryName, toCategoryPublic } from './category.js'
+import type { CategoryPublic } from './category.js'
 import { toTagPublic } from './tag.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
-import type { ItemDetailParsed, ItemSourceDetailParsed, ItemWithSourcesDetailParsed, ListItemDetailParsed } from '@keimelion/sdk/schemas'
+import type {
+  ItemDetailParsed,
+  ItemSourceDetailParsed,
+  ItemWithSourcesDetailParsed,
+  ListItemDetailParsed,
+} from '@keimelion/sdk/schemas'
 
 export type ItemDetail = ItemDetailParsed
 
@@ -29,6 +36,10 @@ export type ItemSourceDetail = ItemSourceDetailParsed
 
 export interface ItemSourceWithShop extends ItemSource {
   shop: Shop | null
+}
+
+export interface ItemSourceWithShopAndItem extends ItemSourceWithShop {
+  item: ItemRowWithImage
 }
 
 export interface CategoryRowWithTranslationsForItem extends Category {
@@ -51,10 +62,21 @@ export interface ItemRowWithSources extends ItemRowWithImage {
 
 export type ListItemDetail = ListItemDetailParsed
 
+export interface ListItemRowWithReservedTotal extends ListItem {
+  quantityReservedTotal: number
+}
+
 export interface ListItemWrite {
   quantityDesired: number
   creatorNote: string | null
+  customName: string | null
+  customUrl: string | null
   sortOrder: number | null
+}
+
+interface NamedListItemRow {
+  customName: string | null
+  item: Pick<Item, 'name'>
 }
 
 export function toItemDetail(item: ItemRowWithImage): ItemDetail {
@@ -63,6 +85,7 @@ export function toItemDetail(item: ItemRowWithImage): ItemDetail {
     id: item.id,
     name: item.name,
     description: item.description ?? null,
+    gtin: item.gtin ?? null,
     imageId: item.imageId ?? null,
     image: image ? toImageDetail(image) : null,
     createdByUserId: item.createdByUserId ?? null,
@@ -93,30 +116,50 @@ export function toItemWithSources(item: ItemRowWithSources, locale: Locale): Ite
   return {
     ...toItemDetail(item),
     sources: item.sources.map((source) => toItemSourceDetail(source)),
-    categories: item.itemCategories.map((link) =>
-      toCategoryPublic({
-        id: link.category.id,
-        parentId: link.category.parentId,
-        slug: link.category.slug,
-        depth: link.category.depth,
-        name: resolveCategoryName(link.category.translations, locale),
-      }),
-    ),
+    categories: toItemCategoriesPublic(item.itemCategories, locale),
     tags: item.itemTags.map((link) => toTagPublic(link.tag)),
   }
 }
 
-export function toListItemDetail(listItem: ListItem): ListItemDetail {
+export function toItemCategoriesPublic(
+  itemCategories: ItemCategoryWithCategoryRow[],
+  locale: Locale,
+): CategoryPublic[] {
+  return itemCategories.map((link) =>
+    toCategoryPublic({
+      id: link.category.id,
+      parentId: link.category.parentId,
+      slug: link.category.slug,
+      depth: link.category.depth,
+      name: resolveCategoryName(link.category.translations, locale),
+    }),
+  )
+}
+
+export function resolveItemStatus(
+  quantityReservedTotal: number,
+  quantityDesired: number,
+): ItemStatus {
+  return quantityReservedTotal >= quantityDesired ? ItemStatuses.RESERVED : ItemStatuses.AVAILABLE
+}
+
+export function toListItemDetail(listItem: ListItemRowWithReservedTotal): ListItemDetail {
   return {
     id: listItem.id,
     listId: listItem.listId,
     itemId: listItem.itemId,
     quantityDesired: listItem.quantityDesired,
     quantityReservedTotal: listItem.quantityReservedTotal,
-    itemStatus: listItem.itemStatus,
+    itemStatus: resolveItemStatus(listItem.quantityReservedTotal, listItem.quantityDesired),
     sortOrder: listItem.sortOrder ?? null,
     creatorNote: listItem.creatorNote ?? null,
+    customName: listItem.customName ?? null,
+    customUrl: listItem.customUrl ?? null,
     createdAt: listItem.createdAt,
     updatedAt: listItem.updatedAt,
   }
+}
+
+export function resolveListItemName(listItem: NamedListItemRow): string {
+  return listItem.customName ?? listItem.item.name
 }

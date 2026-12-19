@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminOccasionTypesCreateResponseSchema,
@@ -17,7 +20,6 @@ vi.mock('../../../shared/utils/logger.js', () => ({
     error: vi.fn(),
   },
 }))
-
 
 const NON_ADMIN_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
@@ -114,7 +116,9 @@ describe('POST /v1/admin/occasion-types', () => {
       },
     })
 
-    const body = await response.json() as { occasionType: { slug: string; translations: unknown[] } }
+    const body = (await response.json()) as {
+      occasionType: { slug: string; translations: unknown[] }
+    }
     adminOccasionTypesCreateResponseSchema.parse(body)
     expect(response.status).toBe(201)
     expect(body.occasionType.slug).toBe('wedding')
@@ -276,7 +280,12 @@ describe('GET /v1/admin/occasion-types', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    const inactiveRow = { ...OCCASION_TYPE_ROW, id: '00000000-0000-0000-0000-000000000011', isActive: false, slug: 'archived' }
+    const inactiveRow = {
+      ...OCCASION_TYPE_ROW,
+      id: '00000000-0000-0000-0000-000000000011',
+      isActive: false,
+      slug: 'archived',
+    }
 
     vi.mocked(db.query.occasionTypes.findMany).mockResolvedValueOnce([
       { ...OCCASION_TYPE_ROW, translations: OCCASION_TYPE_TRANSLATIONS },
@@ -286,7 +295,7 @@ describe('GET /v1/admin/occasion-types', () => {
 
     const response = await apiRequest('/v1/admin/occasion-types', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { slug: string; isActive: boolean; translations: unknown[] }[]
       pagination: { total: number }
     }
@@ -308,7 +317,7 @@ describe('GET /v1/admin/occasion-types', () => {
 
     const response = await apiRequest('/v1/admin/occasion-types', { token })
 
-    const body = await response.json() as { items: Record<string, unknown>[] }
+    const body = (await response.json()) as { items: Record<string, unknown>[] }
     expect(response.status).toBe(200)
     const item = body.items[0]
     expect(item).toHaveProperty('id')
@@ -330,7 +339,7 @@ describe('GET /v1/admin/occasion-types', () => {
 
     const response = await apiRequest('/v1/admin/occasion-types', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -386,7 +395,7 @@ describe('PATCH /v1/admin/occasion-types/:id', () => {
       body: { sortOrder: 42 },
     })
 
-    const body = await response.json() as { occasionType: { sortOrder: number } }
+    const body = (await response.json()) as { occasionType: { sortOrder: number } }
     adminOccasionTypesUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.occasionType.sortOrder).toBe(42)
@@ -498,7 +507,10 @@ describe('PATCH /v1/admin/occasion-types/:id', () => {
       return callback(tx as never)
     })
 
-    mockFindOccasionTypeWithTranslations({ ...OCCASION_TYPE_ROW, sortOrder: 99 }, OCCASION_TYPE_TRANSLATIONS)
+    mockFindOccasionTypeWithTranslations(
+      { ...OCCASION_TYPE_ROW, sortOrder: 99 },
+      OCCASION_TYPE_TRANSLATIONS,
+    )
 
     await apiRequest(`/v1/admin/occasion-types/${OCCASION_TYPE_ROW.id}`, {
       method: 'PATCH',

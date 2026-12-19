@@ -1,26 +1,41 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { app } from '../../app.js'
+import { mapColumnsInSQLToAlias } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import { drizzle } from 'drizzle-orm/postgres-js'
 import { db } from '../../db/client.js'
-import { images } from '../../db/entities/images/images.schema.js'
+import * as schema from '../../db/entities/index.js'
 import { env } from '../../config/env.js'
-import { ErrorCode } from '@keimelion/sdk/enums'
-import { apiMultipartRequest, apiRequest } from '../../shared/test/api-request.js'
+import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
+import { makeAdminUser } from '../../shared/test/fixtures/users.js'
 import {
-  itemsCreateResponseSchema,
+  MAX_ITEM_NAME_LENGTH,
+  MAX_ITEM_SEARCH_QUERY_LENGTH,
+  MAX_SOURCE_URL_LENGTH,
   itemsGetResponseSchema,
   itemsListResponseSchema,
-  itemsUpdateResponseSchema,
+  itemsPreviewFromUrlResponseSchema,
+  listsAddItemRequestSchema,
 } from '@keimelion/sdk/schemas'
 
-const { mockProcessImage } = vi.hoisted(() => ({ mockProcessImage: vi.fn() }))
+const { mockDownloadPublicImage, mockScrapeProduct } = vi.hoisted(() => ({
+  mockDownloadPublicImage: vi.fn(),
+  mockScrapeProduct: vi.fn(),
+}))
 
-vi.mock('../uploads/image.pipeline.js', () => ({ processImage: mockProcessImage }))
+vi.mock('../../shared/utils/public-image.js', () => ({
+  downloadPublicImage: mockDownloadPublicImage,
+}))
+vi.mock('./scrapers/scraper.dispatcher.js', () => ({
+  scrapeProduct: mockScrapeProduct,
+}))
 
 const ITEM_ROW = {
   id: '00000000-0000-0000-0000-000000000010',
   name: 'Test Item',
   description: 'A test item',
+  gtin: null,
   imageId: null,
   createdByUserId: null,
   createdAt: new Date('2024-01-01'),
@@ -41,7 +56,6 @@ const SHOP_ROW = {
   logoUrl: null,
   isAffiliated: false,
   sortOrder: 0,
-  isActive: true,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -81,15 +95,15 @@ function itemWith(sources: SourceRow[]): typeof ITEM_ROW & {
   sources: SourceRow[]
   itemCategories: never[]
   itemTags: never[]
+  trendingScore: number
 } {
-  return { ...ITEM_ROW, sources, itemCategories: [], itemTags: [] }
+  return { ...ITEM_ROW, sources, itemCategories: [], itemTags: [], trendingScore: 0 }
 }
 
-function mockCountAllChain(total: number): void {
-  const chain = {
-    from: vi.fn().mockResolvedValueOnce([{ total }]),
-  }
-  vi.mocked(db.select).mockReturnValueOnce(chain as never)
+function mockCountChain(total: number): ReturnType<typeof vi.fn> {
+  const where = vi.fn().mockResolvedValueOnce([{ total }])
+  vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn(() => ({ where })) } as never)
+  return where
 }
 
 describe('GET /v1/items', () => {
@@ -100,13 +114,13 @@ describe('GET /v1/items', () => {
   it('returns 200 with paginated items and embedded sources', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
       itemWith([SOURCE_ROW]),
-      { ...OTHER_ITEM_ROW, sources: [], itemCategories: [], itemTags: [] },
+      { ...OTHER_ITEM_ROW, sources: [], itemCategories: [], itemTags: [], trendingScore: 0 },
     ] as never)
-    mockCountAllChain(2)
+    mockCountChain(2)
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { id: string; name: string; sources: { itemId: string }[] }[]
       pagination: { total: number; page: number; limit: number }
     }
@@ -123,11 +137,11 @@ describe('GET /v1/items', () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
       itemWith([SOURCE_WITH_SHOP_ROW]),
     ] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { sources: { shopId: string | null; shop: { id: string; slug: string } | null }[] }[]
     }
     expect(response.status).toBe(200)
@@ -138,11 +152,11 @@ describe('GET /v1/items', () => {
 
   it('returns shop=null when the source has no shopId', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([SOURCE_ROW])] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { sources: { shopId: string | null; shop: unknown }[] }[]
     }
     expect(response.status).toBe(200)
@@ -151,8 +165,10 @@ describe('GET /v1/items', () => {
   })
 
   it('issues a single query for items with embedded sources+shop (no batch reloads)', async () => {
-    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([SOURCE_WITH_SHOP_ROW])] as never)
-    mockCountAllChain(1)
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      itemWith([SOURCE_WITH_SHOP_ROW]),
+    ] as never)
+    mockCountChain(1)
 
     await apiRequest('/v1/items')
 
@@ -163,11 +179,11 @@ describe('GET /v1/items', () => {
 
   it('honours pagination query params', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items?page=2&limit=5')
 
-    const body = await response.json() as { pagination: { page: number; limit: number } }
+    const body = (await response.json()) as { pagination: { page: number; limit: number } }
     expect(response.status).toBe(200)
     expect(body.pagination.page).toBe(2)
     expect(body.pagination.limit).toBe(5)
@@ -175,10 +191,319 @@ describe('GET /v1/items', () => {
 
   it('does not require authentication', async () => {
     vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
     expect(response.status).toBe(200)
+  })
+})
+
+const dialect = new PgDialect()
+const renderingDb = drizzle.mock({ schema })
+const TRENDING_SCORE =
+  'coalesce((select "score" from "item_trending_scores" where "item_trending_scores"."item_id" = "items"."id"), 0)'
+
+interface ValidationErrorBody {
+  code: string
+  metadata: { issues: { path: string; message: string }[] }
+}
+
+describe('GET /v1/items search and category filters', () => {
+  const CATEGORY_ID = 'abcdef12-3456-4789-8abc-def123456789'
+  const ITEMS_QUERY_ALIAS = 'items'
+
+  function findManyWhere(): SQL | undefined {
+    return vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]?.where as SQL | undefined
+  }
+
+  function renderFindManyWhere(): { sql: string; params: unknown[] } {
+    const where = findManyWhere()
+    if (!where) throw new Error('GET /v1/items queried the items without a filter')
+    return dialect.sqlToQuery(mapColumnsInSQLToAlias(where, ITEMS_QUERY_ALIAS))
+  }
+
+  function renderCountWhere(countWhere: ReturnType<typeof vi.fn>): {
+    sql: string
+    params: unknown[]
+  } {
+    return dialect.sqlToQuery(countWhere.mock.calls[0]?.[0] as SQL)
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('matches the query against item name, description, tag names and shop names, accent-insensitive', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest('/v1/items?query=%20%C3%89couteurs%20')
+
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
+    itemsListResponseSchema.parse(body)
+    expect(response.status).toBe(200)
+    expect(body.items).toHaveLength(1)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toContain('immutable_unaccent("items"."name") ilike immutable_unaccent($1)')
+    expect(sql).toContain('immutable_unaccent("items"."description") ilike')
+    expect(sql).toContain('immutable_unaccent("tags"."name") ilike')
+    expect(sql).toContain('immutable_unaccent("shops"."name") ilike')
+    expect(params).toEqual(Array<string>(4).fill('%Écouteurs%'))
+    expect(renderCountWhere(countWhere)).toMatchObject({ sql, params })
+  })
+
+  it('reports the filtered total and paginates the filtered items', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(3)
+
+    const response = await apiRequest('/v1/items?query=headphones&page=2&limit=1')
+
+    const body = (await response.json()) as {
+      pagination: { page: number; limit: number; total: number; totalPages: number }
+    }
+    expect(response.status).toBe(200)
+    expect(body.pagination).toEqual({ page: 2, limit: 1, total: 3, totalPages: 3 })
+    expect(vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]).toMatchObject({
+      limit: 1,
+      offset: 1,
+    })
+    expect(renderCountWhere(countWhere).params).toContain('%headphones%')
+  })
+
+  it('escapes LIKE wildcards typed in the query', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?query=100%25_off')
+
+    expect(response.status).toBe(200)
+    expect(renderFindManyWhere().params[0]).toBe('%100\\%\\_off%')
+  })
+
+  it.each([
+    ['an empty query', '?query='],
+    ['a whitespace-only query', '?query=%20%20%20'],
+    ['no filter', ''],
+  ])('does not filter the catalog on %s', async (_label, search) => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest(`/v1/items${search}`)
+
+    expect(response.status).toBe(200)
+    expect(findManyWhere()).toBeUndefined()
+    expect(countWhere).toHaveBeenCalledWith(undefined)
+  })
+
+  it('filters by a category id, lowercased, and its descendants', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest(`/v1/items?category=${CATEGORY_ID.toUpperCase()}`)
+
+    expect(response.status).toBe(200)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toContain('with recursive "category_tree"')
+    expect(sql).toContain('"categories"."id"::text = $1 or "categories"."slug" = $2')
+    expect(sql).toContain(
+      'inner join "category_tree" on "child_categories"."parent_id" = "category_tree".id',
+    )
+    expect(params).toEqual([CATEGORY_ID, CATEGORY_ID])
+    expect(renderCountWhere(countWhere)).toMatchObject({ sql, params })
+  })
+
+  it('filters by a category slug', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    mockCountChain(1)
+
+    const response = await apiRequest('/v1/items?category=audio')
+
+    expect(response.status).toBe(200)
+    expect(renderFindManyWhere().params).toEqual(['audio', 'audio'])
+  })
+
+  it('combines the query and the category filters with AND', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    mockCountChain(1)
+
+    const response = await apiRequest('/v1/items?query=headphones&category=audio')
+
+    expect(response.status).toBe(200)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toMatch(
+      /^\("items"\."id" in \(.+ilike.+\) and "items"\."id" in \(select "item_id" from "item_categories" where "item_categories"\."category_id" in \(\s+with recursive/s,
+    )
+    expect(params).toEqual([...Array<string>(4).fill('%headphones%'), 'audio', 'audio'])
+  })
+
+  it('returns an empty page, not an error, for an unknown category', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?category=does-not-exist')
+
+    const body = (await response.json()) as {
+      items: unknown[]
+      pagination: { total: number; totalPages: number }
+    }
+    itemsListResponseSchema.parse(body)
+    expect(response.status).toBe(200)
+    expect(body.items).toEqual([])
+    expect(body.pagination).toMatchObject({ total: 0, totalPages: 0 })
+  })
+
+  it.each([
+    ['not an id nor a slug', 'Not%20a%20slug!'],
+    ['empty', ''],
+    ['a single character', 'a'],
+  ])('returns 422 when the category is %s', async (_label, category) => {
+    const response = await apiRequest(`/v1/items?category=${category}`)
+
+    const body = (await response.json()) as ValidationErrorBody
+    expect(response.status).toBe(422)
+    expect(body.code).toBe('UNPROCESSABLE_ENTITY')
+    expect(body.metadata.issues).toEqual([
+      {
+        path: 'category',
+        message: 'category must be a category id or a category slug',
+        code: 'invalid_union',
+      },
+    ])
+    expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
+  })
+
+  it('returns 422 when the query exceeds the maximum length', async () => {
+    const query = 'a'.repeat(MAX_ITEM_SEARCH_QUERY_LENGTH + 1)
+
+    const response = await apiRequest(`/v1/items?query=${query}`)
+
+    const body = (await response.json()) as ValidationErrorBody
+    expect(response.status).toBe(422)
+    expect(body.metadata.issues[0]).toMatchObject({
+      path: 'query',
+      message: `query must contain at most ${String(MAX_ITEM_SEARCH_QUERY_LENGTH)} characters`,
+    })
+    expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when the catalog query fails', async () => {
+    vi.mocked(db.query.items.findMany).mockRejectedValueOnce(new Error('connection lost'))
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?query=headphones')
+
+    expect(response.status).toBe(500)
+  })
+})
+
+describe('GET /v1/items trending sort', () => {
+  function renderCatalogQuery(): string {
+    const config = vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]
+    return renderingDb.query.items.findMany(config).toSQL().sql
+  }
+
+  function orderByClause(query: string): string {
+    return query.slice(query.lastIndexOf(' order by '), query.lastIndexOf(' limit '))
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('orders by score desc, then newest first, then id, counting an item without a score as 0', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      { ...itemWith([]), trendingScore: 12 },
+      { ...OTHER_ITEM_ROW, sources: [], itemCategories: [], itemTags: [], trendingScore: 0 },
+    ] as never)
+    mockCountChain(2)
+
+    const response = await apiRequest('/v1/items?sort=trending:desc')
+
+    const body = itemsListResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.items.map((item) => [item.id, item.trendingScore])).toEqual([
+      [ITEM_ROW.id, 12],
+      [OTHER_ITEM_ROW.id, 0],
+    ])
+    expect(orderByClause(renderCatalogQuery())).toBe(
+      ` order by ${TRENDING_SCORE} desc, "items"."created_at" desc, "items"."id" asc`,
+    )
+  })
+
+  it('orders trending:asc by score asc with the same tie-breakers', async () => {
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?sort=trending:asc')
+
+    expect(response.status).toBe(200)
+    expect(orderByClause(renderCatalogQuery())).toBe(
+      ` order by ${TRENDING_SCORE} asc, "items"."created_at" desc, "items"."id" asc`,
+    )
+  })
+
+  it('keeps the newest-first order without a sort, and still returns each trending score', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      { ...itemWith([]), trendingScore: 4 },
+    ] as never)
+    mockCountChain(1)
+
+    const response = await apiRequest('/v1/items')
+
+    const body = itemsListResponseSchema.parse(await response.json())
+    expect(body.items[0]?.trendingScore).toBe(4)
+    const query = renderCatalogQuery()
+    expect(orderByClause(query)).toBe(' order by "items"."created_at" desc')
+    expect(query).toContain(`${TRENDING_SCORE} as "trending_score"`)
+  })
+
+  it('paginates the trending order', async () => {
+    mockCountChain(30)
+
+    const response = await apiRequest('/v1/items?sort=trending:desc&page=3&limit=5')
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]).toMatchObject({
+      limit: 5,
+      offset: 10,
+    })
+  })
+
+  it('combines the sort with the query, category and tag filters, on the list and the total', async () => {
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest(
+      '/v1/items?sort=trending:desc&query=lego&category=toys&tag=gaming',
+    )
+
+    expect(response.status).toBe(200)
+    const query = renderCatalogQuery()
+    expect(query).toMatch(
+      /ilike.+with recursive "category_tree".+"tags"\."slug" = \$\d+\)+ order by coalesce/s,
+    )
+    expect(dialect.sqlToQuery(countWhere.mock.calls[0]?.[0] as SQL).params).toEqual([
+      ...Array<string>(4).fill('%lego%'),
+      'toys',
+      'toys',
+      'gaming',
+      'gaming',
+    ])
+  })
+
+  it.each([
+    ['an unknown field', 'popularity:desc'],
+    ['a field the catalog does not sort on', 'createdAt:desc'],
+    ['an unknown direction', 'trending:down'],
+    ['no direction', 'trending'],
+    ['an extra segment', 'trending:desc:asc'],
+    ['an empty value', ''],
+  ])('returns 422 for %s', async (_label, sort) => {
+    const response = await apiRequest(`/v1/items?sort=${sort}`)
+
+    const body = (await response.json()) as ValidationErrorBody
+    expect(response.status).toBe(422)
+    expect(body.code).toBe('UNPROCESSABLE_ENTITY')
+    expect(body.metadata.issues[0]?.path).toMatch(/^sort/)
+    expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
   })
 })
 
@@ -192,7 +517,9 @@ describe('GET /v1/items/:id', () => {
 
     const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
 
-    const body = await response.json() as { item: { id: string; sources: { itemId: string; shop: unknown }[] } }
+    const body = (await response.json()) as {
+      item: { id: string; sources: { itemId: string; shop: unknown }[] }
+    }
     itemsGetResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.item.id).toBe(ITEM_ROW.id)
@@ -206,11 +533,45 @@ describe('GET /v1/items/:id', () => {
 
     const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       item: { sources: { shop: { slug: string } | null }[] }
     }
     expect(response.status).toBe(200)
     expect(body.item.sources[0]?.shop?.slug).toBe(SHOP_ROW.slug)
+  })
+
+  it('does not return the original nor the affiliate URL of a source', async () => {
+    const source = {
+      ...SOURCE_WITH_SHOP_ROW,
+      sourceUrl: 'https://www.amazon.fr/dp/B08N5WRWNW',
+      originalUrl: 'https://www.amazon.fr/dp/B08N5WRWNW?tag=someone-21',
+      affiliateUrl: 'https://www.amazon.fr/dp/B08N5WRWNW?tag=keimelion-21',
+    }
+    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(itemWith([source]))
+
+    const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
+
+    const body = (await response.json()) as { item: { sources: Record<string, unknown>[] } }
+    expect(response.status).toBe(200)
+    expect(body.item.sources[0]?.sourceUrl).toBe(source.sourceUrl)
+    expect(body.item.sources[0]).not.toHaveProperty('originalUrl')
+    expect(body.item.sources[0]).not.toHaveProperty('affiliateUrl')
+  })
+
+  it('returns the stored trending score of the item', async () => {
+    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
+      ...itemWith([]),
+      trendingScore: 9,
+    } as never)
+
+    const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
+
+    expect(response.status).toBe(200)
+    expect(itemsGetResponseSchema.parse(await response.json()).item.trendingScore).toBe(9)
+    const config = vi.mocked(db.query.items.findFirst).mock.calls[0]?.[0]
+    expect(renderingDb.query.items.findFirst(config).toSQL().sql).toContain(
+      `${TRENDING_SCORE} as "trending_score"`,
+    )
   })
 
   it('returns 404 when item does not exist', async () => {
@@ -241,13 +602,12 @@ const OWNER_USER = {
   authProvider: 'email' as const,
   role: 'user' as const,
   avatarImageId: null,
-  isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetToken: null,
+  passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   deletedAt: null,
@@ -257,44 +617,11 @@ const OWNER_USER = {
   updatedAt: new Date('2024-01-01'),
 }
 
-const OTHER_USER_ID = '00000000-0000-0000-0000-000000000041'
-
 const OWNED_ITEM_ROW = {
   ...ITEM_ROW,
   id: '00000000-0000-0000-0000-000000000050',
   createdByUserId: OWNER_USER.id,
 }
-
-const CATEGORY_ONE = {
-  id: '00000000-0000-0000-0000-000000000060',
-  parentId: null,
-  slug: 'electronics',
-  depth: 0,
-  createdAt: new Date('2024-01-01'),
-  updatedAt: new Date('2024-01-01'),
-  translations: [
-    { categoryId: '00000000-0000-0000-0000-000000000060', locale: 'en' as const, name: 'Electronics' },
-    { categoryId: '00000000-0000-0000-0000-000000000060', locale: 'fr' as const, name: 'Électronique' },
-  ],
-}
-
-const CATEGORY_TWO = {
-  ...CATEGORY_ONE,
-  id: '00000000-0000-0000-0000-000000000061',
-  slug: 'mode',
-  translations: [
-    { categoryId: '00000000-0000-0000-0000-000000000061', locale: 'en' as const, name: 'Mode' },
-    { categoryId: '00000000-0000-0000-0000-000000000061', locale: 'fr' as const, name: 'Mode' },
-  ],
-}
-
-const OWNER_ACCESS_TOKEN_ENTRY = makeAccessTokenEntry(OWNER_USER.id)
-
-function mockOwnerAuth(): void {
-  vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(OWNER_ACCESS_TOKEN_ENTRY)
-  vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(OWNER_USER as never)
-}
-
 
 const TAG_GAMING_ROW = {
   id: '00000000-0000-0000-0000-000000000070',
@@ -312,74 +639,13 @@ const TAG_READING_ROW = {
   slug: 'reading',
 }
 
-function mockUpdateItemTagsTransaction(tagsReturned: (typeof TAG_GAMING_ROW)[]): void {
-  vi.mocked(db.transaction).mockImplementationOnce((callback) => {
-    const tagsFindMany = vi.fn().mockResolvedValueOnce(tagsReturned)
-    const tx = {
-      delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
-      insert: vi.fn().mockReturnValue({
-        values: vi.fn().mockReturnValue({
-          onConflictDoNothing: vi.fn().mockResolvedValue([]),
-        }),
-      }),
-      update: vi.fn().mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([OWNED_ITEM_ROW]),
-          }),
-        }),
-      }),
-      query: { tags: { findMany: tagsFindMany } },
-    }
-    return callback(tx as never)
-  })
-}
-
-function itemWithTagLinks(tags: (typeof TAG_GAMING_ROW)[]): object {
-  return {
-    ...OWNED_ITEM_ROW,
-    sources: [],
-    itemCategories: [],
-    itemTags: tags.map((tag) => ({ itemId: OWNED_ITEM_ROW.id, tagId: tag.id, assignedAt: new Date(), tag })),
-  }
-}
-
 describe('POST /v1/items', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(OWNER_ACCESS_TOKEN_ENTRY)
   })
 
-  function mockCreateItemTransaction(
-    insertedItem: unknown,
-    tagsReturned: (typeof TAG_GAMING_ROW)[] = [],
-  ): void {
-    vi.mocked(db.transaction).mockImplementationOnce((callback) => {
-      const tagsFindMany = vi.fn().mockResolvedValueOnce(tagsReturned)
-      const tx = {
-        insert: vi.fn().mockReturnValue({
-          values: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValueOnce([insertedItem]),
-            onConflictDoNothing: vi.fn().mockResolvedValue([]),
-          }),
-        }),
-        delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
-        query: { tags: { findMany: tagsFindMany } },
-      }
-      return callback(tx as never)
-    })
-  }
-
-  it('returns 201 with the created item scoped to the authed user', async () => {
+  it('returns 404 because products are added through POST /v1/lists/:id/items', async () => {
     const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    mockCreateItemTransaction(OWNED_ITEM_ROW)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
-      ...OWNED_ITEM_ROW,
-      sources: [],
-      itemCategories: [],
-      itemTags: [],
-    } as never)
 
     const response = await apiRequest('/v1/items', {
       method: 'POST',
@@ -387,540 +653,28 @@ describe('POST /v1/items', () => {
       body: { name: 'Nintendo Switch' },
     })
 
-    const body = await response.json() as {
-      item: { id: string; sources: unknown[]; tags: unknown[]; categories: unknown[] }
-    }
-    itemsCreateResponseSchema.parse(body)
-    expect(response.status).toBe(201)
-    expect(body.item.id).toBe(OWNED_ITEM_ROW.id)
-    expect(body.item.sources).toEqual([])
-    expect(body.item.tags).toEqual([])
-    expect(body.item.categories).toEqual([])
-  })
-
-  it('returns 422 when name is missing', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: { description: 'no name' },
-    })
-
-    expect(response.status).toBe(422)
-  })
-
-  it('returns 401 when not authenticated', async () => {
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      body: { name: 'Item' },
-    })
-
-    expect(response.status).toBe(401)
-  })
-
-  it('creates an item with tags and returns them hydrated', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    mockCreateItemTransaction(OWNED_ITEM_ROW, [TAG_GAMING_ROW, TAG_READING_ROW])
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(
-      itemWithTagLinks([TAG_GAMING_ROW, TAG_READING_ROW]) as never,
-    )
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: { name: 'Nintendo Switch', tags: ['Gaming', 'Reading'] },
-    })
-
-    const body = await response.json() as { item: { tags: { slug: string }[] } }
-    expect(response.status).toBe(201)
-    expect(body.item.tags.map((tag) => tag.slug)).toEqual(
-      expect.arrayContaining(['gaming', 'reading']),
-    )
-  })
-
-  it('creates an item with categories and returns them hydrated', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE, CATEGORY_TWO] as never)
-    mockCreateItemTransaction(OWNED_ITEM_ROW)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
-      ...OWNED_ITEM_ROW,
-      sources: [],
-      itemCategories: [
-        { itemId: OWNED_ITEM_ROW.id, categoryId: CATEGORY_ONE.id, assignedAt: new Date(), category: CATEGORY_ONE },
-        { itemId: OWNED_ITEM_ROW.id, categoryId: CATEGORY_TWO.id, assignedAt: new Date(), category: CATEGORY_TWO },
-      ],
-      itemTags: [],
-    } as never)
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: { name: 'Nintendo Switch', categories: [CATEGORY_ONE.id, CATEGORY_TWO.id] },
-    })
-
-    const body = await response.json() as { item: { categories: { slug: string }[] } }
-    expect(response.status).toBe(201)
-    expect(body.item.categories.map((c) => c.slug)).toEqual(
-      expect.arrayContaining(['electronics', 'mode']),
-    )
-  })
-
-  it('creates an item with both tags and categories in a single request', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
-    mockCreateItemTransaction(OWNED_ITEM_ROW, [TAG_GAMING_ROW])
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
-      ...OWNED_ITEM_ROW,
-      sources: [],
-      itemCategories: [
-        { itemId: OWNED_ITEM_ROW.id, categoryId: CATEGORY_ONE.id, assignedAt: new Date(), category: CATEGORY_ONE },
-      ],
-      itemTags: [
-        { itemId: OWNED_ITEM_ROW.id, tagId: TAG_GAMING_ROW.id, assignedAt: new Date(), tag: TAG_GAMING_ROW },
-      ],
-    } as never)
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: { name: 'Nintendo Switch', tags: ['Gaming'], categories: [CATEGORY_ONE.id] },
-    })
-
-    const body = await response.json() as {
-      item: { tags: { slug: string }[]; categories: { slug: string }[] }
-    }
-    expect(response.status).toBe(201)
-    expect(body.item.tags.map((t) => t.slug)).toEqual(['gaming'])
-    expect(body.item.categories.map((c) => c.slug)).toEqual(['electronics'])
-  })
-
-  it('returns 422 TAG_INVALID_NAME when a tag name normalizes to an empty slug', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: { name: 'Nintendo Switch', tags: ['!!!'] },
-    })
-
-    const body = await response.json() as { code: string }
-    expect(response.status).toBe(422)
-    expect(body.code).toBe('TAG_INVALID_NAME')
-  })
-
-  it('returns 422 when tags exceeds max count (20)', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: {
-        name: 'Nintendo Switch',
-        tags: Array.from({ length: 21 }, (_, i) => `tag-${String(i)}`),
-      },
-    })
-
-    expect(response.status).toBe(422)
-  })
-
-  it('returns 404 CATEGORY_NOT_FOUND when a categoryId does not exist', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: {
-        name: 'Nintendo Switch',
-        categories: [CATEGORY_ONE.id, CATEGORY_TWO.id],
-      },
-    })
-
-    const body = await response.json() as { code: string }
     expect(response.status).toBe(404)
-    expect(body.code).toBe('CATEGORY_NOT_FOUND')
-  })
-
-  it('returns 422 when a category id is not a UUID', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: { name: 'Nintendo Switch', categories: ['not-a-uuid'] },
-    })
-
-    expect(response.status).toBe(422)
-  })
-
-  it('rolls back the item insert when category replacement fails inside the transaction', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
-    vi.mocked(db.transaction).mockImplementationOnce(async (callback) => {
-      const tx = {
-        insert: vi.fn().mockImplementation(() => ({
-          values: vi.fn().mockImplementation((rows: unknown) => {
-            if (
-              Array.isArray(rows) &&
-              rows.length > 0 &&
-              (rows[0] as Record<string, unknown>).categoryId !== undefined
-            ) {
-              throw new Error('item_categories insert failed')
-            }
-            return { returning: vi.fn().mockResolvedValue([OWNED_ITEM_ROW]) }
-          }),
-        })),
-        delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
-        query: { tags: { findMany: vi.fn().mockResolvedValue([]) } },
-      }
-      return (await callback(tx as never))
-    })
-
-    const response = await apiRequest('/v1/items', {
-      method: 'POST',
-      token,
-      body: { name: 'Nintendo Switch', categories: [CATEGORY_ONE.id] },
-    })
-
-    expect(response.status).toBe(500)
-    expect(vi.mocked(db.query.items.findFirst)).not.toHaveBeenCalled()
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
   })
 })
 
 describe('PATCH /v1/items/:id', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(OWNER_ACCESS_TOKEN_ENTRY)
   })
 
-  it('replaces tags and returns item with hydrated tags when the user owns the item', async () => {
+  it('returns 404 because items are admin-only and the user update route is removed', async () => {
     const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce(itemWithTagLinks([TAG_GAMING_ROW, TAG_READING_ROW]) as never)
-    mockUpdateItemTagsTransaction([TAG_GAMING_ROW, TAG_READING_ROW])
 
     const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
       method: 'PATCH',
       token,
-      body: { tags: ['Gaming', 'Reading'] },
-    })
-
-    const body = await response.json() as { item: { tags: { slug: string }[] } }
-    itemsUpdateResponseSchema.parse(body)
-    expect(response.status).toBe(200)
-    expect(body.item.tags.map((tag) => tag.slug)).toEqual(expect.arrayContaining(['gaming', 'reading']))
-  })
-
-  it('clears all tags when tags: [] is sent', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce(itemWithTagLinks([]) as never)
-    mockUpdateItemTagsTransaction([])
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { tags: [] },
-    })
-
-    const body = await response.json() as { item: { tags: unknown[] } }
-    expect(response.status).toBe(200)
-    expect(body.item.tags).toEqual([])
-  })
-
-  it('returns 403 FORBIDDEN when the user does not own the item', async () => {
-    const token = await generateTestToken(OTHER_USER_ID)
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(OTHER_USER_ID))
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...OWNER_USER, id: OTHER_USER_ID } as never)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(OWNED_ITEM_ROW)
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { tags: ['gaming'] },
-    })
-
-    expect(response.status).toBe(403)
-  })
-
-  it('returns 404 NOT_FOUND when the item does not exist', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(undefined)
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { tags: ['gaming'] },
+      body: { name: 'Renamed' },
     })
 
     expect(response.status).toBe(404)
-  })
-
-  it('returns 422 TAG_INVALID_NAME when a tag name normalizes to an empty slug', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(OWNED_ITEM_ROW)
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { tags: ['!!!'] },
-    })
-
-    const body = await response.json() as { code: string }
-    expect(response.status).toBe(422)
-    expect(body.code).toBe('TAG_INVALID_NAME')
-  })
-
-  it('returns 422 when tags exceeds max count (20)', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { tags: Array.from({ length: 21 }, (_, i) => `tag-${String(i)}`) },
-    })
-
-    expect(response.status).toBe(422)
-  })
-
-  it('returns 422 when body is empty (no fields to update)', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: {},
-    })
-
-    expect(response.status).toBe(422)
-  })
-
-  it('returns 401 when not authenticated', async () => {
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      body: { tags: ['gaming'] },
-    })
-
-    expect(response.status).toBe(401)
-  })
-
-  it('replaces categories when categories are provided', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce({
-        ...OWNED_ITEM_ROW,
-        sources: [],
-        itemCategories: [
-          { itemId: OWNED_ITEM_ROW.id, categoryId: CATEGORY_ONE.id, assignedAt: new Date(), category: CATEGORY_ONE },
-          { itemId: OWNED_ITEM_ROW.id, categoryId: CATEGORY_TWO.id, assignedAt: new Date(), category: CATEGORY_TWO },
-        ],
-        itemTags: [],
-      } as never)
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE, CATEGORY_TWO] as never)
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { categories: [CATEGORY_ONE.id, CATEGORY_TWO.id] },
-    })
-
-    const body = await response.json() as { item: { categories: { slug: string }[] } }
-    expect(response.status).toBe(200)
-    expect(body.item.categories.map((c) => c.slug)).toEqual(expect.arrayContaining(['electronics', 'mode']))
-  })
-
-  it('returns 404 CATEGORY_NOT_FOUND when a categoryId does not exist', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(OWNED_ITEM_ROW)
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { categories: [CATEGORY_ONE.id, CATEGORY_TWO.id] },
-    })
-
-    const body = await response.json() as { code: string }
-    expect(response.status).toBe(404)
-    expect(body.code).toBe('CATEGORY_NOT_FOUND')
-  })
-
-  it('accepts tags and categories together in one PATCH', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce({
-        ...OWNED_ITEM_ROW,
-        sources: [],
-        itemCategories: [
-          { itemId: OWNED_ITEM_ROW.id, categoryId: CATEGORY_ONE.id, assignedAt: new Date(), category: CATEGORY_ONE },
-        ],
-        itemTags: [
-          { itemId: OWNED_ITEM_ROW.id, tagId: TAG_GAMING_ROW.id, assignedAt: new Date(), tag: TAG_GAMING_ROW },
-        ],
-      } as never)
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
-    mockUpdateItemTagsTransaction([TAG_GAMING_ROW])
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { tags: ['Gaming'], categories: [CATEGORY_ONE.id] },
-    })
-
-    const body = await response.json() as { item: { tags: { slug: string }[]; categories: { slug: string }[] } }
-    expect(response.status).toBe(200)
-    expect(body.item.tags.map((t) => t.slug)).toEqual(['gaming'])
-    expect(body.item.categories.map((c) => c.slug)).toEqual(['electronics'])
-  })
-
-  it('renames an item when only name is sent', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const renamed = { ...OWNED_ITEM_ROW, name: 'Renamed Item' }
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce({ ...renamed, sources: [], itemCategories: [], itemTags: [] } as never)
-    mockUpdateItemTagsTransaction([])
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { name: 'Renamed Item' },
-    })
-
-    const body = await response.json() as { item: { name: string; tags: unknown[]; categories: unknown[] } }
-    expect(response.status).toBe(200)
-    expect(body.item.name).toBe('Renamed Item')
-    expect(body.item.tags).toEqual([])
-    expect(body.item.categories).toEqual([])
-  })
-
-  it('updates description when only description is sent', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const updated = { ...OWNED_ITEM_ROW, description: 'A new description' }
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce({ ...updated, sources: [], itemCategories: [], itemTags: [] } as never)
-    mockUpdateItemTagsTransaction([])
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { description: 'A new description' },
-    })
-
-    const body = await response.json() as { item: { description: string | null } }
-    expect(response.status).toBe(200)
-    expect(body.item.description).toBe('A new description')
-  })
-
-  it('clears description when description: null is sent', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce({ ...OWNED_ITEM_ROW, description: null, sources: [], itemCategories: [], itemTags: [] } as never)
-    mockUpdateItemTagsTransaction([])
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { description: null },
-    })
-
-    const body = await response.json() as { item: { description: string | null } }
-    expect(response.status).toBe(200)
-    expect(body.item.description).toBeNull()
-  })
-
-  it('returns 422 when imageUrl is sent (external image URLs are not accepted)', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { imageUrl: 'https://example.com/img.jpg' },
-    })
-
-    expect(response.status).toBe(422)
-    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
-  })
-
-  it('updates name and tags together', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce({
-        ...OWNED_ITEM_ROW,
-        name: 'Renamed',
-        sources: [],
-        itemCategories: [],
-        itemTags: [{ itemId: OWNED_ITEM_ROW.id, tagId: TAG_GAMING_ROW.id, assignedAt: new Date(), tag: TAG_GAMING_ROW }],
-      } as never)
-    mockUpdateItemTagsTransaction([TAG_GAMING_ROW])
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { name: 'Renamed', tags: ['Gaming'] },
-    })
-
-    const body = await response.json() as { item: { name: string; tags: { slug: string }[] } }
-    expect(response.status).toBe(200)
-    expect(body.item.name).toBe('Renamed')
-    expect(body.item.tags.map((t) => t.slug)).toEqual(['gaming'])
-  })
-
-  it('returns 422 when name is sent as empty string', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { name: '' },
-    })
-
-    expect(response.status).toBe(422)
-  })
-
-  it('returns 422 when an unknown field is sent (strict schema)', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest(`/v1/items/${OWNED_ITEM_ROW.id}`, {
-      method: 'PATCH',
-      token,
-      body: { unknownField: 'value' },
-    })
-
-    expect(response.status).toBe(422)
+    expect(vi.mocked(db.query.items.findFirst)).not.toHaveBeenCalled()
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
   })
 })
 
@@ -934,14 +688,21 @@ describe('items mapper hydrates tags', () => {
       ...ITEM_ROW,
       sources: [],
       itemCategories: [],
+      trendingScore: 0,
       itemTags: [
-        { itemId: ITEM_ROW.id, tagId: TAG_GAMING_ROW.id, assignedAt: new Date(), tag: TAG_GAMING_ROW },
+        {
+          itemId: ITEM_ROW.id,
+          tagId: TAG_GAMING_ROW.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          tag: TAG_GAMING_ROW,
+        },
       ],
     } as never)
 
     const response = await apiRequest(`/v1/items/${ITEM_ROW.id}`)
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       item: { tags: { slug: string; name: string }[] }
     }
     expect(response.status).toBe(200)
@@ -955,589 +716,301 @@ describe('items mapper hydrates tags', () => {
         ...ITEM_ROW,
         sources: [],
         itemCategories: [],
+        trendingScore: 0,
         itemTags: [
-          { itemId: ITEM_ROW.id, tagId: TAG_READING_ROW.id, assignedAt: new Date(), tag: TAG_READING_ROW },
+          {
+            itemId: ITEM_ROW.id,
+            tagId: TAG_READING_ROW.id,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            tag: TAG_READING_ROW,
+          },
         ],
       },
     ] as never)
-    mockCountAllChain(1)
+    mockCountChain(1)
 
     const response = await apiRequest('/v1/items')
 
-    const body = await response.json() as { items: { tags: { slug: string }[] }[] }
+    const body = (await response.json()) as { items: { tags: { slug: string }[] }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.tags[0]?.slug).toBe('reading')
   })
 })
 
-const NEW_IMAGE_ROW = {
-  id: '00000000-0000-0000-0000-00000000b001',
-  hash: 'b'.repeat(64),
-  fileKey: 'bb/bb/' + 'b'.repeat(64),
-  mime: 'image/png',
-  sizeBytes: 4,
-  width: 640,
-  height: 480,
-  uploadedBy: OWNER_USER.id,
-  createdAt: new Date('2024-05-01'),
-  updatedAt: new Date('2024-05-01'),
-}
+describe('POST /v1/items/from-url', () => {
+  const AUTH_USER = makeAdminUser({ id: '00000000-0000-0000-0000-000000000060', role: 'user' })
+  const SCRAPED_URL = 'https://tiny-shop.example/product/42'
+  const SCRAPED_HOST = 'tiny-shop.example'
+  const SCRAPED_IMAGE_URL = 'https://cdn.tiny-shop.example/42.jpg'
+  const SUBMITTED_URL =
+    'https://amazon.fr/Casque-Audio/dp/B08N5WRWNW/ref=sr_1_1?tag=other-21&utm_source=news'
+  const CANONICAL_URL = 'https://www.amazon.fr/dp/B08N5WRWNW'
+  const EMPTY_PAGE = { title: null, priceAmount: null, priceCurrency: null, imageUrl: null }
+  const AMAZON_FR_SHOP_ROW = { ...SHOP_ROW, domain: 'amazon.fr' }
 
-const PREVIOUS_IMAGE_ID = '00000000-0000-0000-0000-00000000b000'
-const IMAGE_BUFFER = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-const UPLOAD_BODY_LIMIT_OVERFLOW_BYTES = 64 * 1024 + 1
-
-interface ItemImageBody {
-  item: {
-    id: string
-    imageId: string | null
-    image: { id: string; urls: { sm: string; md: string; lg: string } } | null
+  const IMAGE_ROW = {
+    id: '00000000-0000-0000-0000-00000000b001',
+    hash: 'b'.repeat(64),
+    fileKey: 'bb/bb/' + 'b'.repeat(64),
+    mime: 'image/png',
+    sizeBytes: 4,
+    width: 640,
+    height: 480,
+    uploadedBy: AUTH_USER.id,
+    createdAt: new Date('2024-05-01'),
+    updatedAt: new Date('2024-05-01'),
   }
-}
 
-interface ErrorBody {
-  code: string
-  metadata: { issues?: { path: string; message: string; code: string }[] }
-}
+  interface ErrorBody {
+    code: string
+    metadata: { issues?: { path: string }[] }
+  }
 
-interface ItemWriteSpies {
-  values: ReturnType<typeof vi.fn>
-  set: ReturnType<typeof vi.fn>
-}
+  function mockAuthChain(): void {
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(AUTH_USER.id))
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(AUTH_USER)
+  }
 
-function mockItemWriteTransaction(writtenRow: unknown): ItemWriteSpies {
-  const values = vi.fn().mockReturnValue({
-    returning: vi.fn().mockResolvedValue(writtenRow === undefined ? [] : [writtenRow]),
-    onConflictDoNothing: vi.fn().mockResolvedValue([]),
-  })
-  const set = vi.fn().mockReturnValue({
-    where: vi.fn().mockReturnValue({
-      returning: vi.fn().mockResolvedValue(writtenRow === undefined ? [] : [writtenRow]),
-    }),
-  })
-  vi.mocked(db.transaction).mockImplementationOnce((callback) => {
-    const tx = {
-      insert: vi.fn().mockReturnValue({ values }),
-      update: vi.fn().mockReturnValue({ set }),
-      delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
-      query: { tags: { findMany: vi.fn().mockResolvedValue([TAG_GAMING_ROW]) } },
-    }
-    return callback(tx as never)
-  })
-  return { values, set }
-}
+  function mockUrlHolder(source: object, item: object = { ...ITEM_ROW, image: null }): void {
+    vi.mocked(db.query.shops.findMany).mockResolvedValueOnce([AMAZON_FR_SHOP_ROW] as never)
+    vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce({
+      ...SOURCE_ROW,
+      shopId: AMAZON_FR_SHOP_ROW.id,
+      sourceUrl: CANONICAL_URL,
+      shop: AMAZON_FR_SHOP_ROW,
+      item,
+      ...source,
+    } as never)
+  }
 
-function hydrated(row: object, image: typeof NEW_IMAGE_ROW | null): object {
-  return { ...row, image, sources: [], itemCategories: [], itemTags: [] }
-}
+  async function postFromUrl(body: unknown): Promise<Response> {
+    const token = await generateTestToken(AUTH_USER.id)
+    return apiRequest('/v1/items/from-url', { method: 'POST', token, body })
+  }
 
-async function sendMultipartForm(path: string, method: string, token: string, form: FormData): Promise<Response> {
-  return app.request(path, { method, headers: { Authorization: `Bearer ${token}` }, body: form })
-}
+  async function draftOf(response: Response): Promise<Record<string, unknown>> {
+    return itemsPreviewFromUrlResponseSchema.parse(await response.json()).draft
+  }
 
-function imageBlob(buffer: Buffer = IMAGE_BUFFER): Blob {
-  return new Blob([new Uint8Array(buffer)], { type: 'image/png' })
-}
-
-describe('POST /v1/items — multipart image upload', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(OWNER_ACCESS_TOKEN_ENTRY)
-    mockProcessImage.mockResolvedValue({ image: NEW_IMAGE_ROW })
-  })
-
-  it('returns 201 with the uploaded image linked to the item', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const createdRow = { ...OWNED_ITEM_ROW, imageId: NEW_IMAGE_ROW.id }
-    const spies = mockItemWriteTransaction(createdRow)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(hydrated(createdRow, NEW_IMAGE_ROW) as never)
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: IMAGE_BUFFER },
-    })
-
-    const body = await response.json() as ItemImageBody
-    itemsCreateResponseSchema.parse(body)
-    expect(response.status).toBe(201)
-    expect(body.item.imageId).toBe(NEW_IMAGE_ROW.id)
-    expect(body.item.image?.urls.sm).toContain('-300.webp')
-    expect(body.item.image?.urls.md).toContain('-800.webp')
-    expect(body.item.image?.urls.lg).toContain('-1600.webp')
-    expect(mockProcessImage).toHaveBeenCalledWith(expect.any(Buffer), OWNER_USER.id)
-    expect(spies.values).toHaveBeenCalledWith(expect.objectContaining({
-      imageId: NEW_IMAGE_ROW.id,
-      createdByUserId: OWNER_USER.id,
-    }))
-  })
-
-  it('persists JSON-encoded tags and categories sent as multipart string fields', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
-    const spies = mockItemWriteTransaction(OWNED_ITEM_ROW)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(hydrated(OWNED_ITEM_ROW, NEW_IMAGE_ROW) as never)
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: {
-        name: 'Nintendo Switch',
-        description: 'Console',
-        tags: '["Gaming","a,b"]',
-        categories: JSON.stringify([CATEGORY_ONE.id]),
-      },
-      image: { buffer: IMAGE_BUFFER },
-    })
-
-    expect(response.status).toBe(201)
-    expect(spies.values).toHaveBeenCalledWith(expect.objectContaining({ description: 'Console' }))
-    expect(spies.values).toHaveBeenCalledWith(expect.arrayContaining([
-      expect.objectContaining({ slug: 'gaming' }),
-    ]))
-    expect(spies.values).toHaveBeenCalledWith([{ itemId: OWNED_ITEM_ROW.id, categoryId: CATEGORY_ONE.id }])
-  })
-
-  it('returns 201 with imageId and image null when no image part is sent', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const spies = mockItemWriteTransaction(OWNED_ITEM_ROW)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(hydrated(OWNED_ITEM_ROW, null) as never)
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-    })
-
-    const body = await response.json() as ItemImageBody
-    expect(response.status).toBe(201)
-    expect(body.item.imageId).toBeNull()
-    expect(body.item.image).toBeNull()
-    expect(mockProcessImage).not.toHaveBeenCalled()
-    expect(spies.values).toHaveBeenCalledWith(expect.objectContaining({ imageId: null }))
-  })
-
-  it.each([
-    ['multipart', true],
-    ['JSON', false],
-  ])('returns 422 when imageUrl is sent (%s) — only uploaded images are accepted', async (_label, isMultipart) => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const imageUrl = 'https://cdn.example.com/a.png'
-
-    const response = isMultipart
-      ? await apiMultipartRequest('/v1/items', { method: 'POST', token, fields: { name: 'Nintendo Switch', imageUrl } })
-      : await apiRequest('/v1/items', { method: 'POST', token, body: { name: 'Nintendo Switch', imageUrl } })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(422)
-    expect(body.metadata.issues?.[0]?.code).toBe('unrecognized_keys')
-    expect(mockProcessImage).not.toHaveBeenCalled()
-    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
-  })
-
-  it('returns 422 with a {path, message, code} issue when tags is not valid JSON', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch', tags: 'gaming,reading' },
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(422)
-    expect(body.code).toBe(ErrorCode.UNPROCESSABLE_ENTITY)
-    expect(body.metadata.issues).toEqual([
-      { path: 'tags', message: 'Expected a JSON-encoded value', code: 'custom' },
-    ])
-    expect(mockProcessImage).not.toHaveBeenCalled()
-  })
-
-  it('returns 422 when tags decodes to a non-array JSON value', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch', tags: '"gaming"' },
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(422)
-    expect(body.metadata.issues?.[0]?.path).toBe('tags')
-  })
-
-  it('returns 422 instead of dropping array keys (tags[]) and repeated keys', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const form = new FormData()
-    form.append('name', 'Nintendo Switch')
-    form.append('tags[]', 'gaming')
-    form.append('description', 'one')
-    form.append('description', 'two')
-
-    const response = await sendMultipartForm('/v1/items', 'POST', token, form)
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(422)
-    expect(body.metadata.issues?.map((issue) => issue.path)).toEqual(['tags[]', 'description'])
-  })
-
-  it('returns 422 when a file is sent under a non-image key', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const form = new FormData()
-    form.append('name', 'Nintendo Switch')
-    form.append('avatar', imageBlob(), 'avatar.png')
-
-    const response = await sendMultipartForm('/v1/items', 'POST', token, form)
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(422)
-    expect(body.metadata.issues?.[0]?.path).toBe('avatar')
-    expect(mockProcessImage).not.toHaveBeenCalled()
-  })
-
-  it('returns 422 when an unknown multipart field is sent (strict schema)', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch', imageId: NEW_IMAGE_ROW.id },
-    })
-
-    expect(response.status).toBe(422)
-  })
-
-  it('returns 422 with the validationErrorHandler issue shape on an invalid JSON body', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiRequest('/v1/items', { method: 'POST', token, body: { description: 'x' } })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(422)
-    expect(body.metadata.issues?.[0]).toEqual({ path: 'name', message: expect.any(String) as string, code: 'invalid_type' })
-  })
-
-  it('returns 400 INVALID_IMAGE_TYPE when the sniffed MIME is not allowed', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    mockProcessImage.mockResolvedValueOnce({ errorCode: ErrorCode.INVALID_IMAGE_TYPE })
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: Buffer.from('plain text'), filename: 'fake.jpg', contentType: 'image/jpeg' },
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(400)
-    expect(body.code).toBe(ErrorCode.INVALID_IMAGE_TYPE)
-    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
-  })
-
-  it('returns 400 INVALID_IMAGE when the image part is empty', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: Buffer.alloc(0) },
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(400)
-    expect(body.code).toBe(ErrorCode.INVALID_IMAGE)
-    expect(mockProcessImage).not.toHaveBeenCalled()
-  })
-
-  it('returns 413 PAYLOAD_TOO_LARGE when the pipeline rejects an oversized image', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    mockProcessImage.mockResolvedValueOnce({ errorCode: ErrorCode.PAYLOAD_TOO_LARGE })
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: IMAGE_BUFFER },
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(413)
-    expect(body.code).toBe(ErrorCode.PAYLOAD_TOO_LARGE)
-  })
-
-  it('returns 413 PAYLOAD_TOO_LARGE from the body limit before parsing the multipart body', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const oversized = Buffer.alloc(env.UPLOADS_MAX_SIZE_BYTES + UPLOAD_BODY_LIMIT_OVERFLOW_BYTES)
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: oversized },
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(413)
-    expect(body.code).toBe(ErrorCode.PAYLOAD_TOO_LARGE)
-    expect(mockProcessImage).not.toHaveBeenCalled()
-  })
-
-  it('returns 400 BAD_REQUEST on a malformed multipart body', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await app.request('/v1/items', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'multipart/form-data; boundary=missing',
-      },
-      body: 'not a multipart payload',
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(400)
-    expect(body.code).toBe(ErrorCode.BAD_REQUEST)
-  })
-
-  it('returns 401 when not authenticated', async () => {
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: IMAGE_BUFFER },
-    })
-
-    expect(response.status).toBe(401)
-    expect(mockProcessImage).not.toHaveBeenCalled()
-  })
-
-  it('deletes the new images row when the item transaction throws', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.transaction).mockRejectedValueOnce(new Error('insert failed'))
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: IMAGE_BUFFER },
-    })
-
-    expect(response.status).toBe(500)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
-    expect(vi.mocked(db.query.items.findFirst)).not.toHaveBeenCalled()
-  })
-
-  it('deletes the new images row when the item insert returns no row', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    mockItemWriteTransaction(undefined)
-
-    const response = await apiMultipartRequest('/v1/items', {
-      method: 'POST',
-      token,
-      fields: { name: 'Nintendo Switch' },
-      image: { buffer: IMAGE_BUFFER },
-    })
-
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(500)
-    expect(body.code).toBe(ErrorCode.INTERNAL_ERROR)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
-  })
-})
-
-describe('PATCH /v1/items/:id — image replace / clear', () => {
-  const ITEM_WITH_IMAGE_ROW = { ...OWNED_ITEM_ROW, imageId: PREVIOUS_IMAGE_ID }
-  const PATH = `/v1/items/${OWNED_ITEM_ROW.id}`
+  function expectNothingWritten(): void {
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled()
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+    expect(mockDownloadPublicImage).not.toHaveBeenCalled()
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(OWNER_ACCESS_TOKEN_ENTRY)
-    mockProcessImage.mockResolvedValue({ image: NEW_IMAGE_ROW })
+    mockScrapeProduct.mockResolvedValue(EMPTY_PAGE)
   })
 
-  it('sets the uploaded image on an item without image', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const updatedRow = { ...OWNED_ITEM_ROW, imageId: NEW_IMAGE_ROW.id }
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(OWNED_ITEM_ROW)
-      .mockResolvedValueOnce(hydrated(updatedRow, NEW_IMAGE_ROW) as never)
-    const spies = mockItemWriteTransaction(updatedRow)
+  it('returns 200 with a draft from the scraped title, image and price, and writes nothing', async () => {
+    mockAuthChain()
+    mockScrapeProduct.mockResolvedValueOnce({
+      title: '  Wireless\n  headphones ',
+      priceAmount: '129,9',
+      priceCurrency: 'usd',
+      imageUrl: SCRAPED_IMAGE_URL,
+    })
 
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
-    const body = await response.json() as ItemImageBody
-    itemsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
-    expect(body.item.image?.urls.md).toContain('-800.webp')
-    expect(spies.set).toHaveBeenCalledWith({ imageId: NEW_IMAGE_ROW.id })
-    expect(vi.mocked(db.delete)).not.toHaveBeenCalled()
+    expect(await draftOf(response)).toEqual({
+      name: 'Wireless headphones',
+      sourceUrl: SCRAPED_URL,
+      price: '129.9',
+      currency: 'USD',
+      imageUrl: SCRAPED_IMAGE_URL,
+    })
+    expect(mockScrapeProduct).toHaveBeenCalledWith(new URL(SCRAPED_URL))
+    expectNothingWritten()
   })
 
-  it('replaces an uploaded image and deletes the previous images row', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const updatedRow = { ...OWNED_ITEM_ROW, imageId: NEW_IMAGE_ROW.id }
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(ITEM_WITH_IMAGE_ROW)
-      .mockResolvedValueOnce(hydrated(updatedRow, NEW_IMAGE_ROW) as never)
-    mockItemWriteTransaction(updatedRow)
+  it('does not depend on any list and checks no list access', async () => {
+    mockAuthChain()
 
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
-    const body = await response.json() as ItemImageBody
     expect(response.status).toBe(200)
-    expect(body.item.imageId).toBe(NEW_IMAGE_ROW.id)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
+    expect(vi.mocked(db.query.lists.findFirst)).not.toHaveBeenCalled()
+  })
+
+  it('answers a draft that POST /v1/lists/:id/items accepts unchanged', async () => {
+    mockAuthChain()
+    mockScrapeProduct.mockResolvedValueOnce({
+      ...EMPTY_PAGE,
+      title: 'Lamp',
+      imageUrl: SCRAPED_IMAGE_URL,
+    })
+
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
+
+    expect(listsAddItemRequestSchema.safeParse(draft).success).toBe(true)
+  })
+
+  it('returns a minimal draft named after the shop host when the page cannot be scraped', async () => {
+    mockAuthChain()
+
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
+
+    expect(response.status).toBe(200)
+    expect(await draftOf(response)).toEqual({
+      name: SCRAPED_HOST,
+      sourceUrl: SCRAPED_URL,
+      currency: 'EUR',
+    })
+    expectNothingWritten()
+  })
+
+  it('leaves out a scraped image URL that is not a valid https image URL', async () => {
+    mockAuthChain()
+    const overlong = `https://cdn.tiny-shop.example/${'a'.repeat(MAX_SOURCE_URL_LENGTH)}`
+    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, title: 'Lamp', imageUrl: overlong })
+
+    expect(await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).not.toHaveProperty(
+      'imageUrl',
+    )
   })
 
   it.each([
-    ['multipart', true],
-    ['JSON', false],
-  ])('clears the uploaded image with clearImage=true (%s) and deletes the previous row', async (_label, isMultipart) => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const updatedRow = { ...OWNED_ITEM_ROW, imageId: null }
-    vi.mocked(db.query.items.findFirst)
-      .mockResolvedValueOnce(ITEM_WITH_IMAGE_ROW)
-      .mockResolvedValueOnce(hydrated(updatedRow, null) as never)
-    const spies = mockItemWriteTransaction(updatedRow)
+    { case: 'no currency', priceAmount: '19.99', priceCurrency: null },
+    { case: 'an unsupported currency', priceAmount: '19.99', priceCurrency: 'XYZ' },
+    { case: 'a malformed amount', priceAmount: '12,345.678', priceCurrency: 'EUR' },
+    { case: 'an ambiguous dotted thousands amount', priceAmount: '1.299', priceCurrency: 'EUR' },
+  ])('leaves out a scraped price with $case', async ({ priceAmount, priceCurrency }) => {
+    mockAuthChain()
+    mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency })
 
-    const response = isMultipart
-      ? await apiMultipartRequest(PATH, { method: 'PATCH', token, fields: { clearImage: 'true' } })
-      : await apiRequest(PATH, { method: 'PATCH', token, body: { clearImage: true } })
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
 
-    const body = await response.json() as ItemImageBody
-    expect(response.status).toBe(200)
-    expect(body.item.imageId).toBeNull()
-    expect(body.item.image).toBeNull()
-    expect(spies.set).toHaveBeenCalledWith({ imageId: null })
-    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
-    expect(mockProcessImage).not.toHaveBeenCalled()
+    expect(draft).not.toHaveProperty('price')
+    expect(draft.currency).toBe('EUR')
   })
 
-  it('returns 422 NO_FIELDS_TO_UPDATE when only clearImage=false is sent', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
+  it.each([
+    { priceAmount: '1299.99', expected: '1299.99' },
+    { priceAmount: ' 19,9 ', expected: '19.9' },
+    { priceAmount: '1 299,99', expected: '1299.99' },
+    { priceAmount: '1 299,99', expected: '1299.99' },
+    { priceAmount: '1.299,99', expected: '1299.99' },
+    { priceAmount: '1,299.99', expected: '1299.99' },
+    { priceAmount: '1,299', expected: '1299' },
+  ])(
+    'normalizes the scraped price $priceAmount to $expected',
+    async ({ priceAmount, expected }) => {
+      mockAuthChain()
+      mockScrapeProduct.mockResolvedValueOnce({ ...EMPTY_PAGE, priceAmount, priceCurrency: 'EUR' })
 
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, fields: { clearImage: 'false' } })
+      expect((await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))).price).toBe(expected)
+    },
+  )
 
-    const body = await response.json() as ErrorBody
-    expect(response.status).toBe(422)
-    expect(body.code).toBe(ErrorCode.NO_FIELDS_TO_UPDATE)
-  })
-
-  it('returns 422 IMAGE_AND_CLEAR_CONFLICT when image and clearImage=true are both sent', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-
-    const response = await apiMultipartRequest(PATH, {
-      method: 'PATCH',
-      token,
-      fields: { clearImage: 'true' },
-      image: { buffer: IMAGE_BUFFER },
+  it('truncates a scraped title to the maximum item name length', async () => {
+    mockAuthChain()
+    mockScrapeProduct.mockResolvedValueOnce({
+      ...EMPTY_PAGE,
+      title: '🎧'.repeat(MAX_ITEM_NAME_LENGTH + 10),
     })
 
-    const body = await response.json() as ErrorBody
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SCRAPED_URL }))
+
+    expect(draft.name).toBe('🎧'.repeat(MAX_ITEM_NAME_LENGTH))
+  })
+
+  it('drafts the item already known by the normalized URL without scraping the page', async () => {
+    mockAuthChain()
+    mockUrlHolder({ price: '19.90', currency: 'GBP' })
+
+    const response = await postFromUrl({ sourceUrl: SUBMITTED_URL })
+
+    expect(response.status).toBe(200)
+    expect(await draftOf(response)).toEqual({
+      name: ITEM_ROW.name,
+      sourceUrl: SUBMITTED_URL,
+      price: '19.90',
+      currency: 'GBP',
+    })
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
+    expectNothingWritten()
+  })
+
+  it('drafts a known item with the https URL of its stored image', async () => {
+    const uploadsBaseUrl = env.UPLOADS_PUBLIC_BASE_URL
+    env.UPLOADS_PUBLIC_BASE_URL = 'https://cdn.keimelion.test/uploads'
+    mockAuthChain()
+    mockUrlHolder({}, { ...ITEM_ROW, imageId: IMAGE_ROW.id, image: IMAGE_ROW })
+
+    const draft = await draftOf(await postFromUrl({ sourceUrl: SUBMITTED_URL }))
+    env.UPLOADS_PUBLIC_BASE_URL = uploadsBaseUrl
+
+    expect(draft.imageUrl).toBe(`https://cdn.keimelion.test/uploads/${IMAGE_ROW.fileKey}-1600.webp`)
+  })
+
+  it.each([
+    'not a url',
+    'http://tiny-shop.example/product/42',
+    'ftp://tiny-shop.example/product/42',
+    'javascript:alert(1)',
+    'data:text/html,hello',
+  ])('returns 422 without scraping for the URL %s', async (sourceUrl) => {
+    mockAuthChain()
+
+    const response = await postFromUrl({ sourceUrl })
+
+    const body = (await response.json()) as ErrorBody
     expect(response.status).toBe(422)
-    expect(body.code).toBe(ErrorCode.IMAGE_AND_CLEAR_CONFLICT)
-    expect(mockProcessImage).not.toHaveBeenCalled()
-    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+    expect(body.metadata.issues?.[0]?.path).toBe('sourceUrl')
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
-  it('returns 403 for a non-owner without processing the image', async () => {
-    const token = await generateTestToken(OTHER_USER_ID)
-    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(makeAccessTokenEntry(OTHER_USER_ID))
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...OWNER_USER, id: OTHER_USER_ID } as never)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(OWNED_ITEM_ROW)
+  it('returns 422 when the URL is missing or extra keys are sent', async () => {
+    mockAuthChain()
+    mockAuthChain()
 
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
+    const missing = await postFromUrl({})
+    const extra = await postFromUrl({ sourceUrl: SCRAPED_URL, name: 'x' })
 
-    expect(response.status).toBe(403)
-    expect(mockProcessImage).not.toHaveBeenCalled()
+    expect(missing.status).toBe(422)
+    expect(extra.status).toBe(422)
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
-  it('returns 403 when the item creator was deleted (createdByUserId NULL)', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({ ...OWNED_ITEM_ROW, createdByUserId: null })
+  it('returns 500 when the source URL lookup fails', async () => {
+    mockAuthChain()
+    vi.mocked(db.query.itemSources.findFirst).mockRejectedValueOnce(new Error('connection lost'))
 
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
+    const response = await postFromUrl({ sourceUrl: SCRAPED_URL })
 
-    expect(response.status).toBe(403)
-    expect(mockProcessImage).not.toHaveBeenCalled()
-  })
-
-  it('returns 404 for an unknown item without processing the image', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(undefined)
-
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
-
-    expect(response.status).toBe(404)
-    expect(mockProcessImage).not.toHaveBeenCalled()
+    expect(response.status).toBe(500)
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
   it('returns 401 when not authenticated', async () => {
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', image: { buffer: IMAGE_BUFFER } })
+    const response = await apiRequest('/v1/items/from-url', {
+      method: 'POST',
+      body: { sourceUrl: SCRAPED_URL },
+    })
 
     expect(response.status).toBe(401)
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 
-  it('rolls back the new image and keeps the previous one when the transaction throws', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(ITEM_WITH_IMAGE_ROW)
-    vi.mocked(db.transaction).mockRejectedValueOnce(new Error('update failed'))
+  it('no longer serves the list-scoped route POST /v1/lists/:id/items/from-url', async () => {
+    mockAuthChain()
 
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
+    const token = await generateTestToken(AUTH_USER.id)
 
-    expect(response.status).toBe(500)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
-  })
-
-  it('rolls back the new image when the item vanished before the update', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(ITEM_WITH_IMAGE_ROW)
-    mockItemWriteTransaction(undefined)
-
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
+    const response = await apiRequest(
+      '/v1/lists/00000000-0000-0000-0000-000000000010/items/from-url',
+      {
+        method: 'POST',
+        token,
+        body: { sourceUrl: SCRAPED_URL },
+      },
+    )
 
     expect(response.status).toBe(404)
-    expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(1)
-  })
-
-  it('returns 413 PAYLOAD_TOO_LARGE from the body limit', async () => {
-    const token = await generateTestToken(OWNER_USER.id)
-    mockOwnerAuth()
-    const oversized = Buffer.alloc(env.UPLOADS_MAX_SIZE_BYTES + UPLOAD_BODY_LIMIT_OVERFLOW_BYTES)
-
-    const response = await apiMultipartRequest(PATH, { method: 'PATCH', token, image: { buffer: oversized } })
-
-    expect(response.status).toBe(413)
-    expect(vi.mocked(db.query.items.findFirst)).not.toHaveBeenCalled()
+    expect(mockScrapeProduct).not.toHaveBeenCalled()
   })
 })

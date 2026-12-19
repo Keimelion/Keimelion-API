@@ -1,29 +1,46 @@
-import { and, count, eq, inArray, isNull } from 'drizzle-orm'
+import { and, count, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import { db } from '../../db/client.js'
+import type { DbTransaction } from '../../db/client.js'
 import { users } from '../../db/entities/users/users.schema.js'
 import { reservations } from '../../db/entities/reservations/reservations.schema.js'
-import { listItems } from '../../db/entities/list-items/list-items.schema.js'
-import { lists } from '../../db/entities/lists/lists.schema.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import {
   userReservationsEntity,
   type UserReservationsSortField,
 } from '../../db/entities/reservations/reservations.repository.js'
 import { getOffset } from '../../shared/utils/pagination.js'
-import { ListUserRoles } from '@keimelion/sdk/enums'
+import { ListUserRoles, UserStatuses } from '@keimelion/sdk/enums'
+import type { Locale } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
-import { hashPassword } from '../../shared/utils/hash.js'
+import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { UserRowWithAvatar } from '../../shared/types/user.js'
+import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import type { RegisterRequestParsed } from '@keimelion/sdk/schemas'
 import type { ReservationProfileRow } from '../reservations/reservations.types.js'
+import { buildStatusOnAction } from '../../db/entities/users/users.status.js'
 
-type SetPasswordResetTokenFields = Partial<Pick<typeof users.$inferInsert, 'passwordResetToken' | 'passwordResetTokenExpiresAt'>>
-type ResetPasswordFields = Pick<typeof users.$inferInsert, 'passwordHash' | 'passwordResetToken' | 'passwordResetTokenExpiresAt'>
+type SetPasswordResetTokenFields = Partial<
+  Pick<typeof users.$inferInsert, 'passwordResetTokenHash' | 'passwordResetTokenExpiresAt'>
+>
+type ResetPasswordFields = Pick<
+  typeof users.$inferInsert,
+  'passwordHash' | 'passwordResetTokenHash' | 'passwordResetTokenExpiresAt'
+>
 
-type UpdateUserProfileFields = Partial<
-  Pick<typeof users.$inferInsert, 'username' | 'avatarImageId' | 'isMarketingOptedIn' | 'defaultCurrencyCode'>
+export type UpdateUserProfileFields = Partial<
+  Pick<
+    typeof users.$inferInsert,
+    | 'username'
+    | 'firstName'
+    | 'lastName'
+    | 'avatarImageId'
+    | 'isMarketingOptedIn'
+    | 'isGiftReservedEmailOptedIn'
+    | 'locale'
+    | 'defaultCurrencyCode'
+  >
 >
 
 export function findUserByEmail(email: string): Promise<UserRowWithAvatar | undefined> {
@@ -31,77 +48,144 @@ export function findUserByEmail(email: string): Promise<UserRowWithAvatar | unde
 }
 
 export function findUserByEmailVerifyToken(token: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.emailVerifyToken, token) })
+  return db.query.users.findFirst({ where: eq(users.emailVerifyTokenHash, hashSha256Hex(token)) })
+}
+
+export interface NewUserInput extends RegisterRequestParsed {
+  locale: Locale
 }
 
 export async function insertUser(
-  input: RegisterRequestParsed,
+  input: NewUserInput,
   emailVerifyToken: string,
-  avatarImageId: string | null = null,
+  tx?: DbTransaction,
 ): Promise<User | undefined> {
   const passwordHash = await hashPassword(input.password)
-  const emailVerifyTokenExpiresAt = new Date(Date.now() + env.EMAIL_VERIFY_TOKEN_TTL_HOURS * 60 * 60 * 1000)
+  const now = new Date()
 
-  const [user] = await db
+  const [user] = await (tx ?? db)
     .insert(users)
     .values({
       email: input.email,
       username: input.username,
       passwordHash,
       authProvider: 'email',
-      isCgvAccepted: true,
       cgvAcceptedAt: new Date(),
       isMarketingOptedIn: input.isMarketingOptedIn,
+      locale: input.locale,
       ...(input.defaultCurrency !== undefined && { defaultCurrencyCode: input.defaultCurrency }),
-      ...(avatarImageId !== null && { avatarImageId }),
-      emailVerifyToken,
-      emailVerifyTokenExpiresAt,
+      emailVerifyTokenHash: hashSha256Hex(emailVerifyToken),
+      emailVerifyTokenExpiresAt: computeEmailVerifyTokenExpiresAt(now),
+      activatedAt: now,
+      userStatus: UserStatuses.UNVERIFIED,
     })
     .returning()
 
   return user
 }
 
-export async function markEmailAsVerified(userId: string): Promise<void> {
-  await db
+// One atomic statement: only an active, unverified account whose current token was issued before
+// `lastIssuedBefore` gets the new token, which invalidates the previous link. The issue date is
+// derived from the expiry (expiresAt - TTL), so no extra column tracks it.
+export async function renewEmailVerifyToken(
+  email: string,
+  emailVerifyToken: string,
+  lastIssuedBefore: Date,
+): Promise<boolean> {
+  const now = new Date()
+  const renewedRows = await db
     .update(users)
-    .set({ emailVerifiedAt: new Date(), emailVerifyToken: null, emailVerifyTokenExpiresAt: null })
-    .where(eq(users.id, userId))
+    .set({
+      emailVerifyTokenHash: hashSha256Hex(emailVerifyToken),
+      emailVerifyTokenExpiresAt: computeEmailVerifyTokenExpiresAt(now),
+    })
+    .where(
+      and(
+        eq(users.email, email),
+        isNull(users.emailVerifiedAt),
+        isNull(users.deletedAt),
+        isNull(users.bannedAt),
+        or(
+          isNull(users.emailVerifyTokenExpiresAt),
+          lt(users.emailVerifyTokenExpiresAt, computeEmailVerifyTokenExpiresAt(lastIssuedBefore)),
+        ),
+      ),
+    )
+    .returning({ id: users.id })
+  return renewedRows.length > 0
 }
 
-export async function updateLastActiveAt(userId: string): Promise<void> {
-  await db.update(users).set({ lastActiveAt: new Date() }).where(eq(users.id, userId))
+// The token is kept until it expires so a used link keeps answering (idempotent verify-email): any
+// write that clears emailVerifiedAt must spread CLEARED_EMAIL_VERIFY_TOKEN, or the kept link re-verifies.
+// Guarded on an unverified account: a concurrent use of the same link changes nothing.
+// Resolves whether this call verified the email.
+export async function markEmailAsVerified(userId: string): Promise<boolean> {
+  const now = new Date()
+  const verifiedRows = await db
+    .update(users)
+    .set({
+      emailVerifiedAt: now,
+      lastActiveAt: now,
+      userStatus: buildStatusOnAction({ verifiesEmail: true }),
+    })
+    .where(and(eq(users.id, userId), isNull(users.emailVerifiedAt)))
+    .returning({ id: users.id })
+  return verifiedRows.length > 0
+}
+
+// Only fills a locale the user never chose: a concurrent explicit choice always wins
+export async function setUserLocaleIfUnset(userId: string, locale: Locale): Promise<void> {
+  await db
+    .update(users)
+    .set({ locale })
+    .where(and(eq(users.id, userId), isNull(users.locale)))
 }
 
 export async function updateUserProfile(
   userId: string,
   input: UpdateUserProfileFields,
 ): Promise<User | undefined> {
-  const [user] = await db
-    .update(users)
-    .set(input)
-    .where(eq(users.id, userId))
-    .returning()
+  const [user] = await db.update(users).set(input).where(eq(users.id, userId)).returning()
 
   return user
 }
 
 export function findUserByPasswordResetToken(tokenHash: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.passwordResetToken, tokenHash) })
+  return db.query.users.findFirst({ where: eq(users.passwordResetTokenHash, tokenHash) })
 }
 
-export async function setPasswordResetToken(userId: string, input: SetPasswordResetTokenFields): Promise<void> {
+export async function setPasswordResetToken(
+  userId: string,
+  input: SetPasswordResetTokenFields,
+): Promise<void> {
   await db.update(users).set(input).where(eq(users.id, userId))
 }
 
+// Setting a password through a reset link activates a pending staff account; an activated account
+// keeps its first activation date.
 export async function resetUserPassword(userId: string, input: ResetPasswordFields): Promise<void> {
-  await db.update(users).set(input).where(eq(users.id, userId))
+  const now = new Date()
+  await db
+    .update(users)
+    .set({
+      ...input,
+      activatedAt: sql`COALESCE(${users.activatedAt}, ${now.toISOString()}::timestamptz)`,
+      lastActiveAt: now,
+      userStatus: buildStatusOnAction({ activatesAccount: true }),
+    })
+    .where(eq(users.id, userId))
 }
 
 const MY_RESERVATIONS_HYDRATION = {
   listItem: {
     with: {
-      item: { with: { image: true } },
+      item: {
+        with: {
+          image: true,
+          sources: { with: { shop: true } },
+          itemCategories: { with: { category: { with: { translations: true } } } },
+        },
+      },
       list: {
         with: {
           listUsers: {
@@ -115,18 +199,6 @@ const MY_RESERVATIONS_HYDRATION = {
   },
 } as const
 
-function myReservationsWhere(userId: string): ReturnType<typeof and> {
-  const activeListItemIds = db
-    .select({ id: listItems.id })
-    .from(listItems)
-    .innerJoin(lists, eq(listItems.listId, lists.id))
-    .where(isNull(lists.deletedAt))
-  return and(
-    eq(reservations.userId, userId),
-    inArray(reservations.listItemId, activeListItemIds),
-  )
-}
-
 export async function findMyReservationsPaged(
   userId: string,
   pagination: PaginationQueryParsed,
@@ -134,7 +206,7 @@ export async function findMyReservationsPaged(
 ): Promise<ReservationProfileRow[]> {
   const offset = getOffset(pagination)
   const rows = await db.query.reservations.findMany({
-    where: myReservationsWhere(userId),
+    where: eq(reservations.userId, userId),
     orderBy: userReservationsEntity.buildOrderBy(sort),
     limit: pagination.limit,
     offset,
@@ -147,6 +219,10 @@ export async function countMyReservations(userId: string): Promise<number> {
   const [row] = await db
     .select({ count: count() })
     .from(reservations)
-    .where(myReservationsWhere(userId))
+    .where(eq(reservations.userId, userId))
   return row?.count ?? 0
+}
+
+function computeEmailVerifyTokenExpiresAt(issuedAt: Date): Date {
+  return new Date(issuedAt.getTime() + env.EMAIL_VERIFY_TOKEN_TTL_HOURS * ONE_HOUR_MS)
 }

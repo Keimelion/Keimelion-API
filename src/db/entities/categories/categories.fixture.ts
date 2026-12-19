@@ -73,8 +73,16 @@ export async function seedCategories(db: typeof Db): Promise<void> {
   }
 
   const allFixtures = [
-    ...ROOT_CATEGORY_FIXTURES.map((fixture) => ({ slug: fixture.slug, fr: fixture.fr, en: fixture.en })),
-    ...CHILD_CATEGORY_FIXTURES.map((fixture) => ({ slug: fixture.slug, fr: fixture.fr, en: fixture.en })),
+    ...ROOT_CATEGORY_FIXTURES.map((fixture) => ({
+      slug: fixture.slug,
+      fr: fixture.fr,
+      en: fixture.en,
+    })),
+    ...CHILD_CATEGORY_FIXTURES.map((fixture) => ({
+      slug: fixture.slug,
+      fr: fixture.fr,
+      en: fixture.en,
+    })),
   ]
 
   const translationValues = allFixtures.flatMap((fixture) => {

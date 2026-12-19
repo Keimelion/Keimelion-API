@@ -6,7 +6,7 @@ import type { ListUserWithUser } from './list.js'
 import { toItemDetail } from './item.js'
 import type { ItemRowWithImage } from './item.js'
 import { toUserDetail } from './user.js'
-import type { ReservationDetailParsed, ReservationListItemSummaryParsed, ReservationListSummaryParsed } from '@keimelion/sdk/schemas'
+import type { ReservationDetailParsed } from '@keimelion/sdk/schemas'
 
 export interface ReservationListRow extends List {
   listUsers: ListUserWithUser[]
@@ -20,10 +20,6 @@ export interface ReservationListItemRow extends ListItem {
 export interface ReservationRowHydrated extends Reservation {
   listItem: ReservationListItemRow
 }
-
-export type ReservationListItemSummary = ReservationListItemSummaryParsed
-
-export type ReservationListSummary = ReservationListSummaryParsed
 
 export type ReservationDetail = ReservationDetailParsed
 

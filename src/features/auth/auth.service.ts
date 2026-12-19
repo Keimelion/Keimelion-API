@@ -1,10 +1,18 @@
 import { randomUUID, randomBytes } from 'crypto'
 import { env } from '../../config/env.js'
+import { db } from '../../db/client.js'
+import type { DbTransaction } from '../../db/client.js'
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
+import type { Locale } from '@keimelion/sdk/enums'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
+import { sendMailInBackground } from '../../shared/mail/mail.background.js'
 import { serviceError } from '../../shared/utils/response.js'
+import { readErrorName } from '../../shared/utils/error.js'
 import { hashPassword, verifyPassword, hashSha256Hex } from '../../shared/utils/hash.js'
 import { logger } from '../../shared/utils/logger.js'
+import { ONE_HOUR_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
+import { buildEmailVerificationEmail } from './emails/email-verification.email.js'
+import { buildPasswordResetEmail } from './emails/password-reset.email.js'
 import { signJwt } from './jwt.service.js'
 import type { JwtPayload } from './jwt.service.js'
 import {
@@ -13,8 +21,10 @@ import {
   findUserByPasswordResetToken,
   insertUser,
   markEmailAsVerified,
+  renewEmailVerifyToken,
   setPasswordResetToken,
   resetUserPassword,
+  setUserLocaleIfUnset,
   updateUserProfile,
 } from '../users/users.repository.js'
 import { processOptionalImage, runWithImageRollback } from '../uploads/images.service.js'
@@ -22,14 +32,28 @@ import { toUserDetail } from '../../shared/types/user.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import {
-  storeTokenAndUpdateActivity,
+  storeSessionAndUpdateActivity,
   revokeTokenAndUpdateActivity,
   rotateRefreshTokenAndIssueAccessToken,
 } from './auth.repository.js'
 import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
-import { insertRefreshToken, findRefreshTokenByHash } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
-import { findUserById } from '../../db/entities/users/users.repository.js'
+import { findRefreshTokenByHash } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
+import { findUserById, findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
+import {
+  consumeExtensionCode,
+  insertExtensionCode,
+} from '../../db/entities/extension-codes/extension-codes.repository.js'
+import { isEmailVerificationOverdue } from '../../db/entities/users/users.email-verification.js'
+import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
+import {
+  EXTENSION_CODE_HEX_LENGTH,
+  EXTENSION_CODE_TTL_SECONDS,
+  RESEND_VERIFICATION_COOLDOWN_SECONDS,
+} from '@keimelion/sdk/schemas'
 import type {
+  ExtensionCodeCreateResponseParsed,
+  ExtensionCodeExchangeRequestParsed,
+  ExtensionCodeExchangeResponseParsed,
   ForgotPasswordRequestParsed,
   ForgotPasswordResponseParsed,
   LoginRequestParsed,
@@ -38,6 +62,8 @@ import type {
   RefreshResponseParsed,
   RegisterRequestParsed,
   RegisterResponseParsed,
+  ResendVerificationRequestParsed,
+  ResendVerificationResponseParsed,
   ResetPasswordRequestParsed,
   ResetPasswordResponseParsed,
   VerifyEmailRequestParsed,
@@ -45,11 +71,25 @@ import type {
 } from '@keimelion/sdk/schemas'
 import type { ServiceResult } from '../../shared/types/service.js'
 
-const PASSWORD_RESET_TOKEN_TTL_MS = 60 * 60 * 1000
+const PASSWORD_RESET_TOKEN_TTL_HOURS = 1
 const REFRESH_TOKEN_BYTE_LENGTH = 32
+const HEX_CHARACTERS_PER_BYTE = 2
+const EXTENSION_CODE_BYTE_LENGTH = EXTENSION_CODE_HEX_LENGTH / HEX_CHARACTERS_PER_BYTE
+const EXTENSION_CODE_TTL_MS = EXTENSION_CODE_TTL_SECONDS * ONE_SECOND_MS
+const PASSWORD_RESET_GENERIC_MESSAGE = 'If this email is registered, a reset link has been sent'
+const VERIFICATION_RESEND_GENERIC_MESSAGE =
+  'If this email belongs to an account awaiting verification, a new verification link has been sent'
+const VERIFICATION_RESEND_COOLDOWN_MS = RESEND_VERIFICATION_COOLDOWN_SECONDS * ONE_SECOND_MS
+const EMAIL_VERIFIED_MESSAGE = 'Email verified successfully'
+const EMAIL_ALREADY_VERIFIED_MESSAGE = 'Email already verified'
+const VERIFICATION_EMAIL_FAILED_EVENT = 'auth_verification_email_failed'
+const VERIFICATION_RESEND_FAILED_EVENT = 'auth_verification_resend_failed'
+const PASSWORD_RESET_EMAIL_FAILED_EVENT = 'auth_password_reset_email_failed'
+const PASSWORD_RESET_FAILED_EVENT = 'auth_password_reset_failed'
 
 export async function registerUser(
   input: RegisterRequestParsed,
+  emailLocale: Locale,
   avatarBuffer: Buffer | null = null,
 ): Promise<ServiceResult<RegisterResponseParsed>> {
   if (await isEmailAlreadyTaken(input.email)) {
@@ -57,24 +97,42 @@ export async function registerUser(
   }
 
   const emailVerifyToken = randomUUID()
-  const createdUser = await insertUser(input, emailVerifyToken, null)
+  const registration = await createAccountWithSession(input, emailLocale, emailVerifyToken)
+  if ('errorCode' in registration) return serviceError(registration.errorCode)
 
-  if (!createdUser) {
-    return serviceError(ErrorCode.USER_CREATION_FAILED)
-  }
+  sendVerificationEmail(input.email, emailVerifyToken, emailLocale)
 
-  sendVerificationEmail(input.email, emailVerifyToken)
-  const rawRefreshToken = await issueRefreshToken(createdUser.id)
-
-  const finalUser = await maybeAttachAvatar(createdUser, avatarBuffer)
+  const finalUser = await maybeAttachAvatar(registration.user, avatarBuffer)
   if ('errorCode' in finalUser) return serviceError(finalUser.errorCode)
 
   return {
     data: {
+      ...registration.tokens,
       user: toUserDetail({ ...finalUser.row, avatarImage: finalUser.avatarImage }),
-      refreshToken: rawRefreshToken,
     },
     httpStatus: HttpStatus.CREATED,
+  }
+}
+
+// Account and session commit together: a failed session never leaves an account the client cannot
+// sign in to, nor a 409 on its retry. The unique constraints decide whether the email or the
+// username is taken, so a signup racing past the email check gets the same answer.
+async function createAccountWithSession(
+  input: RegisterRequestParsed,
+  emailLocale: Locale,
+  emailVerifyToken: string,
+): Promise<OpenedSession<User> | { errorCode: ErrorCode }> {
+  try {
+    const registration = await db.transaction(async (tx) => {
+      const createdUser = await insertUser({ ...input, locale: emailLocale }, emailVerifyToken, tx)
+      if (!createdUser) return null
+      return openSession(createdUser, tx)
+    })
+    return registration ?? { errorCode: ErrorCode.USER_CREATION_FAILED }
+  } catch (error: unknown) {
+    const errorCode = findUserUniqueErrorCode(error)
+    if (errorCode === null) throw error
+    return { errorCode }
   }
 }
 
@@ -99,42 +157,85 @@ async function maybeAttachAvatar(
   return { row: updated, avatarImage: imageOutcome.image }
 }
 
-export async function verifyEmail(input: VerifyEmailRequestParsed): Promise<ServiceResult<VerifyEmailResponseParsed>> {
+export async function verifyEmail(
+  input: VerifyEmailRequestParsed,
+): Promise<ServiceResult<VerifyEmailResponseParsed>> {
   const user = await findUserByEmailVerifyToken(input.token)
 
-  if (!user?.emailVerifyTokenExpiresAt || user.emailVerifyTokenExpiresAt < new Date()) {
+  if (!user || !isEmailVerifyLinkUsable(user, new Date())) {
     return serviceError(ErrorCode.BAD_REQUEST)
   }
 
-  await markEmailAsVerified(user.id)
+  const isNewlyVerified = user.emailVerifiedAt === null && (await markEmailAsVerified(user.id))
 
-  return { data: { message: 'Email verified successfully' }, httpStatus: HttpStatus.OK }
+  return {
+    data: {
+      message: isNewlyVerified ? EMAIL_VERIFIED_MESSAGE : EMAIL_ALREADY_VERIFIED_MESSAGE,
+      userId: user.id,
+      alreadyVerified: !isNewlyVerified,
+    },
+    httpStatus: HttpStatus.OK,
+  }
 }
 
-export async function loginUser(input: LoginRequestParsed): Promise<ServiceResult<LoginResponseParsed>> {
+export async function resendVerificationEmail(
+  input: ResendVerificationRequestParsed,
+  emailLocale: Locale,
+): Promise<ServiceResult<ResendVerificationResponseParsed & { emailVerifyToken?: string }>> {
+  const rawToken = randomUUID()
+  const verificationResend = issueVerificationResend(input.email, rawToken, emailLocale)
+
+  if (env.NODE_ENV === NodeEnvs.PRODUCTION) {
+    return { data: { message: VERIFICATION_RESEND_GENERIC_MESSAGE }, httpStatus: HttpStatus.OK }
+  }
+
+  // Outside production the token is returned: it must be stored before the client can use it
+  if (!(await verificationResend)) {
+    return { data: { message: VERIFICATION_RESEND_GENERIC_MESSAGE }, httpStatus: HttpStatus.OK }
+  }
+  return {
+    data: { message: VERIFICATION_RESEND_GENERIC_MESSAGE, emailVerifyToken: rawToken },
+    httpStatus: HttpStatus.OK,
+  }
+}
+
+// browserLocale (null when the Accept-Language matches no supported locale) becomes the account
+// locale of a user who never chose one, so their emails stop defaulting to French.
+export async function loginUser(
+  input: LoginRequestParsed,
+  browserLocale: Locale | null,
+): Promise<ServiceResult<LoginResponseParsed>> {
   const user = await findUserByEmail(input.email)
 
-  if (!user || await isPasswordInvalid(input.password, user.passwordHash)) {
+  if (!user || (await isPasswordInvalid(input.password, user.passwordHash))) {
     return serviceError(ErrorCode.UNAUTHORIZED)
   }
 
-  if (!user.emailVerifiedAt) {
-    return serviceError(ErrorCode.EMAIL_NOT_VERIFIED)
+  const sessionDenial = resolveSessionDenial(user)
+  if (sessionDenial) {
+    return serviceError(sessionDenial)
   }
 
-  if (user.bannedAt) {
-    return serviceError(ErrorCode.ACCOUNT_BANNED)
+  const sessionUser = await adoptBrowserLocale(user, browserLocale)
+  const session = await openSession(sessionUser)
+  return {
+    data: { ...session.tokens, user: toUserDetail(session.user) },
+    httpStatus: HttpStatus.OK,
   }
-
-  const { token, tokenId, expiresAt } = await signJwt(user.id, user.role)
-  await storeTokenAndUpdateActivity(tokenId, user.id, expiresAt)
-
-  const rawRefreshToken = await issueRefreshToken(user.id)
-
-  return { data: { accessToken: token, refreshToken: rawRefreshToken, user: toUserDetail(user) }, httpStatus: HttpStatus.OK }
 }
 
-export async function refreshAccessToken(rawToken: string): Promise<ServiceResult<RefreshResponseParsed>> {
+async function adoptBrowserLocale<UserRow extends User>(
+  user: UserRow,
+  browserLocale: Locale | null,
+): Promise<UserRow> {
+  if (user.locale !== null || browserLocale === null) return user
+  await setUserLocaleIfUnset(user.id, browserLocale)
+  return { ...user, locale: browserLocale }
+}
+
+export async function refreshAccessToken(
+  rawToken: string,
+): Promise<ServiceResult<RefreshResponseParsed>> {
   const tokenHash = hashSha256Hex(rawToken)
   const existingToken = await findRefreshTokenByHash(tokenHash)
 
@@ -148,8 +249,9 @@ export async function refreshAccessToken(rawToken: string): Promise<ServiceResul
     return serviceError(ErrorCode.INVALID_REFRESH_TOKEN)
   }
 
-  if (user.bannedAt) {
-    return serviceError(ErrorCode.ACCOUNT_BANNED)
+  const sessionDenial = resolveSessionDenial(user)
+  if (sessionDenial) {
+    return serviceError(sessionDenial)
   }
 
   const { token, tokenId, expiresAt } = await signJwt(user.id, user.role)
@@ -164,10 +266,55 @@ export async function refreshAccessToken(rawToken: string): Promise<ServiceResul
     userId: user.id,
   })
 
-  return { data: { accessToken: token, refreshToken: newRawRefreshToken }, httpStatus: HttpStatus.OK }
+  return {
+    data: { accessToken: token, refreshToken: newRawRefreshToken },
+    httpStatus: HttpStatus.OK,
+  }
 }
 
-export async function logoutUser(payload: JwtPayload, userId: string, refreshToken?: string): Promise<ServiceResult<LogoutResponseParsed>> {
+// The web app hands this code to the browser extension, which trades it for a session of its own:
+// sharing the web app's refresh token would sign one of them out at the next rotation.
+export async function createExtensionCode(
+  user: User,
+): Promise<ServiceResult<ExtensionCodeCreateResponseParsed>> {
+  const code = randomBytes(EXTENSION_CODE_BYTE_LENGTH).toString('hex')
+  const expiresAt = new Date(Date.now() + EXTENSION_CODE_TTL_MS)
+  await insertExtensionCode({ userId: user.id, codeHash: hashSha256Hex(code), expiresAt })
+  return { data: { code, expiresAt }, httpStatus: HttpStatus.CREATED }
+}
+
+// The code is spent before the account checks: a code refused for a banned account cannot be
+// tried again once the ban is lifted.
+export async function exchangeExtensionCode(
+  input: ExtensionCodeExchangeRequestParsed,
+): Promise<ServiceResult<ExtensionCodeExchangeResponseParsed>> {
+  const userId = await consumeExtensionCode(hashSha256Hex(input.code), new Date())
+  if (!userId) {
+    return serviceError(ErrorCode.INVALID_EXTENSION_CODE)
+  }
+
+  const user = await findUserByIdWithAvatar(userId)
+  if (!user || user.deletedAt) {
+    return serviceError(ErrorCode.INVALID_EXTENSION_CODE)
+  }
+
+  const sessionDenial = resolveSessionDenial(user)
+  if (sessionDenial) {
+    return serviceError(sessionDenial)
+  }
+
+  const session = await openSession(user)
+  return {
+    data: { ...session.tokens, user: toUserDetail(session.user) },
+    httpStatus: HttpStatus.OK,
+  }
+}
+
+export async function logoutUser(
+  payload: JwtPayload,
+  userId: string,
+  refreshToken?: string,
+): Promise<ServiceResult<LogoutResponseParsed>> {
   if (!payload.tokenId) {
     return serviceError(ErrorCode.LOGOUT_FAILED)
   }
@@ -182,32 +329,34 @@ export async function logoutUser(payload: JwtPayload, userId: string, refreshTok
   }
 }
 
-export async function requestPasswordReset(input: ForgotPasswordRequestParsed): Promise<ServiceResult<ForgotPasswordResponseParsed & { passwordResetToken?: string }>> {
-  const genericMessage = 'If this email is registered, a reset link has been sent'
+export async function requestPasswordReset(
+  input: ForgotPasswordRequestParsed,
+  emailLocale: Locale,
+): Promise<ServiceResult<ForgotPasswordResponseParsed & { passwordResetToken?: string }>> {
   const user = await findUserByEmail(input.email)
 
   if (!user?.passwordHash) {
-    return { data: { message: genericMessage }, httpStatus: HttpStatus.OK }
+    return { data: { message: PASSWORD_RESET_GENERIC_MESSAGE }, httpStatus: HttpStatus.OK }
   }
 
   const rawToken = randomBytes(REFRESH_TOKEN_BYTE_LENGTH).toString('hex')
-  const tokenHash = hashSha256Hex(rawToken)
-  const expiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS)
+  const passwordReset = issuePasswordReset(user, rawToken, emailLocale)
 
-  await setPasswordResetToken(user.id, { passwordResetToken: tokenHash, passwordResetTokenExpiresAt: expiresAt })
+  if (env.NODE_ENV === NodeEnvs.PRODUCTION) {
+    return { data: { message: PASSWORD_RESET_GENERIC_MESSAGE }, httpStatus: HttpStatus.OK }
+  }
 
-  logPasswordResetToken(user.email, rawToken)
-
+  // Outside production the token is returned: it must be stored before the client can use it
+  await passwordReset
   return {
-    data: {
-      message: genericMessage,
-      ...(env.NODE_ENV !== NodeEnvs.PRODUCTION ? { passwordResetToken: rawToken } : {}),
-    },
+    data: { message: PASSWORD_RESET_GENERIC_MESSAGE, passwordResetToken: rawToken },
     httpStatus: HttpStatus.OK,
   }
 }
 
-export async function resetPassword(input: ResetPasswordRequestParsed): Promise<ServiceResult<ResetPasswordResponseParsed>> {
+export async function resetPassword(
+  input: ResetPasswordRequestParsed,
+): Promise<ServiceResult<ResetPasswordResponseParsed>> {
   const tokenHash = hashSha256Hex(input.passwordResetToken)
   const user = await findUserByPasswordResetToken(tokenHash)
 
@@ -219,7 +368,7 @@ export async function resetPassword(input: ResetPasswordRequestParsed): Promise<
 
   await resetUserPassword(user.id, {
     passwordHash: newPasswordHash,
-    passwordResetToken: null,
+    passwordResetTokenHash: null,
     passwordResetTokenExpiresAt: null,
   })
 
@@ -232,25 +381,100 @@ async function isEmailAlreadyTaken(email: string): Promise<boolean> {
   return (await findUserByEmail(email)) !== undefined
 }
 
+// The token survives the verification until it expires; a deleted or banned account never answers.
+function isEmailVerifyLinkUsable(user: User, now: Date): boolean {
+  if (user.deletedAt || user.bannedAt || !user.emailVerifyTokenExpiresAt) return false
+  return user.emailVerifyTokenExpiresAt >= now
+}
+
 async function isPasswordInvalid(password: string, hash: string | null): Promise<boolean> {
   return !hash || !(await verifyPassword(password, hash))
 }
 
-function sendVerificationEmail(email: string, token: string): void {
-  const verifyUrl = new URL(`/auth/verify-email?token=${token}`, env.APP_URL).href
-
-  if (env.NODE_ENV !== NodeEnvs.PRODUCTION) {
-    logger.info({ email, verifyUrl }, 'Email verification URL (dev/test)')
-    return
-  }
-
-  logger.info({ email }, 'Sending verification email via Resend')
+function sendVerificationEmail(email: string, verifyToken: string, locale: Locale): void {
+  sendMailInBackground(VERIFICATION_EMAIL_FAILED_EVENT, () => ({
+    to: email,
+    ...buildEmailVerificationEmail({
+      locale,
+      verifyToken,
+      validityHours: env.EMAIL_VERIFY_TOKEN_TTL_HOURS,
+    }),
+  }))
 }
 
-async function issueRefreshToken(userId: string): Promise<string> {
-  const rawToken = generateRawRefreshToken()
-  await insertRefreshToken(hashSha256Hex(rawToken), userId, computeRefreshTokenExpiresAt())
-  return rawToken
+// Never rejects. In production it runs after the response is sent: an account awaiting verification
+// answers as fast as an unknown, verified or cooling-down one. Resolves whether a link was sent.
+async function issueVerificationResend(
+  email: string,
+  rawToken: string,
+  locale: Locale,
+): Promise<boolean> {
+  try {
+    const lastIssuedBefore = new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS)
+    const isRenewed = await renewEmailVerifyToken(email, rawToken, lastIssuedBefore)
+    if (isRenewed) sendVerificationEmail(email, rawToken, locale)
+    return isRenewed
+  } catch (error) {
+    logger.error({ event: VERIFICATION_RESEND_FAILED_EVENT, errorName: readErrorName(error) })
+    return false
+  }
+}
+
+// Same precedence as the account status: a banned account is reported as banned even unverified.
+// An unverified account opens sessions until its email verification deadline.
+function resolveSessionDenial(user: User): ErrorCode | null {
+  if (user.bannedAt) return ErrorCode.ACCOUNT_BANNED
+  if (isEmailVerificationOverdue(user, new Date())) return ErrorCode.EMAIL_NOT_VERIFIED
+  return null
+}
+
+// Never rejects. In production it runs after the response is sent: an existing account answers as
+// fast as an unknown address.
+async function issuePasswordReset(user: User, rawToken: string, locale: Locale): Promise<void> {
+  try {
+    await setPasswordResetToken(user.id, {
+      passwordResetTokenHash: hashSha256Hex(rawToken),
+      passwordResetTokenExpiresAt: new Date(
+        Date.now() + PASSWORD_RESET_TOKEN_TTL_HOURS * ONE_HOUR_MS,
+      ),
+    })
+    sendMailInBackground(PASSWORD_RESET_EMAIL_FAILED_EVENT, () => ({
+      to: user.email,
+      ...buildPasswordResetEmail({
+        locale,
+        role: user.role,
+        resetToken: rawToken,
+        validityHours: PASSWORD_RESET_TOKEN_TTL_HOURS,
+      }),
+    }))
+  } catch (error) {
+    logger.error({ event: PASSWORD_RESET_FAILED_EVENT, errorName: readErrorName(error) })
+  }
+}
+
+interface OpenedSession<TUser extends User> {
+  tokens: RefreshResponseParsed
+  user: TUser
+}
+
+// The returned user carries the activity just recorded (lastActiveAt, userStatus).
+async function openSession<TUser extends User>(
+  user: TUser,
+  tx?: DbTransaction,
+): Promise<OpenedSession<TUser>> {
+  const { token, tokenId, expiresAt } = await signJwt(user.id, user.role)
+  const refreshToken = generateRawRefreshToken()
+  const updatedUser = await storeSessionAndUpdateActivity(
+    user.id,
+    {
+      accessTokenId: tokenId,
+      accessTokenExpiresAt: expiresAt,
+      refreshTokenHash: hashSha256Hex(refreshToken),
+      refreshTokenExpiresAt: computeRefreshTokenExpiresAt(),
+    },
+    tx,
+  )
+  return { tokens: { accessToken: token, refreshToken }, user: { ...user, ...updatedUser } }
 }
 
 function generateRawRefreshToken(): string {
@@ -259,10 +483,4 @@ function generateRawRefreshToken(): string {
 
 function computeRefreshTokenExpiresAt(): Date {
   return new Date(Date.now() + env.REFRESH_TOKEN_EXPIRES_IN * 1000)
-}
-
-function logPasswordResetToken(email: string, rawToken: string): void {
-  if (env.NODE_ENV !== NodeEnvs.PRODUCTION) {
-    logger.info({ email, rawToken }, '[DEV] Password reset token')
-  }
 }

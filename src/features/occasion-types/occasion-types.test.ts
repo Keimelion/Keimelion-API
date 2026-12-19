@@ -1,9 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import type { PublicOccasionType } from './occasion-types.mapper.js'
-import {
-  occasionTypesListResponseSchema,
-} from '@keimelion/sdk/schemas'
+import { occasionTypesListResponseSchema } from '@keimelion/sdk/schemas'
 
 vi.mock('../../shared/utils/logger.js', () => ({
   logger: {

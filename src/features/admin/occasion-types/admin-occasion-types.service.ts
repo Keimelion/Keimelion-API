@@ -69,7 +69,11 @@ export async function listOccasionTypes(
   ])
 
   return {
-    data: buildPaginatedResponse(rows.map((row) => toAdminOccasionType(row)), input, total),
+    data: buildPaginatedResponse(
+      rows.map((row) => toAdminOccasionType(row)),
+      input,
+      total,
+    ),
     httpStatus: HttpStatus.OK,
   }
 }
