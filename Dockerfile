@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # deps: full install (tsc, tsx and drizzle-kit are devDependencies)
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 ENV HUSKY=0
 COPY package.json package-lock.json ./
@@ -14,7 +14,7 @@ COPY src ./src
 RUN npm run build
 
 # runner
-FROM node:24-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 # Full node_modules: `db:migrate` runs through tsx + drizzle-kit
