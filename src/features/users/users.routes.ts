@@ -5,6 +5,7 @@ import { mountDeleteAccount } from './endpoints/delete-account.js'
 import { mountChangePassword } from './endpoints/change-password.js'
 import { mountExportData } from './endpoints/export-data.js'
 import { mountGetMyReservations } from './endpoints/get-my-reservations.js'
+import { viewedListsRouter } from './viewed-lists/viewed-lists.routes.js'
 
 export const usersRouter = createFeatureRouter()
 mountGetProfile(usersRouter)
@@ -13,3 +14,4 @@ mountDeleteAccount(usersRouter)
 mountChangePassword(usersRouter)
 mountExportData(usersRouter)
 mountGetMyReservations(usersRouter)
+usersRouter.route('/me/viewed-lists', viewedListsRouter)

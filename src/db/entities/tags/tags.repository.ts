@@ -1,9 +1,9 @@
+import type { DbTransaction } from '../../client.js'
 import { eq, inArray } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { tags } from './tags.schema.js'
 import type { Tag } from './tags.schema.js'
 
-type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type DbClient = typeof db | DbTransaction
 
 interface TagWriteFields {
@@ -21,10 +21,6 @@ export async function findTagById(id: string, client: DbClient = db): Promise<Ta
 export async function findTagsBySlugs(slugs: string[], client: DbClient = db): Promise<Tag[]> {
   if (slugs.length === 0) return []
   return client.query.tags.findMany({ where: inArray(tags.slug, slugs) })
-}
-
-export async function findTagsByCreator(userId: string): Promise<Tag[]> {
-  return db.query.tags.findMany({ where: eq(tags.createdByUserId, userId) })
 }
 
 export async function insertTag(

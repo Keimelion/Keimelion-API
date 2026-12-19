@@ -24,7 +24,7 @@ describe('Cross-Origin-Resource-Policy header', () => {
 
 describe('Email assets', () => {
   it('serves the email images cross-origin and cacheable, in every environment', async () => {
-    const res = await app.request('/assets/mail/banner-waitlist.png')
+    const res = await app.request('/assets/mail/banner-account.png')
 
     expect(res.status).toBe(200)
     expect(res.headers.get('Content-Type')).toBe('image/png')

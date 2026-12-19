@@ -18,8 +18,7 @@ interface ListInviteFixture {
  * They would never ship in production; the hash is what is stored.
  */
 export const DEV_INVITE_TOKENS = {
-  BIRTHDAY_PENDING:
-    '0000000000000000000000000000000000000000000000000000000000000001',
+  BIRTHDAY_PENDING: '0000000000000000000000000000000000000000000000000000000000000001',
 }
 
 const LIST_INVITE_FIXTURES: readonly ListInviteFixture[] = [
@@ -47,7 +46,7 @@ export async function seedListInvites(db: typeof Db): Promise<void> {
         invitedByUserId,
         invitedEmail: fixture.invitedEmail,
         role: ListUserRoles.EDITOR,
-        inviteToken: hashSha256Hex(fixture.rawToken),
+        inviteTokenHash: hashSha256Hex(fixture.rawToken),
         inviteTokenExpiresAt: new Date(now.getTime() + COLLAB_INVITE_TTL_MS),
         inviteStatus: InviteStatuses.PENDING,
       },
@@ -62,7 +61,7 @@ export async function seedListInvites(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(listInvites)
     .values(values)
-    .onConflictDoNothing({ target: listInvites.id })
+    .onConflictDoNothing()
     .returning({ id: listInvites.id })
 
   console.log(`  list_invites     ${String(inserted.length)} rows`)

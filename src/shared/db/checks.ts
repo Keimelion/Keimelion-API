@@ -30,6 +30,8 @@ import {
  */
 export const SLUG_REGEX = '^[a-z0-9]+(-[a-z0-9]+)*$'
 
+const HTTPS_URL_LIKE_PATTERN = 'https://%'
+
 export const nonEmptyVarchar = (name: string, length: number) => varchar(name, { length })
 
 export const slugVarchar = (name: string, length: number) => varchar(name, { length })
@@ -53,6 +55,12 @@ export const slugCheck = (column: AnyPgColumn, constraintName?: string): CheckBu
     sql`${column} ~ ${sql.raw(`'${SLUG_REGEX}'`)}`,
   )
 
+export const httpsUrlCheck = (column: AnyPgColumn, constraintName?: string): CheckBuilder =>
+  check(
+    constraintName ?? `${column.name}_https_check`,
+    sql`${column} LIKE ${sql.raw(`'${HTTPS_URL_LIKE_PATTERN}'`)}`,
+  )
+
 export interface NonNegativeCheckOptions {
   readonly nullable?: boolean
   readonly constraintName?: string
@@ -70,3 +78,14 @@ export const nonNegativeCheck = (
 
 export const positiveCheck = (column: AnyPgColumn, constraintName?: string): CheckBuilder =>
   check(constraintName ?? `${column.name}_positive_check`, sql`${column} >= 1`)
+
+export interface DateRange {
+  readonly min: string
+  readonly max: string
+}
+
+export const dateRangeCheck = (column: AnyPgColumn, range: DateRange): CheckBuilder =>
+  check(
+    `${column.name}_range_check`,
+    sql`${column} BETWEEN ${sql.raw(`'${range.min}'`)} AND ${sql.raw(`'${range.max}'`)}`,
+  )

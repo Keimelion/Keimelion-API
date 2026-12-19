@@ -1,9 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
-import {
-  categoriesListResponseSchema,
-} from '@keimelion/sdk/schemas'
+import { categoriesListResponseSchema } from '@keimelion/sdk/schemas'
 
 interface CategoryRow {
   id: string

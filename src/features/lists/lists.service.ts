@@ -1,67 +1,60 @@
 import { db } from '../../db/client.js'
+import type { DbTransaction } from '../../db/client.js'
 import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
-import {
-  ErrorCode,
-  HttpStatus,
-  ItemStatuses,
-  ListStatuses,
-  ListUserRoles,
-} from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus, ListUserRoles } from '@keimelion/sdk/enums'
 import type {
-  ListsAddItemRequestParsed,
   ListsCreateRequestParsed,
+  ListsListEntryParsed,
   ListsListQueryParsed,
+  ListsSetVisibilityRequestParsed,
   ListsUpdateRequestParsed,
   PaginatedResponse,
 } from '@keimelion/sdk/schemas'
 import { serviceError } from '../../shared/utils/response.js'
 import { runWrite } from '../../shared/utils/admin-write.js'
-import { buildSlugFromTitle, normalizeTagSlugs } from '../../shared/utils/slug.js'
+import { buildListShareCode, normalizeTagSlugs } from '../../shared/utils/slug.js'
 import { isPgForeignKeyViolation, isPgUniqueViolation } from '../../shared/db/pg-errors.js'
 import { logger } from '../../shared/utils/logger.js'
-import { findItemByIdWithImage } from '../../db/entities/items/items.repository.js'
-import { insertListItem } from '../../db/entities/list-items/list-items.repository.js'
 import {
   buildListUpdatePatch,
   findListWithOwner,
   insertList,
   updateList,
-  softDeleteList,
+  deleteList,
 } from '../../db/entities/lists/lists.repository.js'
 import { insertListUser } from '../../db/entities/list-users/list-users.repository.js'
 import { findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
 import { upsertTagsBySlugs } from '../../db/entities/tags/tags.repository.js'
 import { replaceListTags } from '../../db/entities/list-tags/list-tags.repository.js'
-import { toItemDetail, toListItemDetail } from '../../shared/types/item.js'
 import { toListDetail } from '../../shared/types/list.js'
 import { findListsAccessibleBy, countListsAccessibleBy } from './lists.repository.js'
 import { buildCollaboratorsByListId, buildCollaboratorsForList } from './collaborators.mapper.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { InsertList } from '../../db/entities/lists/lists.repository.js'
 import type { ListDetail, ListRowWithOwner } from '../../shared/types/list.js'
-import type { ListItemResponse } from './lists.types.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 
-const DEFAULT_QUANTITY_DESIRED = 1
 const MAX_SLUG_RETRIES = 3
 
 export async function createUserList(
   user: User,
   input: ListsCreateRequestParsed,
 ): Promise<ServiceResult<{ list: ListDetail }>> {
-  let tagSlugs: string[] | null = null
-  if (input.tags !== undefined) {
-    tagSlugs = normalizeTagSlugs(input.tags)
-    if (tagSlugs === null) return serviceError(ErrorCode.TAG_INVALID_NAME)
-  }
+  const tagSlugs = input.tags === undefined ? [] : normalizeTagSlugs(input.tags)
+  if (tagSlugs === null) return serviceError(ErrorCode.TAG_INVALID_NAME)
 
-  const outcome = await insertListWithSlugRetry(user, input, tagSlugs)
+  const fillTags: FillNewList | null =
+    tagSlugs.length > 0
+      ? async (listId, tx) => {
+          const tagIds = await upsertTagsBySlugs(tagSlugs, user.id, tx)
+          await replaceListTags(listId, tagIds, tx)
+        }
+      : null
+  const outcome = await insertOwnedList(user, buildCreateFields(input), fillTags)
   if ('errorCode' in outcome) return serviceError(outcome.errorCode)
 
   const sourceRow =
-    tagSlugs !== null && tagSlugs.length > 0
-      ? (await findListWithOwner(outcome.row.id)) ?? outcome.row
-      : outcome.row
+    tagSlugs.length > 0 ? ((await findListWithOwner(outcome.row.id)) ?? outcome.row) : outcome.row
   return {
     data: { list: toListDetail(sourceRow, await buildCollaboratorsForList(sourceRow)) },
     httpStatus: HttpStatus.CREATED,
@@ -71,21 +64,26 @@ export async function createUserList(
 export async function listUserLists(
   userId: string,
   input: ListsListQueryParsed,
-): Promise<ServiceResult<PaginatedResponse<ListDetail>>> {
+): Promise<ServiceResult<PaginatedResponse<ListsListEntryParsed>>> {
   const [rows, total] = await Promise.all([
     findListsAccessibleBy(userId, input, input.sort),
     countListsAccessibleBy(userId),
   ])
 
   const collaboratorsByListId = await buildCollaboratorsByListId(rows)
-  const items = rows.map((row) => toListDetail(row, collaboratorsByListId.get(row.id) ?? []))
+  const items = rows.map((row) => ({
+    ...toListDetail(row, collaboratorsByListId.get(row.id) ?? []),
+    itemCount: row.itemCount,
+  }))
   return {
     data: buildPaginatedResponse(items, input, total),
     httpStatus: HttpStatus.OK,
   }
 }
 
-export async function getUserListById(list: ListRowWithOwner): Promise<ServiceResult<{ list: ListDetail }>> {
+export async function getUserListById(
+  list: ListRowWithOwner,
+): Promise<ServiceResult<{ list: ListDetail }>> {
   return {
     data: { list: toListDetail(list, await buildCollaboratorsForList(list)) },
     httpStatus: HttpStatus.OK,
@@ -146,47 +144,40 @@ export async function updateUserList(
   }
 }
 
+export async function setUserListVisibility(
+  existing: ListRowWithOwner,
+  input: ListsSetVisibilityRequestParsed,
+): Promise<ServiceResult<{ list: ListDetail }>> {
+  if (existing.visibility === input.visibility) return getUserListById(existing)
+
+  const updated = await updateList(existing.id, { visibility: input.visibility })
+  if (!updated) return serviceError(ErrorCode.NOT_FOUND)
+  return getUserListById({ ...updated, listUsers: existing.listUsers, listTags: existing.listTags })
+}
+
 export async function deleteUserList(id: string): Promise<ServiceResult<null>> {
-  await softDeleteList(id)
+  await deleteList(id)
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
 }
 
-export async function addItemToList(
-  listId: string,
-  input: ListsAddItemRequestParsed,
-): Promise<ServiceResult<{ listItem: ListItemResponse }>> {
-  const item = await findItemByIdWithImage(input.itemId)
-  if (!item) return serviceError(ErrorCode.NOT_FOUND)
-
-  const listItem = await insertListItem({
-    listId,
-    itemId: item.id,
-    quantityDesired: input.quantityDesired ?? DEFAULT_QUANTITY_DESIRED,
-    creatorNote: input.creatorNote ?? null,
-    itemStatus: ItemStatuses.AVAILABLE,
-  })
-  if (!listItem) return serviceError(ErrorCode.INTERNAL_ERROR)
-
-  return {
-    data: {
-      listItem: {
-        ...toListItemDetail(listItem),
-        item: toItemDetail(item),
-        source: null,
-      },
-    },
-    httpStatus: HttpStatus.CREATED,
-  }
+export interface NewListFields {
+  title: string
+  description: string | null
+  occasionTypeId: string | null
+  eventDate: string | null
 }
 
-async function insertListWithSlugRetry(
+export type FillNewList = (listId: string, tx: DbTransaction) => Promise<void>
+
+// Inserts a list owned by the user under a short share code, retrying on a collision; fillList runs in the same transaction.
+export async function insertOwnedList(
   user: User,
-  input: ListsCreateRequestParsed,
-  tagSlugs: string[] | null,
+  fields: NewListFields,
+  fillList: FillNewList | null,
 ): Promise<{ row: ListRowWithOwner } | { errorCode: ErrorCode }> {
   for (let attempt = 0; attempt < MAX_SLUG_RETRIES; attempt += 1) {
-    const slug = buildSlugFromTitle(input.title)
-    const outcome = await tryInsertList(user, input, slug, tagSlugs)
+    const slug = buildListShareCode()
+    const outcome = await tryInsertList(user, { ...fields, slug }, fillList)
     if ('row' in outcome) return outcome
     if (outcome.retriable) continue
     return { errorCode: outcome.errorCode }
@@ -201,20 +192,16 @@ interface InsertAttemptFailure {
 
 async function tryInsertList(
   user: User,
-  input: ListsCreateRequestParsed,
-  slug: string,
-  tagSlugs: string[] | null,
+  payload: InsertList,
+  fillList: FillNewList | null,
 ): Promise<{ row: ListRowWithOwner } | InsertAttemptFailure> {
   try {
     const created = await db.transaction(async (tx) => {
-      const inserted = await insertList(buildCreatePayload(input, slug), tx)
+      const inserted = await insertList(payload, tx)
       if (!inserted) throw new Error('List insert returned no row')
       const ownerMembership = await insertListUser(inserted.id, user.id, ListUserRoles.OWNER, tx)
       if (!ownerMembership) throw new Error('Owner list_users insert returned no row')
-      if (tagSlugs !== null && tagSlugs.length > 0) {
-        const tagIds = await upsertTagsBySlugs(tagSlugs, user.id, tx)
-        await replaceListTags(inserted.id, tagIds, tx)
-      }
+      if (fillList !== null) await fillList(inserted.id, tx)
       return { list: inserted, ownerMembership }
     })
     const owner = (await findUserByIdWithAvatar(user.id)) ?? null
@@ -226,19 +213,18 @@ async function tryInsertList(
     return { row }
   } catch (error) {
     if (isPgUniqueViolation(error)) return { errorCode: ErrorCode.CONFLICT, retriable: true }
-    if (isPgForeignKeyViolation(error)) return { errorCode: ErrorCode.UNPROCESSABLE_ENTITY, retriable: false }
+    if (isPgForeignKeyViolation(error))
+      return { errorCode: ErrorCode.UNPROCESSABLE_ENTITY, retriable: false }
     logger.error({ error }, 'List creation failed')
     return { errorCode: ErrorCode.INTERNAL_ERROR, retriable: false }
   }
 }
 
-function buildCreatePayload(input: ListsCreateRequestParsed, slug: string): InsertList {
+function buildCreateFields(input: ListsCreateRequestParsed): NewListFields {
   return {
     title: input.title,
-    slug,
     description: input.description ?? null,
     occasionTypeId: input.occasionTypeId ?? null,
-    listStatus: ListStatuses.ACTIVE,
+    eventDate: input.eventDate ?? null,
   }
 }
-

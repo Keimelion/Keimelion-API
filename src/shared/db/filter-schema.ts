@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import type { FilterConfig, FilterFieldConfig, FilterOperator, FilterValueType } from './filter-config.js'
+import type {
+  FilterConfig,
+  FilterFieldConfig,
+  FilterOperator,
+  FilterValueType,
+} from './filter-config.js'
 import type { FilterInput } from './filter-parser.js'
 
 const defaultScalarSchema = z.string()
@@ -7,7 +12,9 @@ const booleanStringSchema = z.enum(['true', 'false'])
 const numericStringSchema = z.string().regex(/^-?\d+(?:\.\d+)?$/, 'must be a numeric string')
 const isoDateStringSchema = z.iso.datetime({ offset: true })
 
-export function buildFilterSchema<TEntity>(config: FilterConfig<TEntity>): z.ZodType<FilterInput[]> {
+export function buildFilterSchema<TEntity>(
+  config: FilterConfig<TEntity>,
+): z.ZodType<FilterInput[]> {
   const entrySchemas = Object.entries(config).flatMap(([field, fieldConfig]) => {
     const cfg = fieldConfig as FilterFieldConfig
     const scalarSchema = cfg.valueSchema ?? defaultForValueType(cfg.valueType)
@@ -29,11 +36,15 @@ export function buildFilterSchema<TEntity>(config: FilterConfig<TEntity>): z.Zod
 
 function defaultForValueType(valueType: FilterValueType | undefined): z.ZodType<string> {
   switch (valueType) {
-    case 'boolean': return booleanStringSchema
-    case 'number':  return numericStringSchema
-    case 'date':    return isoDateStringSchema
+    case 'boolean':
+      return booleanStringSchema
+    case 'number':
+      return numericStringSchema
+    case 'date':
+      return isoDateStringSchema
     case 'string':
-    case undefined: return defaultScalarSchema
+    case undefined:
+      return defaultScalarSchema
   }
 }
 
@@ -43,9 +54,9 @@ function buildEntrySchema(
   scalarSchema: z.ZodType<string>,
 ): z.ZodType<FilterInput> {
   return z.object({
-    field:    z.literal(field),
+    field: z.literal(field),
     operator: z.literal(operator),
-    value:    resolveValueSchema(operator, scalarSchema),
+    value: resolveValueSchema(operator, scalarSchema),
   })
 }
 

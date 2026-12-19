@@ -4,7 +4,10 @@ import { HonoContextKey } from '../enums/context-key.js'
 import { sendError } from '../utils/response.js'
 import type { AppVariables } from '../types/app.js'
 
-export const requireAdminMiddleware: MiddlewareHandler<{ Variables: AppVariables }> = async (context, next) => {
+export const requireAdminMiddleware: MiddlewareHandler<{ Variables: AppVariables }> = async (
+  context,
+  next,
+) => {
   const user = context.get(HonoContextKey.USER)
 
   if (user.role !== UserRoles.ADMIN) {

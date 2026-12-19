@@ -6,7 +6,11 @@ import { multipartOnly, RATE_LIMITS } from '../../../../shared/utils/rate-limite
 import { adminItemsCreateRequestSchema } from '@keimelion/sdk/schemas'
 import type { AdminItemsCreateRequestParsed } from '@keimelion/sdk/schemas'
 import { getLocale } from '../../../../shared/middlewares/resolve-locale.js'
-import { multipartJsonSchema, parseJsonOrMultipart, sendParseFailure } from '../../../uploads/multipart.js'
+import {
+  multipartJsonSchema,
+  parseJsonOrMultipart,
+  sendParseFailure,
+} from '../../../uploads/multipart.js'
 import type { FeatureRouter } from '../../../../shared/types/app.js'
 import { createItem } from '../admin-items.service.js'
 
@@ -19,7 +23,10 @@ const multipartAdminCreateItemSchema = z
     categories: multipartJsonSchema(categories).optional(),
     tags: multipartJsonSchema(tags).optional(),
   })
-  .check(...((adminItemsCreateRequestSchema.def.checks ?? []) as z.core.$ZodCheck<AdminItemsCreateRequestParsed>[]))
+  .check(
+    ...((adminItemsCreateRequestSchema.def.checks ??
+      []) as z.core.$ZodCheck<AdminItemsCreateRequestParsed>[]),
+  )
 
 export function mountCreateItem(router: FeatureRouter): void {
   router.post(

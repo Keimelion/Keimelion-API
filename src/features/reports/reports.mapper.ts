@@ -20,7 +20,6 @@ export function toListSnapshot(list: ListRowWithOwner): ReportTargetSnapshot {
     title: list.title,
     slug: list.slug,
     description: list.description ?? null,
-    listStatus: list.listStatus,
     occasionTypeId: list.occasionTypeId ?? null,
     owner: ownerUser ? toPublicUserDetail(ownerUser) : null,
     tags: list.listTags.map((link) => toTagPublic(link.tag)),

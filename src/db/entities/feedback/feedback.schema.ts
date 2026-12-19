@@ -1,4 +1,4 @@
-import { jsonb, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
+import { index, jsonb, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { nonEmptyCheck, nonEmptyVarchar } from '../../../shared/db/checks.js'
 import { FEEDBACK_STATUS_VALUES, FeedbackStatuses } from '@keimelion/sdk/enums'
@@ -17,7 +17,7 @@ export const feedback = pgTable(
     status: feedbackStatusEnum('status').notNull().default(FeedbackStatuses.OPEN),
     ...timestamps(),
   },
-  (table) => [nonEmptyCheck(table.title)],
+  (table) => [index('feedback_user_id_idx').on(table.userId), nonEmptyCheck(table.title)],
 )
 
 export type Feedback = typeof feedback.$inferSelect

@@ -7,7 +7,7 @@ import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
 import { currencies } from '../../../db/entities/currencies/currencies.schema.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
-import { LIST_STATUS_VALUES, ListUserRoles } from '@keimelion/sdk/enums'
+import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { SupportedCurrency } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import {
@@ -17,25 +17,27 @@ import {
   findListById,
   findListWithOwner,
 } from '../../../db/entities/lists/lists.repository.js'
-import { defineEntity, buildSoftDeleteDefault } from '../../../shared/db/entity-descriptor.js'
+import { defineEntity } from '../../../shared/db/entity-descriptor.js'
 import type { List } from '../../../db/entities/lists/lists.schema.js'
 import type { ListRowWithOwner } from '../../../shared/types/list.js'
 import type { FilterInput } from '../../../shared/db/filter-parser.js'
 
-const listStatusSchema = z.enum(LIST_STATUS_VALUES)
 const occasionTypeIdSchema = z.guid()
 
 export const listsEntity = defineEntity({
+  idColumn: lists.id,
   sortable: LIST_SORTABLE_FIELDS,
   defaultSort: LIST_DEFAULT_SORT,
   filterable: {
-    id:             { column: lists.id,             operators: ['eq', 'in'] },
-    title:          { column: lists.title,          operators: ['eq', 'ilike'] },
-    listStatus:     { column: lists.listStatus,     operators: ['eq', 'in'],   valueSchema: listStatusSchema },
-    occasionTypeId: { column: lists.occasionTypeId, operators: ['eq', 'isNull'], valueSchema: occasionTypeIdSchema },
-    createdAt:      { column: lists.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
-    updatedAt:      { column: lists.updatedAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
-    deletedAt:      { column: lists.deletedAt, operators: ['isNull'] },
+    id: { column: lists.id, operators: ['eq', 'in'] },
+    title: { column: lists.title, operators: ['eq', 'ilike'] },
+    occasionTypeId: {
+      column: lists.occasionTypeId,
+      operators: ['eq', 'isNull'],
+      valueSchema: occasionTypeIdSchema,
+    },
+    createdAt: { column: lists.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
+    updatedAt: { column: lists.updatedAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
   },
 })
 
@@ -62,15 +64,12 @@ export function findAllListsWithOwner(
 }
 
 export async function countLists(filters: ListListsFilters): Promise<number> {
-  const [row] = await db
-    .select({ count: count() })
-    .from(lists)
-    .where(buildListsWhere(filters))
+  const [row] = await db.select({ count: count() }).from(lists).where(buildListsWhere(filters))
   return row?.count ?? 0
 }
 
 export function findAdminListById(id: string): Promise<List | undefined> {
-  return findListById(id, { includeDeleted: true })
+  return findListById(id)
 }
 
 export function findAdminListByIdWithOwner(id: string): Promise<ListRowWithOwner | undefined> {
@@ -164,6 +163,7 @@ export async function findListIdsByOwnerUserId(ownerUserId: string): Promise<str
 function buildListsWhere(filters: ListListsFilters): SQL | undefined {
   const generic = filters.genericFilters ?? []
   const genericClause = generic.length > 0 ? listsEntity.buildWhere(generic) : undefined
-  const ownerClause = filters.ownerListIds !== undefined ? inArray(lists.id, filters.ownerListIds) : undefined
-  return and(buildSoftDeleteDefault(generic, lists.deletedAt), genericClause, ownerClause)
+  const ownerClause =
+    filters.ownerListIds !== undefined ? inArray(lists.id, filters.ownerListIds) : undefined
+  return and(genericClause, ownerClause)
 }

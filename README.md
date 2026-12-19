@@ -46,14 +46,14 @@ curl http://localhost:3000/health
 
 ## Stack
 
-| Layer | Tech |
-|---|---|
-| Runtime | Node.js |
-| Framework | [Hono](https://hono.dev) — lightweight, TypeScript-first |
-| ORM | [Drizzle ORM](https://orm.drizzle.team) — typed SQL, no magic |
-| Database | PostgreSQL 16 |
-| Validation | [Zod](https://zod.dev) |
-| Tests | Vitest |
+| Layer      | Tech                                                          |
+| ---------- | ------------------------------------------------------------- |
+| Runtime    | Node.js                                                       |
+| Framework  | [Hono](https://hono.dev) — lightweight, TypeScript-first      |
+| ORM        | [Drizzle ORM](https://orm.drizzle.team) — typed SQL, no magic |
+| Database   | PostgreSQL 16                                                 |
+| Validation | [Zod](https://zod.dev)                                        |
+| Tests      | Vitest                                                        |
 
 ---
 
@@ -121,14 +121,15 @@ running, the preview works but shows no images.
 ### Send yourself a real test email
 
 ```bash
-npm run mail:test -- waitlist-confirmation fr
+npm run mail:test -- email-verification fr
 ```
 
 The command sends through the real provider, so the local `.env` needs:
 
 - `EMAIL_API_KEY` and `EMAIL_FROM`
 - `MAIL_TEST_TO`, the address that receives the email
-- `LANDING_URL`, a non-local URL such as `https://keimelion.zalbani.dev`
+- `LANDING_URL`, `WEB_APP_URL` and `BACKOFFICE_URL`, non-local URLs such as
+  `https://keimelion.zalbani.dev`
 
 Mail clients can't load images from `localhost`. To see images before they are deployed, point
 `APP_URL` at a pushed commit for that one command:
@@ -138,16 +139,19 @@ Mail clients can't load images from `localhost`. To see images before they are d
 
 1. Create `src/features/<feature>/emails/<name>.email.ts` and return `renderEmail({...})` with the
    content: locale, subject, preheader, `bannerTheme`, kicker, title, paragraphs, button, optional
-   info box and closing note, footer links. Keep the FR and EN copy in that file.
-   `src/features/waitlist/emails/waitlist-confirmation.email.ts` is the model to follow.
+   info box, closing note and footer reason, footer links. A paragraph is a string, or runs where
+   `{ strong: '...' }` sets words in bold. Keep the FR and EN copy in that file. Build links with
+   `src/shared/mail/mail.links.ts` (token in the URL fragment, privacy policy link).
+   `src/features/auth/emails/email-verification.email.ts` is the model to follow.
 2. Register it in `src/dev/mail/email-catalog.ts` with sample data, so `mail:dev` and `mail:test`
    both cover it.
-3. Send it with `sendMail` from the service, and never make the HTTP response wait for the provider.
+3. Send it from the service with `sendMailInBackground` (`src/shared/mail/mail.background.ts`): the
+   HTTP response never waits for the provider, and a failure is logged without recipient or link.
 
 The shell modules, in order: logo, illustrated banner, handwritten kicker, title, body, button,
 info box, fallback link, ribbon divider, closing note, signature, footer.
 
-The banner themes are `waitlist`, `reservation`, `account` and `launch`
+The banner themes are `reservation`, `account`, `launch`, `staff` and `invitation`
 (`src/shared/mail/shell/email-shell.theme.ts`).
 
 ### Email images
@@ -169,15 +173,23 @@ overwriting the existing files.
 
 ## Background jobs
 
-The API bootstraps a small in-process scheduler (`src/cron/`) that runs lightweight maintenance jobs via `setInterval` from the main server process. Each job's cadence is driven by its own env var so operators can tune it per environment.
+The API bootstraps a small in-process scheduler (`src/cron/`) that runs lightweight maintenance jobs from the main server process. Each job runs on a cron expression evaluated in **UTC**, declared as a constant in its own job file (`src/cron/jobs/`) and registered in `src/cron/index.ts`. A restart or deploy does not shift a job: it runs at its next scheduled time whatever the boot time, and logs that time at boot (`<job> scheduled`, `nextRunAt`). Every job processes whatever is due, so a run missed while the server was down is caught up by the next one. Hourly jobs are spread over the hour and daily jobs over 03:00–03:45 UTC so they do not fire together.
 
-| Job | Env flag(s) | Default cadence | Purpose |
-|---|---|---|---|
-| Expired JWT cleanup | `JWT_CLEANUP_INTERVAL_MS` | 1 h | Deletes expired access-token rows |
-| Expired refresh token cleanup | `REFRESH_TOKEN_CLEANUP_INTERVAL_MS` | 1 h | Deletes expired refresh-token rows |
-| Hard-delete inactive users | `USER_HARD_DELETE_INTERVAL_MS`, `USER_HARD_DELETE_GRACE_DAYS` | 1 h / 30 d | Purges soft-deleted and 24-month-inactive users |
-| Waitlist entries purge | `WAITLIST_PURGE_INTERVAL_MS`, `WAITLIST_CONFIRMATION_VALIDITY_DAYS` | 1 h / 7 d | Deletes unconfirmed signups once their link lapses, and entries 12 months after the launch email |
-| **FX rates refresh** | `FX_REFRESH_ENABLED`, `FX_REFRESH_INTERVAL_MS`, `FX_PROVIDER_URL` | 24 h | Refreshes `currencies.usd_rate` from an FX provider |
+| Job                                | Schedule (UTC)                | Related env vars                         | Purpose                                                                                                                                                    |
+| ---------------------------------- | ----------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reservation digest emails          | `0 * * * *` — hourly at :00   | —                                        | Sends the "a gift was reserved" digest (at most one a day per list), within an hour of its day being over                                                  |
+| Expired JWT cleanup                | `5 * * * *` — hourly at :05   | —                                        | Deletes expired access-token rows                                                                                                                          |
+| Daily stats                        | `10 * * * *` — hourly at :10  | —                                        | Stores the previous UTC day's activity counters in `daily_stats` on the first run after midnight UTC; later runs find the row and skip                     |
+| Expired refresh token cleanup      | `20 * * * *` — hourly at :20  | —                                        | Deletes expired refresh-token rows                                                                                                                         |
+| Expired list invite cleanup        | `25 * * * *` — hourly at :25  | —                                        | Expires pending invites past their expiry, deletes declined / revoked invites 30 days after their resolution                                               |
+| Expired email verify token cleanup | `35 * * * *` — hourly at :35  | —                                        | Clears expired email verification token hashes                                                                                                             |
+| Hard-delete inactive users         | `40 * * * *` — hourly at :40  | `USER_HARD_DELETE_GRACE_DAYS` (30 d)     | Purges soft-deleted and 24-month-inactive users                                                                                                            |
+| Trending scores                    | `55 * * * *` — hourly at :55  | —                                        | Replaces `item_trending_scores` with each catalog item's score from its reservations and list adds over the last 7 and 30 days                             |
+| Affiliate URL generation           | `*/15 * * * *` — every 15 min | `AMAZON_ASSOCIATE_TAG`                   | Fills `item_sources.affiliate_url` for sources of affiliated shops whose strategy builds links; without `AMAZON_ASSOCIATE_TAG` no Amazon link is generated |
+| Mark inactive users                | `0 3 * * *` — daily at 03:00  | —                                        | Moves active accounts with no activity for 12 months to the inactive status                                                                                |
+| Orphan image cleanup               | `15 3 * * *` — daily at 03:15 | `IMAGE_ORPHAN_GRACE_HOURS` (24 h)        | Deletes images rows nothing references anymore, then webp files no images row references                                                                   |
+| Guest reservation data purge       | `30 3 * * *` — daily at 03:30 | `GUEST_RESERVATION_RETENTION_MONTHS` (6) | Anonymizes the personal data of reservations made without an account once their retention is over (GDPR)                                                   |
+| **FX rates refresh**               | `45 3 * * *` — daily at 03:45 | `FX_REFRESH_ENABLED`, `FX_PROVIDER_URL`  | Refreshes `currencies.usd_rate` from an FX provider (only when `FX_REFRESH_ENABLED=true`)                                                                  |
 
 ### FX rates refresh
 
@@ -187,7 +199,7 @@ The job keeps `currencies.usd_rate` + `currencies.usd_rate_as_of` current for ev
 
 **Trigger.** Two mutually-exclusive modes:
 
-- **In-process scheduler.** Set `FX_REFRESH_ENABLED=true` and the server starts an interval-based scheduler (`FX_REFRESH_INTERVAL_MS`, default 24 h). Convenient for single-instance deployments. Not recommended with more than one API replica — every replica would hit the provider.
+- **In-process scheduler.** Set `FX_REFRESH_ENABLED=true` and the server refreshes the rates every day at 03:45 UTC, which picks up the rates the ECB published the previous afternoon. Convenient for single-instance deployments. Not recommended with more than one API replica — every replica would hit the provider.
 - **External scheduler (recommended for production).** Keep `FX_REFRESH_ENABLED=false` and drive a one-shot run from your platform scheduler (host `cron`, Docker Compose profile, Kubernetes CronJob, GitHub Actions, etc.):
 
   ```bash
@@ -204,6 +216,35 @@ The job keeps `currencies.usd_rate` + `currencies.usd_rate_as_of` current for ev
 
 **Observability.** On success the job logs `FX refresh: rates updated` with `{ updatedCount, asOf, provider }`. On failure it logs an error with the HTTP status / parsed payload hint. The shared cron wrapper additionally emits a generic completion line per tick.
 
+### Daily stats
+
+`daily_stats` holds one row per UTC day (new users, items, reservations, lists and list items created that day), read by `GET /v1/admin/stats`. It is a snapshot: rows deleted later (purges, cancellations) do not rewrite past days.
+
+To compute (or re-compute) one past day by hand, e.g. after downtime over midnight:
+
+```bash
+npm run stats:compute               # yesterday (UTC)
+npm run stats:compute -- 2026-12-01 # a given day that is over
+```
+
+Re-running a day overwrites its row (upsert on the date).
+
+### Trending scores
+
+`item_trending_scores` holds one row per catalog item with recent activity, read by `GET /v1/items` (`trendingScore` on every item, `sort=trending:desc`):
+
+```
+score = 3 × reservations (7 d) + 1 × reservations (30 d) + 2 × distinct lists added to (7 d) + 1 × distinct lists added to (30 d)
+```
+
+The 30-day window includes the last 7 days. Weights and windows are constants in `src/cron/jobs/compute-trending-scores.ts`. Each run deletes and re-inserts every row in one transaction (readers keep the previous scores until it commits); items without a row score 0. A cancelled reservation or a removed list item is deleted, so it stops counting at the next run.
+
+To recompute right away instead of waiting for the hourly run, e.g. right after a deploy:
+
+```bash
+npm run trending:compute
+```
+
 ---
 
 ## Commit convention
@@ -218,16 +259,16 @@ fix(health): handle db timeout correctly
 chore: update dependencies
 ```
 
-| Type | Usage |
-|---|---|
-| `feat` | New feature |
-| `fix` | Bug fix |
+| Type       | Usage                               |
+| ---------- | ----------------------------------- |
+| `feat`     | New feature                         |
+| `fix`      | Bug fix                             |
 | `refactor` | Code change with no behavior change |
-| `test` | Adding or updating tests |
-| `chore` | Maintenance, dependencies, config |
-| `docs` | Documentation only |
-| `perf` | Performance improvement |
-| `ci` | CI/CD |
+| `test`     | Adding or updating tests            |
+| `chore`    | Maintenance, dependencies, config   |
+| `docs`     | Documentation only                  |
+| `perf`     | Performance improvement             |
+| `ci`       | CI/CD                               |
 
 ---
 
@@ -235,16 +276,16 @@ chore: update dependencies
 
 Repo-tracked Claude Code configuration lives under `.claude/`. Feature tickets flow through a **single senior Dev agent** that owns the ticket end-to-end: implementation, architecture self-review, security audit, DB migration audit, curl smoke test, PR, and Notion status updates. There is no separate Lead Dev / DevOps / Tester agent.
 
-| File | Purpose |
-|---|---|
-| `.claude/agents/dev.md` | The single dev agent — merged Dev + Lead Dev + DevOps + Tester responsibilities, with a self-review checklist |
-| `.claude/agents/po.md` | Product Owner — grooms Notion tickets from specs |
-| `.claude/agents/doc-writer.md` | Updates Notion spec pages after a feature is Validated |
-| `.claude/skills/build-feature/` | `/build-feature <ticket>` — delegates to the Dev end-to-end |
-| `.claude/skills/refine-ticket/` | `/refine-ticket <ticket>` — PO + Dev collaborative refinement |
-| `.claude/skills/apply-pr-review/` | `/apply-pr-review` — Dev applies (or pushes back on) PR review comments |
-| `.claude/skills/document-feature/` | `/document-feature` — sync Notion specs with the implementation |
-| `.claude/coding-standards.md` | Single source of truth for style rules the Dev follows and enforces |
+| File                               | Purpose                                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `.claude/agents/dev.md`            | The single dev agent — merged Dev + Lead Dev + DevOps + Tester responsibilities, with a self-review checklist |
+| `.claude/agents/po.md`             | Product Owner — grooms Notion tickets from specs                                                              |
+| `.claude/agents/doc-writer.md`     | Updates Notion spec pages after a feature is Validated                                                        |
+| `.claude/skills/build-feature/`    | `/build-feature <ticket>` — delegates to the Dev end-to-end                                                   |
+| `.claude/skills/refine-ticket/`    | `/refine-ticket <ticket>` — PO + Dev collaborative refinement                                                 |
+| `.claude/skills/apply-pr-review/`  | `/apply-pr-review` — Dev applies (or pushes back on) PR review comments                                       |
+| `.claude/skills/document-feature/` | `/document-feature` — sync Notion specs with the implementation                                               |
+| `.claude/coding-standards.md`      | Single source of truth for style rules the Dev follows and enforces                                           |
 
 ### Notion access — local REST wrapper
 
@@ -258,6 +299,7 @@ node scripts/notion/notion.mjs add-comment <page-id> "…"
 ```
 
 **Setup** (one time):
+
 1. Create an internal Notion integration at https://www.notion.so/profile/integrations
 2. Share every Notion database the agent reads or writes (backlog, features spec, MVP scope, DB schema, architecture, conventions) with the integration
 3. Add `NOTION_TOKEN=secret_…` to `.env` — the wrapper auto-loads it from the CWD, no `export` needed

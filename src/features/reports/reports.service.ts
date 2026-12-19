@@ -5,6 +5,8 @@ import { serviceError } from '../../shared/utils/response.js'
 import { toReportDetail } from '../../shared/types/report.js'
 import type { ReportDetail } from '../../shared/types/report.js'
 import type { ServiceResult } from '../../shared/types/service.js'
+import { hasActiveOwner } from '../../shared/types/list.js'
+import { isActiveAccount } from '../../shared/types/user.js'
 import {
   findItemByIdWithSources,
   findListWithOwner,
@@ -38,7 +40,10 @@ export async function createReport(
   return { data: { report: toReportDetail(row) }, httpStatus: HttpStatus.CREATED }
 }
 
-function findReportTarget(targetType: ReportTargetType, targetId: string): Promise<ReportTarget | null> {
+function findReportTarget(
+  targetType: ReportTargetType,
+  targetId: string,
+): Promise<ReportTarget | null> {
   switch (targetType) {
     case ReportTargetTypes.USER:
       return findUserTarget(targetId)
@@ -51,13 +56,13 @@ function findReportTarget(targetType: ReportTargetType, targetId: string): Promi
 
 async function findUserTarget(userId: string): Promise<ReportTarget | null> {
   const user = await findUserByIdWithAvatar(userId)
-  if (!user || user.deletedAt) return null
+  if (!user || !isActiveAccount(user)) return null
   return { snapshot: toUserSnapshot(user), imageId: user.avatarImageId }
 }
 
 async function findListTarget(listId: string): Promise<ReportTarget | null> {
-  const list = await findListWithOwner(listId, { excludeDeleted: true })
-  if (!list) return null
+  const list = await findListWithOwner(listId)
+  if (!list || !hasActiveOwner(list.listUsers)) return null
   return { snapshot: toListSnapshot(list), imageId: null }
 }
 

@@ -7,22 +7,27 @@ import { validationErrorHandler } from '../../../shared/utils/validation.js'
 import { exportUserData } from '../users.service.js'
 
 export function mountExportData(router: FeatureRouter): void {
-  router.get('/me/export', authMiddleware, zValidator('query', usersExportQuerySchema, validationErrorHandler), async (context) => {
-    const user = getAuthUser(context)
-    const { format } = context.req.valid('query')
-    const result = await exportUserData(user.id, format)
+  router.get(
+    '/me/export',
+    authMiddleware,
+    zValidator('query', usersExportQuerySchema, validationErrorHandler),
+    async (context) => {
+      const user = getAuthUser(context)
+      const { format } = context.req.valid('query')
+      const result = await exportUserData(user.id, format)
 
-    context.header('Content-Disposition', `attachment; filename="${result.filename}"`)
-    context.header('Content-Type', result.contentType)
+      context.header('Content-Disposition', `attachment; filename="${result.filename}"`)
+      context.header('Content-Type', result.contentType)
 
-    if (result.kind === 'zip') {
+      if (result.kind === 'zip') {
+        return stream(context, async (streamApi) => {
+          await streamApi.pipe(result.stream)
+        })
+      }
+
       return stream(context, async (streamApi) => {
-        await streamApi.pipe(result.stream)
+        await streamApi.write(JSON.stringify(result.payload, null, 2))
       })
-    }
-
-    return stream(context, async (streamApi) => {
-      await streamApi.write(JSON.stringify(result.payload, null, 2))
-    })
-  })
+    },
+  )
 }

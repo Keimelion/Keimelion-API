@@ -12,10 +12,10 @@ export interface FilterInput {
 export function parseFilterQuery(rawUrl: string): FilterInput[] {
   const queryString = extractQueryString(rawUrl)
   const parsed = qs.parse(queryString, {
-    allowDots:      false,
-    depth:          2,
+    allowDots: false,
+    depth: 2,
     parameterLimit: MAX_QUERY_PARAMETERS,
-    arrayLimit:     MAX_ARRAY_LENGTH,
+    arrayLimit: MAX_ARRAY_LENGTH,
   })
   return collectFilterInputs(parsed)
 }

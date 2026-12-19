@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminFeedbackListResponseSchema,
@@ -16,7 +19,6 @@ vi.mock('../../../shared/utils/logger.js', () => ({
     error: vi.fn(),
   },
 }))
-
 
 const NON_ADMIN_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
@@ -114,7 +116,7 @@ describe('GET /v1/admin/feedback', () => {
 
     const response = await apiRequest('/v1/admin/feedback', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { id: string; userId: string | null; user: unknown }[]
       pagination: { total: number }
     }
@@ -130,15 +132,16 @@ describe('GET /v1/admin/feedback', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    mockFindManyFeedback([
-      buildFeedbackRow({ userId: AUTHOR_USER.id, user: AUTHOR_USER }),
-    ])
+    mockFindManyFeedback([buildFeedbackRow({ userId: AUTHOR_USER.id, user: AUTHOR_USER })])
     mockCountChain(1)
 
     const response = await apiRequest('/v1/admin/feedback', { token })
 
-    const body = await response.json() as {
-      items: { userId: string | null; user: { id: string; username: string; email: string } | null }[]
+    const body = (await response.json()) as {
+      items: {
+        userId: string | null
+        user: { id: string; username: string; email: string } | null
+      }[]
     }
     expect(response.status).toBe(200)
     expect(body.items[0]?.user).toEqual(AUTHOR_USER)
@@ -153,7 +156,7 @@ describe('GET /v1/admin/feedback', () => {
 
     const response = await apiRequest('/v1/admin/feedback', { token })
 
-    const body = await response.json() as { items: { user: unknown }[] }
+    const body = (await response.json()) as { items: { user: unknown }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.user).toBeNull()
   })
@@ -167,7 +170,7 @@ describe('GET /v1/admin/feedback', () => {
     const response = await apiRequest('/v1/admin/feedback?status%5Beq%5D=reviewed', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { status: string }[] }
+    const body = (await response.json()) as { items: { status: string }[] }
     expect(body.items[0]?.status).toBe('reviewed')
   })
 
@@ -177,10 +180,9 @@ describe('GET /v1/admin/feedback', () => {
     mockFindManyFeedback([buildFeedbackRow({ userId: AUTHOR_USER.id, user: AUTHOR_USER })])
     mockCountChain(1)
 
-    const response = await apiRequest(
-      `/v1/admin/feedback?userId%5Beq%5D=${AUTHOR_USER.id}`,
-      { token },
-    )
+    const response = await apiRequest(`/v1/admin/feedback?userId%5Beq%5D=${AUTHOR_USER.id}`, {
+      token,
+    })
 
     expect(response.status).toBe(200)
   })
@@ -236,7 +238,7 @@ describe('GET /v1/admin/feedback', () => {
 
     const response = await apiRequest('/v1/admin/feedback?page=2&limit=2', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       pagination: { page: number; limit: number; total: number; totalPages: number }
     }
     expect(response.status).toBe(200)
@@ -280,7 +282,7 @@ describe('PATCH /v1/admin/feedback/:id', () => {
       body: { status: 'reviewed' },
     })
 
-    const body = await response.json() as { feedback: { status: string } }
+    const body = (await response.json()) as { feedback: { status: string } }
     adminFeedbackUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.feedback.status).toBe('reviewed')
@@ -290,16 +292,20 @@ describe('PATCH /v1/admin/feedback/:id', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    mockFindFirstFeedback(buildFeedbackRow({
-      status: 'open',
-      userId: AUTHOR_USER.id,
-      user: AUTHOR_USER,
-    }))
-    mockUpdateFeedback(buildFeedbackRow({
-      status: 'closed',
-      userId: AUTHOR_USER.id,
-      user: AUTHOR_USER,
-    }))
+    mockFindFirstFeedback(
+      buildFeedbackRow({
+        status: 'open',
+        userId: AUTHOR_USER.id,
+        user: AUTHOR_USER,
+      }),
+    )
+    mockUpdateFeedback(
+      buildFeedbackRow({
+        status: 'closed',
+        userId: AUTHOR_USER.id,
+        user: AUTHOR_USER,
+      }),
+    )
 
     const response = await apiRequest(`/v1/admin/feedback/${FEEDBACK_ID}`, {
       method: 'PATCH',
@@ -307,7 +313,7 @@ describe('PATCH /v1/admin/feedback/:id', () => {
       body: { status: 'closed' },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       feedback: { status: string; user: typeof AUTHOR_USER | null }
     }
     expect(response.status).toBe(200)
@@ -345,7 +351,7 @@ describe('PATCH /v1/admin/feedback/:id', () => {
       body: { status: 'reviewed' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('FEEDBACK_NOT_FOUND')
   })

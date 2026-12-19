@@ -11,3 +11,5 @@ if git show :package.json 2>/dev/null | grep -q 'file:\.yalc'; then
   echo "then restore the registry version of the dependency." >&2
   exit 1
 fi
+
+npx --no -- lint-staged

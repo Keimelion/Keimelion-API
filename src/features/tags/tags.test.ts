@@ -2,9 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
-import {
-  tagsListResponseSchema,
-} from '@keimelion/sdk/schemas'
+import { tagsListResponseSchema } from '@keimelion/sdk/schemas'
 
 const USER = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -14,13 +12,12 @@ const USER = {
   authProvider: 'email' as const,
   role: 'user' as const,
   avatarImageId: null,
-  isCgvAccepted: true,
   cgvAcceptedAt: new Date('2024-01-01'),
   isMarketingOptedIn: false,
-  emailVerifyToken: null,
+  emailVerifyTokenHash: null,
   emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetToken: null,
+  passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   deletedAt: null,
@@ -75,7 +72,7 @@ describe('GET /v1/tags', () => {
 
     const response = await apiRequest('/v1/tags', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { id: string; slug: string; name: string }[]
       pagination: { total: number; page: number }
     }
@@ -96,7 +93,7 @@ describe('GET /v1/tags', () => {
     const response = await apiRequest('/v1/tags?name=gam', { token })
 
     expect(response.status).toBe(200)
-    const body = await response.json() as { items: { slug: string }[] }
+    const body = (await response.json()) as { items: { slug: string }[] }
     expect(body.items[0]?.slug).toBe('gaming')
   })
 

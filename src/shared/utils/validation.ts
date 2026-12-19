@@ -11,10 +11,7 @@ export function validationErrorHandler(result: ValidationResult, c: Context): Re
   if (!result.success) {
     const { status, message } = errorMap[ErrorCode.UNPROCESSABLE_ENTITY]
     const issues = mapZodIssues(result.error)
-    return c.json(
-      { message, code: ErrorCode.UNPROCESSABLE_ENTITY, metadata: { issues } },
-      status,
-    )
+    return c.json({ message, code: ErrorCode.UNPROCESSABLE_ENTITY, metadata: { issues } }, status)
   }
   return undefined
 }

@@ -1,21 +1,33 @@
 import type { List } from '../../db/entities/lists/lists.schema.js'
 import type { ListUser } from '../../db/entities/list-users/list-users.schema.js'
 import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schema.js'
-import type { ListItem } from '../../db/entities/list-items/list-items.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
-import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles } from '@keimelion/sdk/enums'
+import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
+import { env } from '../../config/env.js'
+import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
-import { toUserDetail } from './user.js'
+import { isActiveAccount, toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
-import { toItemSourceDetail } from './item.js'
-import type { ItemRowWithSources } from './item.js'
-import { resolveCategoryName, toCategoryPublic } from './category.js'
+import {
+  resolveItemStatus,
+  resolveListItemName,
+  toItemCategoriesPublic,
+  toItemSourceDetail,
+} from './item.js'
+import type { ItemRowWithSources, ListItemRowWithReservedTotal } from './item.js'
 import { toImageDetail } from '../../features/uploads/images.mapper.js'
-import type { UserDetail, UserRowWithAvatar } from './user.js'
+import type { AccountState, UserDetail, UserRowWithAvatar } from './user.js'
 import { toListMemberUser } from './collaborator.js'
 import type { CollaboratorSummary } from './collaborator.js'
-import type { ListDetailParsed, PublicItemDetailParsed, PublicListDetailParsed, PublicListItemDetailParsed, PublicUserSummaryParsed } from '@keimelion/sdk/schemas'
+import type {
+  ContributorListItemDetailParsed,
+  ListDetailParsed,
+  PublicItemDetailParsed,
+  PublicListDetailParsed,
+  PublicListItemDetailParsed,
+  PublicUserSummaryParsed,
+} from '@keimelion/sdk/schemas'
 
 export type ListDetail = ListDetailParsed
 
@@ -34,17 +46,47 @@ interface ListMembership<TUser> {
   user: TUser
 }
 
-export function findOwnerUser<TUser>(listUsers: readonly ListMembership<TUser | null>[]): TUser | null {
+export function findOwnerUser<TUser>(
+  listUsers: readonly ListMembership<TUser | null>[],
+): TUser | null {
   return listUsers.find((member) => member.role === ListUserRoles.OWNER)?.user ?? null
 }
 
-export function isListOwner(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
+export function isListOwner(
+  listUsers: readonly ListMembership<unknown>[],
+  userId: string,
+): boolean {
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
 }
 
-export function isListContributor(listUsers: readonly ListMembership<unknown>[], userId: string): boolean {
+export function isInspirationList(listUsers: readonly ListMembership<unknown>[]): boolean {
+  const inspirationOwnerUserId = env.INSPIRATION_OWNER_USER_ID
+  if (inspirationOwnerUserId === null) return false
+  return isListOwner(listUsers, inspirationOwnerUserId)
+}
+
+// The owner and the editors always see their list. Anyone else, viewers included, sees it only while it is public and its owner's
+// account is active (shadow ban); otherwise they get the same 404 as an unknown list.
+export function isListVisibleTo(
+  list: Pick<List, 'visibility'> & { listUsers: readonly ListMembership<AccountState | null>[] },
+  userId: string | null,
+): boolean {
+  if (userId !== null && isListContributor(list.listUsers, userId)) return true
+  return list.visibility === ListVisibilities.PUBLIC && hasActiveOwner(list.listUsers)
+}
+
+export function hasActiveOwner(listUsers: readonly ListMembership<AccountState | null>[]): boolean {
+  return isActiveAccount(findOwnerUser(listUsers))
+}
+
+export function isListContributor(
+  listUsers: readonly ListMembership<unknown>[],
+  userId: string,
+): boolean {
   const contributorRoles: readonly ListUserRole[] = CONTRIBUTOR_ROLE_VALUES
-  return listUsers.some((member) => member.userId === userId && contributorRoles.includes(member.role))
+  return listUsers.some(
+    (member) => member.userId === userId && contributorRoles.includes(member.role),
+  )
 }
 
 export function extractOwnerDetail(row: ListRowWithOwner): UserDetail | null {
@@ -54,19 +96,25 @@ export function extractOwnerDetail(row: ListRowWithOwner): UserDetail | null {
 
 export type ListDetailWithoutCollaborators = Omit<ListDetail, 'collaborators'>
 
-export function toListDetail(row: ListRowWithOwner, collaborators: CollaboratorSummary[]): ListDetail {
+export function toListDetail(
+  row: ListRowWithOwner,
+  collaborators: CollaboratorSummary[],
+): ListDetail {
   return { ...toListDetailWithoutCollaborators(row), collaborators }
 }
 
-export function toListDetailWithoutCollaborators(row: ListRowWithOwner): ListDetailWithoutCollaborators {
+export function toListDetailWithoutCollaborators(
+  row: ListRowWithOwner,
+): ListDetailWithoutCollaborators {
   const ownerUser = findOwnerUser(row.listUsers)
   return {
     id: row.id,
     title: row.title,
     slug: row.slug,
     description: row.description ?? null,
-    listStatus: row.listStatus,
+    visibility: row.visibility,
     occasionTypeId: row.occasionTypeId ?? null,
+    eventDate: row.eventDate,
     owner: ownerUser ? toListMemberUser(ownerUser) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     createdAt: row.createdAt,
@@ -86,14 +134,34 @@ export interface PublicListUserRow extends ListUser {
   user: (User & { avatarImage: Image | null }) | null
 }
 
-export interface PublicListItemRow extends ListItem {
+export interface PublicListItemRow extends ListItemRowWithReservedTotal {
   item: ItemRowWithSources
+}
+
+export type ContributorListItemDetail = ContributorListItemDetailParsed
+
+export interface PublicUserRow extends Pick<User, 'id' | 'username'> {
+  avatarImage: Image | null
+}
+
+export interface ContributorListItemRow extends PublicListItemRow {
+  addedByUser: PublicUserRow | null
 }
 
 export interface PublicListRow extends List {
   listUsers: PublicListUserRow[]
   listTags: ListTagWithTag[]
   listItems: PublicListItemRow[]
+}
+
+interface InspirationListItemRow {
+  id: string
+  item: { id: string; image: Image | null }
+}
+
+export interface InspirationListRow extends List {
+  occasionType: OccasionTypeRowWithTranslations | null
+  listItems: InspirationListItemRow[]
 }
 
 export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicListDetail {
@@ -103,8 +171,9 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
     title: row.title,
     slug: row.slug,
     description: row.description ?? null,
-    listStatus: row.listStatus,
     occasionTypeId: row.occasionTypeId ?? null,
+    eventDate: row.eventDate,
+    isInspiration: isInspirationList(row.listUsers),
     owner: ownerUser ? toPublicUserDetail(ownerUser) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     items: row.listItems.map((listItem) => toPublicListItem(listItem, locale)),
@@ -113,11 +182,21 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
   }
 }
 
-export function toPublicUserDetail(user: User & { avatarImage: Image | null }): PublicUserDetail {
+export function toPublicUserDetail(user: PublicUserRow): PublicUserDetail {
   return {
     id: user.id,
     username: user.username ?? null,
     avatar: user.avatarImage ? toImageDetail(user.avatarImage) : null,
+  }
+}
+
+export function toContributorListItemDetail(
+  row: ContributorListItemRow,
+  locale: Locale,
+): ContributorListItemDetail {
+  return {
+    ...toPublicListItem(row, locale),
+    addedBy: row.addedByUser ? toPublicUserDetail(row.addedByUser) : null,
   }
 }
 
@@ -128,9 +207,12 @@ function toPublicListItem(row: PublicListItemRow, locale: Locale): PublicListIte
     itemId: row.itemId,
     quantityDesired: row.quantityDesired,
     quantityReservedTotal: row.quantityReservedTotal,
-    itemStatus: row.itemStatus,
+    itemStatus: resolveItemStatus(row.quantityReservedTotal, row.quantityDesired),
     sortOrder: row.sortOrder ?? null,
     creatorNote: row.creatorNote ?? null,
+    customName: row.customName ?? null,
+    customUrl: row.customUrl ?? null,
+    name: resolveListItemName(row),
     item: toPublicItemDetail(row.item, locale),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -145,15 +227,7 @@ export function toPublicItemDetail(item: ItemRowWithSources, locale: Locale): Pu
     imageId: item.imageId ?? null,
     image: item.image ? toImageDetail(item.image) : null,
     sources: item.sources.map((source) => toItemSourceDetail(source)),
-    categories: item.itemCategories.map((link) =>
-      toCategoryPublic({
-        id: link.category.id,
-        parentId: link.category.parentId,
-        slug: link.category.slug,
-        depth: link.category.depth,
-        name: resolveCategoryName(link.category.translations, locale),
-      }),
-    ),
+    categories: toItemCategoriesPublic(item.itemCategories, locale),
     tags: item.itemTags.map((link) => toTagPublic(link.tag)),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,

@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
-import { ItemStatuses } from '@keimelion/sdk/enums'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminReservationsGetResponseSchema,
@@ -50,6 +52,7 @@ const RESERVATION_ROW = {
   reserverName: null,
   reserverEmail: null,
   anonymousTokenHash: null,
+  reserverLocale: null,
   quantityBooked: 2,
   createdAt: new Date('2024-02-01'),
   user: RESERVER_USER,
@@ -58,8 +61,6 @@ const RESERVATION_ROW = {
     listId: LIST_ID,
     itemId: ITEM_ID,
     quantityDesired: 3,
-    quantityReservedTotal: 2,
-    itemStatus: ItemStatuses.AVAILABLE,
     sortOrder: null,
     creatorNote: null,
     createdAt: new Date('2024-01-01'),
@@ -77,11 +78,10 @@ const RESERVATION_ROW = {
     list: {
       id: LIST_ID,
       occasionTypeId: null,
+      eventDate: null,
       title: 'Wishlist',
       slug: 'wishlist',
       description: null,
-      listStatus: 'active',
-      deletedAt: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
       listUsers: [
@@ -163,7 +163,8 @@ function mockResolveListItemIdsForList(listItemIds: string[]): void {
 
 /**
  * Mocks the admin cancel transaction: SELECT ... FOR UPDATE on reservations,
- * SELECT ... FOR UPDATE on list_items, DELETE reservation, UPDATE list_items.
+ * SELECT ... FOR UPDATE on list_items, DELETE reservation. No list_items write: the reserved
+ * total is computed on read.
  */
 interface MockAdminCancelOptions {
   reservation?: unknown
@@ -195,18 +196,11 @@ function mockAdminCancelTransaction(options: MockAdminCancelOptions = {}): void 
 
     const tx = {
       select,
-      update: vi.fn().mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([listItem]),
-          }),
-        }),
-      }),
       delete: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValueOnce(
-            deletedReservation === null ? [] : [deletedReservation],
-          ),
+          returning: vi
+            .fn()
+            .mockResolvedValueOnce(deletedReservation === null ? [] : [deletedReservation]),
         }),
       }),
     }
@@ -228,13 +222,18 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest('/v1/admin/reservations', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: {
         id: string
         quantityBooked: number
         user: { id: string; email: string }
         listItem: { id: string; quantityDesired: number; item: { id: string; name: string } }
-        list: { id: string; slug: string; title: string; owner: { id: string; email: string } | null }
+        list: {
+          id: string
+          slug: string
+          title: string
+          owner: { id: string; email: string } | null
+        }
       }[]
       pagination: { total: number }
     }
@@ -278,7 +277,7 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest('/v1/admin/reservations', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -305,7 +304,7 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest(`/v1/admin/reservations?listId=${LIST_ID}`, { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -320,7 +319,7 @@ describe('GET /v1/admin/reservations', () => {
 
     const response = await apiRequest(`/v1/admin/reservations?itemId=${ITEM_ID}`, { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(1)
     expect(body.pagination.total).toBe(1)
@@ -383,7 +382,7 @@ describe('GET /v1/admin/reservations/:id', () => {
 
     const response = await apiRequest(`/v1/admin/reservations/${RESERVATION_ID}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       reservation: {
         id: string
         quantityBooked: number
@@ -405,9 +404,11 @@ describe('GET /v1/admin/reservations/:id', () => {
     mockAdminAuth()
     mockFindReservationFirst(ANONYMOUS_RESERVATION_ROW)
 
-    const response = await apiRequest(`/v1/admin/reservations/${ANONYMOUS_RESERVATION_ROW.id}`, { token })
+    const response = await apiRequest(`/v1/admin/reservations/${ANONYMOUS_RESERVATION_ROW.id}`, {
+      token,
+    })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       reservation: { user: unknown; reserverName: string; reserverEmail: string }
     }
     expect(response.status).toBe(200)
@@ -468,8 +469,6 @@ describe('DELETE /v1/admin/reservations/:id', () => {
       listId: LIST_ID,
       itemId: ITEM_ID,
       quantityDesired: 3,
-      quantityReservedTotal: 2,
-      itemStatus: ItemStatuses.AVAILABLE,
       sortOrder: null,
       creatorNote: null,
       createdAt: new Date('2024-01-01'),
@@ -527,6 +526,7 @@ describe('DELETE /v1/admin/reservations/:id', () => {
       reserverName: PROXY_RESERVATION_ROW.reserverName,
       reserverEmail: null,
       anonymousTokenHash: null,
+      reserverLocale: null,
       quantityBooked: 2,
       createdAt: new Date('2024-02-01'),
     }

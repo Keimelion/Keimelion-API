@@ -1,12 +1,12 @@
 import { createFeatureRouter } from '../../shared/types/app.js'
 import { mountListItems } from './endpoints/list.js'
 import { mountGetItem } from './endpoints/get.js'
-import { mountCreateItem } from './endpoints/create.js'
-import { mountUpdateItem } from './endpoints/update.js'
+import { mountPreviewItemFromUrl } from './endpoints/preview-from-url.js'
+import { mountListCatalogTags } from './endpoints/list-tags.js'
 
 export const itemsRouter = createFeatureRouter()
 
 mountListItems(itemsRouter)
-mountCreateItem(itemsRouter)
+mountListCatalogTags(itemsRouter)
+mountPreviewItemFromUrl(itemsRouter)
 mountGetItem(itemsRouter)
-mountUpdateItem(itemsRouter)

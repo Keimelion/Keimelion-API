@@ -4,27 +4,32 @@ import { feedback } from '../../../db/entities/feedback/feedback.schema.js'
 import { images } from '../../../db/entities/images/images.schema.js'
 import { items } from '../../../db/entities/items/items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
+import { itemContributions } from '../../../db/entities/item-contributions/item-contributions.schema.js'
 import { listUsers } from '../../../db/entities/list-users/list-users.schema.js'
 import { listInvites } from '../../../db/entities/list-invites/list-invites.schema.js'
 import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
+import { reservedTotalExtras } from '../../../db/entities/list-items/list-items.repository.js'
 import { listTags } from '../../../db/entities/list-tags/list-tags.schema.js'
 import { lists } from '../../../db/entities/lists/lists.schema.js'
 import { reservations } from '../../../db/entities/reservations/reservations.schema.js'
+import { reservationDigests } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 import { reports } from '../../../db/entities/reports/reports.schema.js'
 import { tags } from '../../../db/entities/tags/tags.schema.js'
 import { users } from '../../../db/entities/users/users.schema.js'
 import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles } from '@keimelion/sdk/enums'
 import type { Feedback } from '../../../db/entities/feedback/feedback.schema.js'
 import type { Image } from '../../../db/entities/images/images.schema.js'
-import type { ItemRowWithImage } from '../../../shared/types/item.js'
+import { resolveListItemName } from '../../../shared/types/item.js'
+import type { ItemRowWithImage, ListItemRowWithReservedTotal } from '../../../shared/types/item.js'
 import type { ItemSource } from '../../../db/entities/item-sources/item-sources.schema.js'
+import type { ItemContribution } from '../../../db/entities/item-contributions/item-contributions.schema.js'
 import type { ListUser } from '../../../db/entities/list-users/list-users.schema.js'
 import type { ListInvite } from '../../../db/entities/list-invites/list-invites.schema.js'
-import type { ListItem } from '../../../db/entities/list-items/list-items.schema.js'
 import type { ListTag } from '../../../db/entities/list-tags/list-tags.schema.js'
 import type { List } from '../../../db/entities/lists/lists.schema.js'
 import type { Tag } from '../../../db/entities/tags/tags.schema.js'
 import type { Report } from '../../../db/entities/reports/reports.schema.js'
+import type { ReservationDigest } from '../../../db/entities/reservation-digests/reservation-digests.schema.js'
 
 export async function findItemsByCreator(userId: string): Promise<ItemRowWithImage[]> {
   return db.query.items.findMany({
@@ -34,25 +39,36 @@ export async function findItemsByCreator(userId: string): Promise<ItemRowWithIma
 }
 
 export async function findItemSourcesByCreator(userId: string): Promise<ItemSource[]> {
-  const userItemIds = db
-    .select({ id: items.id })
-    .from(items)
-    .where(eq(items.createdByUserId, userId))
   return db.query.itemSources.findMany({
-    where: inArray(itemSources.itemId, userItemIds),
+    where: eq(itemSources.createdByUserId, userId),
   })
 }
 
-export async function findListItemsForContributor(userId: string): Promise<ListItem[]> {
+export type ItemContributionExportSourceRow = Pick<
+  ItemContribution,
+  'id' | 'itemId' | 'action' | 'changes' | 'createdAt'
+>
+
+export async function findItemContributionsByUser(
+  userId: string,
+): Promise<ItemContributionExportSourceRow[]> {
+  return db.query.itemContributions.findMany({
+    where: eq(itemContributions.userId, userId),
+    columns: { id: true, itemId: true, action: true, changes: true, createdAt: true },
+    orderBy: [desc(itemContributions.createdAt), desc(itemContributions.id)],
+  })
+}
+
+export async function findListItemsForExport(
+  userId: string,
+): Promise<ListItemRowWithReservedTotal[]> {
   const contributorListIds = db
     .select({ id: listUsers.listId })
     .from(listUsers)
-    .where(and(
-      eq(listUsers.userId, userId),
-      inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
-    ))
+    .where(and(eq(listUsers.userId, userId), inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES])))
   return db.query.listItems.findMany({
-    where: inArray(listItems.listId, contributorListIds),
+    where: or(inArray(listItems.listId, contributorListIds), eq(listItems.addedByUserId, userId)),
+    extras: reservedTotalExtras,
   })
 }
 
@@ -93,10 +109,17 @@ export async function findListTagsForOwner(userId: string): Promise<ListTag[]> {
   })
 }
 
-// Memberships on the user's own lists + the user's memberships on other people's lists.
+// Owner and editors of the user's own lists + the user's memberships on other people's lists, viewed
+// lists included. The viewers of the user's own lists are never revealed.
 export async function findListUsersForExport(userId: string): Promise<ListUser[]> {
   return db.query.listUsers.findMany({
-    where: or(inArray(listUsers.listId, ownedListIds(userId)), eq(listUsers.userId, userId)),
+    where: or(
+      and(
+        inArray(listUsers.listId, ownedListIds(userId)),
+        inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
+      ),
+      eq(listUsers.userId, userId),
+    ),
   })
 }
 
@@ -144,10 +167,17 @@ export async function findReservationsForExport(userId: string): Promise<Reserva
     reservationId: row.id,
     listItemId: row.listItemId,
     listTitle: row.listItem.list.title,
-    itemName: row.listItem.item.name,
+    itemName: resolveListItemName(row.listItem),
     quantityBooked: row.quantityBooked,
     createdAt: row.createdAt,
   }))
+}
+
+export function findReservationDigestsForExport(userId: string): Promise<ReservationDigest[]> {
+  return db.query.reservationDigests.findMany({
+    where: eq(reservationDigests.userId, userId),
+    orderBy: desc(reservationDigests.lastSentAt),
+  })
 }
 
 export type ReportExportSourceRow = Pick<

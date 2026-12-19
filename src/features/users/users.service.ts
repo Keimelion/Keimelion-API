@@ -1,6 +1,7 @@
 import { db } from '../../db/client.js'
 import { buildPaginatedResponse } from '../../shared/utils/pagination.js'
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
+import type { Locale } from '@keimelion/sdk/enums'
 import type {
   PaginatedResponse,
   UsersChangePasswordRequestParsed,
@@ -10,21 +11,34 @@ import type {
 import { serviceError } from '../../shared/utils/response.js'
 import { pickDefined } from '../../shared/utils/partial-update.js'
 import { hashPassword, verifyPassword } from '../../shared/utils/hash.js'
-import { findUserById, findUserByIdWithAvatar, anonymizeUser, updatePasswordHash, insertDeletionAudit } from '../../db/entities/users/users.repository.js'
+import {
+  findUserById,
+  findUserByIdWithAvatar,
+  anonymizeUser,
+  updatePasswordHash,
+  insertDeletionAudit,
+} from '../../db/entities/users/users.repository.js'
 import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
-import { cleanupReplacedImage, processOptionalImage, runWithImageRollback } from '../uploads/images.service.js'
+import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
+import {
+  cleanupReplacedImage,
+  processOptionalImage,
+  runWithImageRollback,
+} from '../uploads/images.service.js'
 import {
   findFeedbackByUser,
   findImagesByUploaderForExport,
+  findItemContributionsByUser,
   findItemsByCreator,
   findItemSourcesByCreator,
   findListInvitesForExport,
-  findListItemsForContributor,
+  findListItemsForExport,
   findListsOwnedByForExport,
   findListTagsForOwner,
   findListUsersForExport,
   findReportsByUser,
+  findReservationDigestsForExport,
   findReservationsForExport,
   findTagsCreatedByUser,
 } from './export/rgpd-export.repository.js'
@@ -33,19 +47,25 @@ import {
   findMyReservationsPaged,
   updateUserProfile,
 } from './users.repository.js'
+import type { UpdateUserProfileFields } from './users.repository.js'
+import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
 import { toUserDetail } from '../../shared/types/user.js'
 import { toFeedbackDetail } from '../../shared/types/feedback.js'
-import { toItemDetail, toItemSourceDetailWithoutShop, toListItemDetail } from '../../shared/types/item.js'
+import { toItemDetail } from '../../shared/types/item.js'
 import { toTagDetail } from '../../shared/types/tag.js'
 import { toImageDetail } from '../uploads/images.mapper.js'
 import { buildExportZipStream } from './export/csv-archive-writer.js'
 import {
   EXPORT_ENTITY_REGISTRY,
+  toExportItemContributionRow,
+  toExportItemSourceRow,
   toExportListInviteRow,
+  toExportListItemRow,
   toExportListRow,
   toExportListTagRow,
   toExportListUserRow,
   toExportReportRow,
+  toExportReservationDigestRow,
 } from './export/export-entities.js'
 import { toReservationProfileEntry } from '../reservations/reservations.types.js'
 import type { ReservationProfileEntry } from '../reservations/reservations.types.js'
@@ -114,20 +134,44 @@ export async function updateProfile(
     return serviceError(ErrorCode.NO_FIELDS_TO_UPDATE)
   }
 
-  const updatedUser = await runWithImageRollback(newImageId, 'user.update_profile', () =>
-    updateUserProfile(userId, patch),
-  )
-  if (!updatedUser) return serviceError(ErrorCode.USER_UPDATE_FAILED)
+  const updatedUser = await updateProfileRow(userId, patch, newImageId)
+  if ('errorCode' in updatedUser) return serviceError(updatedUser.errorCode)
 
   await cleanupReplacedImage(
     previousAvatarImageId,
     updatedUser.avatarImageId ?? null,
     'user.update_profile',
   )
+  if (previous?.isGiftReservedEmailOptedIn === false && updatedUser.isGiftReservedEmailOptedIn) {
+    await deleteReservationDigestsByUserId(userId)
+  }
 
   return {
-    data: { user: toUserDetail({ ...updatedUser, avatarImage: resolveAvatarImage(updatedUser, imageOutcome.image, previous) }) },
+    data: {
+      user: toUserDetail({
+        ...updatedUser,
+        avatarImage: resolveAvatarImage(updatedUser, imageOutcome.image, previous),
+      }),
+    },
     httpStatus: HttpStatus.OK,
+  }
+}
+
+// Another account may hold the username: the unique constraint answers USERNAME_TAKEN.
+async function updateProfileRow(
+  userId: string,
+  patch: UpdateUserProfileFields,
+  newImageId: string | null,
+): Promise<User | { errorCode: ErrorCode }> {
+  try {
+    const updatedUser = await runWithImageRollback(newImageId, 'user.update_profile', () =>
+      updateUserProfile(userId, patch),
+    )
+    return updatedUser ?? { errorCode: ErrorCode.USER_UPDATE_FAILED }
+  } catch (error: unknown) {
+    const errorCode = findUserUniqueErrorCode(error)
+    if (errorCode === null) throw error
+    return { errorCode }
   }
 }
 
@@ -156,19 +200,30 @@ function buildAvatarPatch(
   return patch
 }
 
-export async function deleteAccount(userId: string, originalEmail: string): Promise<ServiceResult<{ message: string }>> {
+export async function deleteAccount(
+  userId: string,
+  originalEmail: string,
+): Promise<ServiceResult<{ message: string }>> {
   const anonymizedEmail = `deleted_${userId}@deleted.keimelion.fr`
 
   await db.transaction(async (tx) => {
     await anonymizeUser(tx, userId, anonymizedEmail)
-    await insertDeletionAudit(tx, { userId, email: originalEmail, deletedAt: new Date(), reason: 'user_request' })
+    await insertDeletionAudit(tx, {
+      userId,
+      email: originalEmail,
+      deletedAt: new Date(),
+      reason: 'user_request',
+    })
     await revokeAllUserSessions(userId, tx)
   })
 
   return { data: { message: 'Account deleted successfully' }, httpStatus: HttpStatus.OK }
 }
 
-export async function changePassword(userId: string, input: UsersChangePasswordRequestParsed): Promise<ServiceResult<{ message: string }>> {
+export async function changePassword(
+  userId: string,
+  input: UsersChangePasswordRequestParsed,
+): Promise<ServiceResult<{ message: string }>> {
   const user = await findUserById(userId)
 
   if (!user) {
@@ -198,6 +253,7 @@ export async function changePassword(userId: string, input: UsersChangePasswordR
 export async function listMyReservations(
   userId: string,
   input: UsersListReservationsQueryParsed,
+  locale: Locale,
 ): Promise<ServiceResult<PaginatedResponse<ReservationProfileEntry>>> {
   const [rows, total] = await Promise.all([
     findMyReservationsPaged(userId, input, input.sort),
@@ -205,12 +261,19 @@ export async function listMyReservations(
   ])
 
   return {
-    data: buildPaginatedResponse(rows.map(toReservationProfileEntry), input, total),
+    data: buildPaginatedResponse(
+      rows.map((row) => toReservationProfileEntry(row, locale)),
+      input,
+      total,
+    ),
     httpStatus: HttpStatus.OK,
   }
 }
 
-export async function exportUserData(userId: string, format: UsersExportQueryParsed['format']): Promise<ExportResult> {
+export async function exportUserData(
+  userId: string,
+  format: UsersExportQueryParsed['format'],
+): Promise<ExportResult> {
   if (format === 'csv') {
     const zipStream = await buildExportZipStream(userId, EXPORT_ENTITY_REGISTRY)
     return {
@@ -227,6 +290,7 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
   const [
     rawItems,
     rawItemSources,
+    rawItemContributions,
     rawListItems,
     rawLists,
     rawTags,
@@ -235,12 +299,14 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
     rawListInvites,
     rawFeedback,
     rawReservations,
+    rawReservationDigests,
     rawReports,
     rawImages,
   ] = await Promise.all([
     findItemsByCreator(userId),
     findItemSourcesByCreator(userId),
-    findListItemsForContributor(userId),
+    findItemContributionsByUser(userId),
+    findListItemsForExport(userId),
     findListsOwnedByForExport(userId),
     findTagsCreatedByUser(userId),
     findListTagsForOwner(userId),
@@ -248,24 +314,28 @@ export async function exportUserData(userId: string, format: UsersExportQueryPar
     findListInvitesForExport(userId),
     findFeedbackByUser(userId),
     findReservationsForExport(userId),
+    findReservationDigestsForExport(userId),
     findReportsByUser(userId),
     findImagesByUploaderForExport(userId),
   ])
 
+  const now = new Date()
   return {
     kind: 'json',
     payload: {
       profile,
       items: rawItems.map(toItemDetail),
-      itemSources: rawItemSources.map(toItemSourceDetailWithoutShop),
-      listItems: rawListItems.map((row) => toListItemDetail(row)),
+      itemSources: rawItemSources.map(toExportItemSourceRow),
+      itemContributions: rawItemContributions.map(toExportItemContributionRow),
+      listItems: rawListItems.map((row) => toExportListItemRow(row, userId)),
       lists: rawLists.map(toExportListRow),
       tags: rawTags.map(toTagDetail),
       listTags: rawListTags.map(toExportListTagRow),
       listUsers: rawListUsers.map(toExportListUserRow),
-      listInvites: rawListInvites.map(toExportListInviteRow),
+      listInvites: rawListInvites.map((row) => toExportListInviteRow(row, now)),
       feedback: rawFeedback.map(toFeedbackDetail),
       reservations: rawReservations,
+      reservationDigests: rawReservationDigests.map(toExportReservationDigestRow),
       reports: rawReports.map(toExportReportRow),
       images: rawImages.map(toImageDetail),
     },

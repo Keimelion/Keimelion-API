@@ -13,31 +13,29 @@ vi.mock('../../config/env.js', () => ({
     JWT_SECRET: 'test-secret-key-that-is-at-least-32-chars-long',
     JWT_EXPIRES_IN: '7d',
     EMAIL_VERIFY_TOKEN_TTL_HOURS: 24,
+    EMAIL_VERIFICATION_GRACE_DAYS: 7,
     BCRYPT_ROUNDS: 4,
     APP_URL: 'http://localhost:3000',
     LANDING_URL: 'https://keimelion.test',
+    WEB_APP_URL: 'https://app.keimelion.test',
+    BACKOFFICE_URL: 'https://backoffice.keimelion.test',
     EMAIL_API_KEY: undefined,
     EMAIL_FROM: undefined,
     EMAIL_PROVIDER: DEFAULT_MAIL_PROVIDER,
     MAIL_TEST_TO: undefined,
-    JWT_CLEANUP_INTERVAL_MS: 3_600_000,
-    REFRESH_TOKEN_CLEANUP_INTERVAL_MS: 3_600_000,
-    LIST_INVITE_CLEANUP_INTERVAL_MS: 3_600_000,
-    USER_HARD_DELETE_INTERVAL_MS: 3_600_000,
     USER_HARD_DELETE_GRACE_DAYS: 30,
     REFRESH_TOKEN_EXPIRES_IN: 2592000,
     FX_REFRESH_ENABLED: false,
-    FX_REFRESH_INTERVAL_MS: 86_400_000,
     FX_PROVIDER_URL: 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml',
     FEEDBACK_RATE_LIMIT_PER_MINUTE: 5,
     FEEDBACK_RATE_LIMIT_PER_HOUR: 20,
     UPLOADS_DIR: '/tmp/keimelion-test-uploads',
     UPLOADS_MAX_SIZE_BYTES: 10_000_000,
     UPLOADS_PUBLIC_BASE_URL: 'http://localhost:3000/uploads',
-    IMAGE_ORPHAN_CLEANUP_INTERVAL_MS: 86_400_000,
     IMAGE_ORPHAN_GRACE_HOURS: 24,
-    WAITLIST_CONFIRMATION_VALIDITY_DAYS: 7,
-    WAITLIST_PURGE_INTERVAL_MS: 3_600_000,
+    GUEST_RESERVATION_RETENTION_MONTHS: 6,
+    AMAZON_ASSOCIATE_TAG: 'keimelion-21',
+    INSPIRATION_OWNER_USER_ID: null,
   },
 }))
 
@@ -48,6 +46,7 @@ const buildSelectChain = (resolvedValue: unknown[] = []) => {
     leftJoin: vi.fn(),
     innerJoin: vi.fn(),
     from: vi.fn(),
+    for: vi.fn(() => Promise.resolve(resolvedValue)),
   }
   chain.where.mockReturnValue(chain)
   chain.leftJoin.mockReturnValue(chain)
@@ -69,7 +68,7 @@ const applyDbMockDefaults = (db: Record<string, unknown>): void => {
   vi.mocked(db.update as ReturnType<typeof vi.fn>).mockImplementation(() => ({
     set: vi.fn(() => ({
       where: vi.fn(() => ({
-        returning: vi.fn(),
+        returning: vi.fn(() => Promise.resolve([])),
       })),
     })),
   }))
@@ -80,7 +79,26 @@ const applyDbMockDefaults = (db: Record<string, unknown>): void => {
   }))
   const passThrough = (async (callback: (tx: unknown) => Promise<unknown>) => callback(db)) as never
   vi.mocked(db.transaction as ReturnType<typeof vi.fn>).mockImplementation(passThrough)
-  const emptyFindMany = ['lists', 'listUsers', 'listInvites', 'items', 'itemSources', 'listItems', 'shops', 'categories', 'itemCategories', 'tags', 'itemTags', 'listTags', 'feedback', 'images', 'reservations', 'reports']
+  const emptyFindMany = [
+    'lists',
+    'listUsers',
+    'listInvites',
+    'items',
+    'itemSources',
+    'listItems',
+    'shops',
+    'categories',
+    'itemCategories',
+    'tags',
+    'itemTags',
+    'listTags',
+    'feedback',
+    'images',
+    'reservations',
+    'reservationDigests',
+    'reports',
+    'itemContributions',
+  ]
   for (const table of emptyFindMany) {
     const q = (db.query as Record<string, { findMany: ReturnType<typeof vi.fn> }>)[table]
     if (q !== undefined) q.findMany.mockResolvedValue([])
@@ -171,6 +189,12 @@ vi.mock('../../db/client.js', () => {
       },
       reports: {
         findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      reservationDigests: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      itemContributions: {
         findMany: vi.fn().mockResolvedValue([]),
       },
     },

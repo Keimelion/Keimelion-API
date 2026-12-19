@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminTagsCreateResponseSchema,
@@ -18,7 +21,6 @@ vi.mock('../../../shared/utils/logger.js', () => ({
     error: vi.fn(),
   },
 }))
-
 
 const NON_ADMIN_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
@@ -117,7 +119,7 @@ describe('POST /v1/admin/tags', () => {
       body: { name: 'Gaming', slug: 'gaming' },
     })
 
-    const body = await response.json() as { tag: { slug: string; name: string } }
+    const body = (await response.json()) as { tag: { slug: string; name: string } }
     adminTagsCreateResponseSchema.parse(body)
     expect(response.status).toBe(201)
     expect(body.tag.name).toBe('Gaming')
@@ -229,7 +231,7 @@ describe('GET /v1/admin/tags', () => {
 
     const response = await apiRequest('/v1/admin/tags', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { slug: string }[]
       pagination: { total: number }
     }
@@ -287,7 +289,7 @@ describe('GET /v1/admin/tags/:id', () => {
 
     const response = await apiRequest(`/v1/admin/tags/${TAG_ROW.id}`, { token })
 
-    const body = await response.json() as { tag: { id: string } }
+    const body = (await response.json()) as { tag: { id: string } }
     adminTagsGetResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.tag.id).toBe(TAG_ROW.id)
@@ -300,7 +302,7 @@ describe('GET /v1/admin/tags/:id', () => {
 
     const response = await apiRequest(`/v1/admin/tags/${TAG_ROW.id}`, { token })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('TAG_NOT_FOUND')
   })
@@ -337,7 +339,7 @@ describe('PATCH /v1/admin/tags/:id', () => {
       body: { name: 'Video Games' },
     })
 
-    const body = await response.json() as { tag: { slug: string; name: string } }
+    const body = (await response.json()) as { tag: { slug: string; name: string } }
     adminTagsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.tag.name).toBe('Video Games')
@@ -356,7 +358,7 @@ describe('PATCH /v1/admin/tags/:id', () => {
       body: { slug: 'video-games' },
     })
 
-    const body = await response.json() as { tag: { slug: string; name: string } }
+    const body = (await response.json()) as { tag: { slug: string; name: string } }
     expect(response.status).toBe(200)
     expect(body.tag.name).toBe('gaming')
     expect(body.tag.slug).toBe('video-games')
@@ -374,7 +376,7 @@ describe('PATCH /v1/admin/tags/:id', () => {
       body: { name: 'Video Games', slug: 'video-games' },
     })
 
-    const body = await response.json() as { tag: { slug: string; name: string } }
+    const body = (await response.json()) as { tag: { slug: string; name: string } }
     expect(response.status).toBe(200)
     expect(body.tag.name).toBe('Video Games')
     expect(body.tag.slug).toBe('video-games')
@@ -391,7 +393,7 @@ describe('PATCH /v1/admin/tags/:id', () => {
       body: {},
     })
 
-    const body = await response.json() as { tag: { slug: string } }
+    const body = (await response.json()) as { tag: { slug: string } }
     expect(response.status).toBe(200)
     expect(body.tag.slug).toBe('gaming')
   })
@@ -408,7 +410,7 @@ describe('PATCH /v1/admin/tags/:id', () => {
       body: { slug: 'existing' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('CONFLICT')
   })
@@ -424,7 +426,7 @@ describe('PATCH /v1/admin/tags/:id', () => {
       body: { name: 'anything' },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('TAG_NOT_FOUND')
   })
@@ -512,7 +514,7 @@ describe('DELETE /v1/admin/tags/:id', () => {
       token,
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('TAG_NOT_FOUND')
   })

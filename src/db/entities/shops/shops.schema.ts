@@ -9,6 +9,7 @@ import {
   slugCheck,
   slugVarchar,
 } from '../../../shared/db/checks.js'
+import { unaccentTrigramIndex } from '../../../shared/db/unaccent.js'
 
 export const shops = pgTable(
   'shops',
@@ -20,12 +21,12 @@ export const shops = pgTable(
     logoUrl: text('logo_url'),
     isAffiliated: boolean('is_affiliated').notNull().default(false),
     sortOrder: nonNegativeSmallInt('sort_order').notNull().default(0),
-    isActive: boolean('is_active').notNull().default(true),
     ...timestamps(),
   },
   (table) => [
     uniqueIndex('shops_domain_unique_idx').on(table.domain).where(isNotNull(table.domain)),
     index('shops_sort_order_idx').on(table.sortOrder),
+    unaccentTrigramIndex('shops_name_trgm_idx', table.name),
     slugCheck(table.slug),
     nonEmptyCheck(table.name),
     nonNegativeCheck(table.sortOrder),

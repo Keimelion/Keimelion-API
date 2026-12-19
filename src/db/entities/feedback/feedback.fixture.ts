@@ -50,7 +50,7 @@ const FEEDBACK_FIXTURES: readonly FeedbackFixture[] = [
     authorEmail: null,
     title: 'Feedback anonyme (auteur supprimé)',
     description:
-      "Author was deleted and user_id was SET NULL — covers the orphan feedback admin case.",
+      'Author was deleted and user_id was SET NULL — covers the orphan feedback admin case.',
     status: FeedbackStatuses.OPEN,
     context: null,
   },
@@ -95,7 +95,7 @@ export async function seedFeedback(db: typeof Db): Promise<void> {
   const inserted = await db
     .insert(feedback)
     .values(values)
-    .onConflictDoNothing({ target: feedback.id })
+    .onConflictDoNothing()
     .returning({ id: feedback.id })
 
   console.log(`  feedback         ${String(inserted.length)} rows`)

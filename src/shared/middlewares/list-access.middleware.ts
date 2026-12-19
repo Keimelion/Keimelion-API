@@ -15,6 +15,8 @@ type AccessCheck = (list: ListRowWithOwner, userId: string) => boolean
 export interface ListAccessMiddlewareOptions {
   paramName: string
   resolveListId?: (context: AppContext) => Promise<string | null>
+  // Answers 404 instead of 403 to anyone but the owner and the editors, so the list's existence does not leak.
+  hideFromNonMembers?: boolean
 }
 
 export function listOwnershipMiddleware(
@@ -26,7 +28,9 @@ export function listOwnershipMiddleware(
 export function listContributorMiddleware(
   options: ListAccessMiddlewareOptions,
 ): MiddlewareHandler<{ Variables: AppVariables }> {
-  return buildListAccessMiddleware(options, (list, userId) => isListContributor(list.listUsers, userId))
+  return buildListAccessMiddleware(options, (list, userId) =>
+    isListContributor(list.listUsers, userId),
+  )
 }
 
 function buildListAccessMiddleware(
@@ -38,10 +42,13 @@ function buildListAccessMiddleware(
       const listId = await resolveListId(context, options)
       if (!listId) return sendError(ErrorCode.NOT_FOUND)
 
-      const list = await findListWithOwner(listId, { excludeDeleted: true })
+      const list = await findListWithOwner(listId)
       if (!list) return sendError(ErrorCode.NOT_FOUND)
 
       const user = getAuthUser(context)
+      if (options.hideFromNonMembers && !isListContributor(list.listUsers, user.id)) {
+        return sendError(ErrorCode.NOT_FOUND)
+      }
       if (!checkAccess(list, user.id)) return sendError(ErrorCode.FORBIDDEN)
 
       context.set(HonoContextKey.LIST, list)

@@ -1,20 +1,27 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import type { DbTransaction } from '../../client.js'
+import { asc, eq, inArray } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
+import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { listUsers } from '../list-users/list-users.schema.js'
-import { listItems } from '../list-items/list-items.schema.js'
+import {
+  LIST_ITEM_WITH_ITEM,
+  LIST_ITEMS_DISPLAY_ORDER,
+  reservedTotalExtras,
+} from '../list-items/list-items.repository.js'
 import { lists } from './lists.schema.js'
-import type { ListStatus } from '@keimelion/sdk/enums'
 import type { ListRowWithOwner, PublicListRow } from '../../../shared/types/list.js'
 import type { List } from './lists.schema.js'
 
-// Hydrates every list_users row so callers can treat `row.listUsers` as the full membership
+// Hydrates the owner and the editors so callers can treat `row.listUsers` as the full membership
 // array (e.g. `.some(…)` on it is safe). Owner-only filtering is done at the mapper level
-// via `findOwnerUser`.
+// via `findOwnerUser`. Viewers are left out: they are never shown to the members, and a popular
+// list would load all of them.
 export const LIST_WITH_OWNER = {
   listUsers: {
+    where: inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
     orderBy: [asc(listUsers.createdAt)],
     with: { user: { with: { avatarImage: true } } },
   },
@@ -26,82 +33,53 @@ export const LIST_WITH_OWNER = {
 type ListWithOwnerConfig = NonNullable<Parameters<typeof db.query.lists.findFirst>[0]>['with']
 
 export const LIST_SORTABLE_FIELDS = {
-  createdAt:  lists.createdAt,
-  updatedAt:  lists.updatedAt,
-  title:      lists.title,
-  listStatus: lists.listStatus,
+  createdAt: lists.createdAt,
+  updatedAt: lists.updatedAt,
+  title: lists.title,
+  eventDate: lists.eventDate,
 } as const satisfies Record<(typeof LIST_SORT_FIELDS)[number], AnyColumn>
 
 export const LIST_DEFAULT_SORT = [{ field: 'createdAt' as const, direction: 'desc' as const }]
 
-interface FindListByIdOptions {
-  includeDeleted?: boolean
-}
-
-interface FindListWithOwnerOptions {
-  excludeDeleted?: boolean
-}
-
-export async function findListWithOwner(
-  id: string,
-  options: FindListWithOwnerOptions = {},
-): Promise<ListRowWithOwner | undefined> {
-  const row = await db.query.lists.findFirst({
+export function findListWithOwner(id: string): Promise<ListRowWithOwner | undefined> {
+  return db.query.lists.findFirst({
     where: eq(lists.id, id),
     with: LIST_WITH_OWNER,
   })
-  if (!row) return undefined
-  if (options.excludeDeleted && row.deletedAt !== null) return undefined
-  return row
 }
 
-interface FindListBySlugOptions {
-  excludeDeleted: boolean
-}
-
-export function findListBySlug(
-  slug: string,
-  options: FindListBySlugOptions,
-): Promise<PublicListRow | undefined> {
-  const where = options.excludeDeleted
-    ? and(eq(lists.slug, slug), isNull(lists.deletedAt))
-    : eq(lists.slug, slug)
+export function findListWithOwnerBySlug(slug: string): Promise<ListRowWithOwner | undefined> {
   return db.query.lists.findFirst({
-    where,
-    with: {
-      listUsers: {
-        orderBy: [asc(listUsers.createdAt)],
-        with: { user: { with: { avatarImage: true } } },
-      },
-      listTags: {
-        with: { tag: true },
-      },
-      listItems: {
-        orderBy: [sql`${listItems.sortOrder} ASC NULLS LAST`, asc(listItems.createdAt)],
-        with: {
-          item: {
-            with: {
-              image: true,
-              sources: { with: { shop: true } },
-              itemCategories: { with: { category: { with: { translations: true } } } },
-              itemTags: { with: { tag: true } },
-            },
-          },
-        },
-      },
-    },
+    where: eq(lists.slug, slug),
+    with: LIST_WITH_OWNER,
+  })
+}
+
+export const PUBLIC_LIST_HYDRATION = {
+  ...LIST_WITH_OWNER,
+  listItems: {
+    orderBy: LIST_ITEMS_DISPLAY_ORDER,
+    extras: reservedTotalExtras,
+    with: LIST_ITEM_WITH_ITEM,
+  },
+} satisfies ListWithOwnerConfig
+
+export function findListBySlug(slug: string): Promise<PublicListRow | undefined> {
+  return db.query.lists.findFirst({
+    where: eq(lists.slug, slug),
+    with: PUBLIC_LIST_HYDRATION,
   })
 }
 
 export type InsertList = Pick<
   typeof lists.$inferInsert,
-  'title' | 'slug' | 'description' | 'listStatus' | 'occasionTypeId'
+  'title' | 'slug' | 'description' | 'occasionTypeId' | 'eventDate'
 >
 
 export type UpdateListFields = Partial<
   Pick<
     typeof lists.$inferInsert,
-    'title' | 'description' | 'listStatus' | 'occasionTypeId'
+    'title' | 'description' | 'occasionTypeId' | 'eventDate' | 'visibility'
   >
 >
 
@@ -109,7 +87,7 @@ interface ListUpdateInputFields {
   title?: string | undefined
   description?: string | null | undefined
   occasionTypeId?: string | null | undefined
-  listStatus?: ListStatus | undefined
+  eventDate?: string | null | undefined
 }
 
 export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFields {
@@ -117,16 +95,14 @@ export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFi
     title: input.title,
     description: input.description,
     occasionTypeId: input.occasionTypeId,
-    listStatus: input.listStatus,
+    eventDate: input.eventDate,
   })
 }
 
 type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-export function findListById(id: string, options?: FindListByIdOptions): Promise<List | undefined> {
-  const includeDeleted = options?.includeDeleted ?? false
-  const where = includeDeleted ? eq(lists.id, id) : and(eq(lists.id, id), isNull(lists.deletedAt))
-  return db.query.lists.findFirst({ where })
+export function findListById(id: string): Promise<List | undefined> {
+  return db.query.lists.findFirst({ where: eq(lists.id, id) })
 }
 
 export async function insertList(data: InsertList, tx?: DbOrTx): Promise<List | undefined> {
@@ -135,7 +111,6 @@ export async function insertList(data: InsertList, tx?: DbOrTx): Promise<List | 
   return row
 }
 
-type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type DbClient = typeof db | DbTransaction
 
 export async function updateList(
@@ -147,20 +122,13 @@ export async function updateList(
   return row
 }
 
-export async function softDeleteList(id: string): Promise<List | undefined> {
-  const [row] = await db
-    .update(lists)
-    .set({ deletedAt: new Date() })
-    .where(eq(lists.id, id))
-    .returning()
+export async function deleteList(id: string): Promise<List | undefined> {
+  const [row] = await db.delete(lists).where(eq(lists.id, id)).returning()
   return row
 }
 
-export async function restoreList(id: string): Promise<List | undefined> {
-  const [row] = await db
-    .update(lists)
-    .set({ deletedAt: null })
-    .where(eq(lists.id, id))
-    .returning()
-  return row
+// Serialises writes scoped to a list (e.g. its single active invitation) until the transaction
+// ends. NO KEY UPDATE: the FK checks of rows inserted under the list (KEY SHARE) are not blocked.
+export async function lockList(id: string, tx: DbTransaction): Promise<void> {
+  await tx.select({ id: lists.id }).from(lists).where(eq(lists.id, id)).for('no key update')
 }

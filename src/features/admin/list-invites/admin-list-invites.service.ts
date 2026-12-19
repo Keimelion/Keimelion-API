@@ -16,12 +16,12 @@ export async function listAdminInvites(
   input: AdminCollaboratorInvitesListQueryParsed,
 ): Promise<ServiceResult<PaginatedResponse<AdminListInviteDetail>>> {
   const filters = { inviteStatus: input.inviteStatus }
+  const now = new Date()
   const [rows, total] = await Promise.all([
-    findAllListInvites(input, filters),
-    countListInvites(filters),
+    findAllListInvites(input, filters, now),
+    countListInvites(filters, now),
   ])
 
-  const now = new Date()
   return {
     data: buildPaginatedResponse(
       rows.map((row) => toAdminListInviteDetail(row, now)),

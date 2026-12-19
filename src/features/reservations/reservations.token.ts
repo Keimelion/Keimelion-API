@@ -1,7 +1,10 @@
 import { randomBytes } from 'crypto'
 import { extractBearerToken } from '../../shared/utils/bearer.js'
 import { hashSha256Hex, matchesSha256Hex } from '../../shared/utils/hash.js'
-import { RESERVATION_TOKEN_BYTE_LENGTH, RESERVATION_TOKEN_PREFIX } from './reservations.constants.js'
+import {
+  RESERVATION_TOKEN_BYTE_LENGTH,
+  RESERVATION_TOKEN_PREFIX,
+} from './reservations.constants.js'
 
 interface GeneratedReservationToken {
   rawToken: string

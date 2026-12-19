@@ -22,7 +22,8 @@ describe('images repository — evidence of pending reports', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     const queryBuilder = new QueryBuilder()
-    vi.mocked(db.select).mockImplementation(((fields: never) => queryBuilder.select(fields)) as never)
+    vi.mocked(db.select).mockImplementation(((fields: never) =>
+      queryBuilder.select(fields)) as never)
   })
 
   it('orphan cleanup skips images referenced by a pending report', async () => {

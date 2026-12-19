@@ -28,7 +28,9 @@ export const reports = pgTable(
     description: text('description'),
     reportStatus: reportStatusEnum('report_status').notNull().default(ReportStatuses.PENDING),
     adminNote: text('admin_note'),
-    reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     ...timestamps(),
   },
@@ -37,6 +39,7 @@ export const reports = pgTable(
     index('reports_target_type_target_id_idx').on(table.targetType, table.targetId),
     index('reports_user_id_idx').on(table.userId),
     index('reports_target_image_id_idx').on(table.targetImageId),
+    index('reports_reviewed_by_user_id_idx').on(table.reviewedByUserId),
     check(
       'reports_description_length_check',
       sql`char_length(${table.description}) <= ${sql.raw(String(REPORT_DESCRIPTION_MAX_LENGTH))}`,

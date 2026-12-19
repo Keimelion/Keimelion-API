@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import type { SQL } from 'drizzle-orm'
 import { db } from '../../../db/client.js'
 import { apiMultipartRequest, apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
-import { ADMIN_USER_FIXTURE as ADMIN_USER, makeAdminUser } from '../../../shared/test/fixtures/users.js'
+import {
+  ADMIN_USER_FIXTURE as ADMIN_USER,
+  makeAdminUser,
+} from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import {
   adminItemsCreateResponseSchema,
@@ -15,6 +20,13 @@ import {
   messageResponseSchema,
 } from '@keimelion/sdk/schemas'
 import { images } from '../../../db/entities/images/images.schema.js'
+import { ITEMS_GTIN_UNIQUE_INDEX } from '../../../db/entities/items/items.schema.js'
+import { itemContributions } from '../../../db/entities/item-contributions/item-contributions.schema.js'
+import {
+  ITEM_SOURCES_ITEM_SHOP_UNIQUE_INDEX,
+  ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX,
+} from '../../../db/entities/item-sources/item-sources.schema.js'
+import { amazonUrlStrategy } from '../../affiliate/strategies/amazon.strategy.js'
 
 const { mockProcessImage } = vi.hoisted(() => ({ mockProcessImage: vi.fn() }))
 
@@ -28,7 +40,6 @@ vi.mock('../../../shared/utils/logger.js', () => ({
   },
 }))
 
-
 const NON_ADMIN_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000002',
   email: 'user@example.com',
@@ -39,6 +50,7 @@ const ITEM_ROW = {
   id: '00000000-0000-0000-0000-000000000010',
   name: 'Test Item',
   description: 'A test item',
+  gtin: null,
   imageId: null,
   createdByUserId: null,
   createdAt: new Date('2024-01-01'),
@@ -53,7 +65,6 @@ const SHOP_ROW = {
   logoUrl: null,
   isAffiliated: false,
   sortOrder: 0,
-  isActive: true,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -97,8 +108,16 @@ const CATEGORY_ONE = {
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
   translations: [
-    { categoryId: '00000000-0000-0000-0000-000000000040', locale: 'en' as const, name: 'Electronics' },
-    { categoryId: '00000000-0000-0000-0000-000000000040', locale: 'fr' as const, name: 'Électronique' },
+    {
+      categoryId: '00000000-0000-0000-0000-000000000040',
+      locale: 'en' as const,
+      name: 'Electronics',
+    },
+    {
+      categoryId: '00000000-0000-0000-0000-000000000040',
+      locale: 'fr' as const,
+      name: 'Électronique',
+    },
   ],
 }
 
@@ -146,32 +165,43 @@ function mockFindItemById(row: unknown): void {
   vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(row as never)
 }
 
+function mockLockedItem(row: unknown): void {
+  vi.mocked(db.select).mockReturnValueOnce(buildLockedItemChain(row) as never)
+}
+
+function buildLockedItemChain(row: unknown): object {
+  return {
+    from: vi.fn().mockReturnThis(),
+    where: vi.fn().mockReturnThis(),
+    for: vi.fn().mockResolvedValueOnce([row]),
+  }
+}
+
+function mockExistingItem(row: unknown): void {
+  mockFindItemById(row)
+  mockLockedItem(row)
+}
+
 function mockFindItemSourceById(row: unknown): void {
   vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(row as never)
 }
 
 function mockFindItemSourceByIdWithShop(row: unknown, shop: unknown): void {
-  const rowOut =
-    row === undefined || row === null
-      ? undefined
-      : { ...(row), shop }
+  const rowOut = row === undefined || row === null ? undefined : { ...row, shop }
   vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(rowOut as never)
 }
 
-function mockFindShopById(row: unknown): void {
-  vi.mocked(db.query.shops.findFirst).mockResolvedValueOnce(row as never)
+const UNIQUE_VIOLATION = '23505'
+const FOREIGN_KEY_VIOLATION = '23503'
+
+function pgError(code: string, constraintName?: string): Error {
+  return Object.assign(new Error('postgres error'), { code, constraint_name: constraintName })
 }
 
-function mockExistsItemSourceForShop(exists: boolean): void {
-  vi.mocked(db.query.itemSources.findFirst).mockResolvedValueOnce(
-    (exists ? { id: 'any-id' } : undefined) as never,
-  )
-}
+const SHOP_ALREADY_ON_ITEM = pgError(UNIQUE_VIOLATION, ITEM_SOURCES_ITEM_SHOP_UNIQUE_INDEX)
+const SOURCE_URL_HELD = pgError(UNIQUE_VIOLATION, ITEM_SOURCES_SOURCE_URL_UNIQUE_INDEX)
 
-function mockInsertItemSourceUniqueViolation(): void {
-  const error = Object.assign(new Error('duplicate key value violates unique constraint'), {
-    code: '23505',
-  })
+function mockInsertItemSourceRejected(error: Error): void {
   vi.mocked(db.insert).mockReturnValueOnce({
     values: vi.fn().mockReturnValueOnce({
       returning: vi.fn().mockRejectedValueOnce(error),
@@ -179,10 +209,7 @@ function mockInsertItemSourceUniqueViolation(): void {
   } as never)
 }
 
-function mockUpdateItemSourceUniqueViolation(): void {
-  const error = Object.assign(new Error('duplicate key value violates unique constraint'), {
-    code: '23505',
-  })
+function mockUpdateItemSourceRejected(error: Error): void {
   vi.mocked(db.update).mockReturnValueOnce({
     set: vi.fn().mockReturnValueOnce({
       where: vi.fn().mockReturnValueOnce({
@@ -202,7 +229,13 @@ function itemWith(sources: SourceRow[]): typeof ITEM_ROW & {
 
 function itemWithCategoryLinks(categories: (typeof CATEGORY_ONE)[]): typeof ITEM_ROW & {
   sources: SourceRow[]
-  itemCategories: { itemId: string; categoryId: string; assignedAt: Date; category: typeof CATEGORY_ONE }[]
+  itemCategories: {
+    itemId: string
+    categoryId: string
+    createdAt: Date
+    updatedAt: Date
+    category: typeof CATEGORY_ONE
+  }[]
   itemTags: never[]
 } {
   return {
@@ -211,7 +244,8 @@ function itemWithCategoryLinks(categories: (typeof CATEGORY_ONE)[]): typeof ITEM
     itemCategories: categories.map((category) => ({
       itemId: ITEM_ROW.id,
       categoryId: category.id,
-      assignedAt: new Date('2024-01-01'),
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
       category,
     })),
     itemTags: [],
@@ -221,7 +255,13 @@ function itemWithCategoryLinks(categories: (typeof CATEGORY_ONE)[]): typeof ITEM
 function itemWithTagLinks(tagRows: (typeof TAG_ONE)[]): typeof ITEM_ROW & {
   sources: SourceRow[]
   itemCategories: never[]
-  itemTags: { itemId: string; tagId: string; assignedAt: Date; tag: typeof TAG_ONE }[]
+  itemTags: {
+    itemId: string
+    tagId: string
+    createdAt: Date
+    updatedAt: Date
+    tag: typeof TAG_ONE
+  }[]
 } {
   return {
     ...ITEM_ROW,
@@ -230,7 +270,8 @@ function itemWithTagLinks(tagRows: (typeof TAG_ONE)[]): typeof ITEM_ROW & {
     itemTags: tagRows.map((tag) => ({
       itemId: ITEM_ROW.id,
       tagId: tag.id,
-      assignedAt: new Date('2024-01-01'),
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
       tag,
     })),
   }
@@ -253,7 +294,7 @@ function mockPatchTagsTransaction(tagRows: (typeof TAG_ONE)[]): void {
         }),
       }),
       delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
-      select: vi.fn(),
+      select: vi.fn().mockReturnValueOnce(buildLockedItemChain(ITEM_ROW)),
       query: { tags: { findMany: vi.fn().mockResolvedValue(tagRows) } },
     }
     return callback(tx as never)
@@ -349,7 +390,6 @@ function mockReservationCountsByItemIds(counts = new Map<string, number>()): voi
   vi.mocked(db.select).mockReturnValueOnce(chain as never)
 }
 
-
 function mockHardDeleteTransaction(refCount: number, deletedRow: unknown): void {
   const txSelectChain = {
     from: vi.fn().mockReturnThis(),
@@ -375,7 +415,10 @@ interface DeleteSourceTransactionSpies {
   deleteCall: ReturnType<typeof vi.fn>
 }
 
-function mockDeleteSourceTransaction(sourceCount: number, returnRow: unknown): DeleteSourceTransactionSpies {
+function mockDeleteSourceTransaction(
+  sourceCount: number,
+  returnRow: unknown,
+): DeleteSourceTransactionSpies {
   const txSelectChain = {
     from: vi.fn().mockReturnThis(),
     where: vi.fn().mockResolvedValueOnce([{ total: sourceCount }]),
@@ -415,7 +458,7 @@ describe('POST /v1/admin/items', () => {
       body: { name: 'Test Item', sources: [{ currency: 'EUR' }] },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       item: { name: string; createdByUserId: null; sources: { itemId: string }[] }
     }
     adminItemsCreateResponseSchema.parse(body)
@@ -438,7 +481,7 @@ describe('POST /v1/admin/items', () => {
       body: { name: 'Test Item', sources: [{ shopId: SHOP_ROW.id, currency: 'EUR' }] },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       item: { sources: { shopId: string | null; shop: { slug: string } | null }[] }
     }
     expect(response.status).toBe(201)
@@ -584,7 +627,7 @@ describe('POST /v1/admin/items', () => {
       },
     })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       code: string
       metadata: { issues: { path: string; message: string }[] }
     }
@@ -619,19 +662,32 @@ describe('POST /v1/admin/items', () => {
   it('inserts category links and returns hydrated categories when categories are provided', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE, CATEGORY_TWO] as never)
+    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([
+      CATEGORY_ONE,
+      CATEGORY_TWO,
+    ] as never)
     mockCreateItemTransaction(ITEM_ROW, [SOURCE_ROW])
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(
-      {
-        ...ITEM_ROW,
-        sources: [SOURCE_ROW],
-        itemCategories: [
-          { itemId: ITEM_ROW.id, categoryId: CATEGORY_ONE.id, assignedAt: new Date(), category: CATEGORY_ONE },
-          { itemId: ITEM_ROW.id, categoryId: CATEGORY_TWO.id, assignedAt: new Date(), category: CATEGORY_TWO },
-        ],
-        itemTags: [],
-      } as never,
-    )
+    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce({
+      ...ITEM_ROW,
+      sources: [SOURCE_ROW],
+      itemCategories: [
+        {
+          itemId: ITEM_ROW.id,
+          categoryId: CATEGORY_ONE.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          category: CATEGORY_ONE,
+        },
+        {
+          itemId: ITEM_ROW.id,
+          categoryId: CATEGORY_TWO.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          category: CATEGORY_TWO,
+        },
+      ],
+      itemTags: [],
+    } as never)
 
     const response = await apiRequest('/v1/admin/items', {
       method: 'POST',
@@ -643,7 +699,7 @@ describe('POST /v1/admin/items', () => {
       },
     })
 
-    const body = await response.json() as { item: { categories: { slug: string }[] } }
+    const body = (await response.json()) as { item: { categories: { slug: string }[] } }
     expect(response.status).toBe(201)
     expect(body.item.categories.map((category) => category.slug)).toEqual(
       expect.arrayContaining(['electronics', 'mode']),
@@ -665,7 +721,7 @@ describe('POST /v1/admin/items', () => {
       },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('CATEGORY_NOT_FOUND')
   })
@@ -724,7 +780,7 @@ describe('POST /v1/admin/items', () => {
       },
     })
 
-    const body = await response.json() as { item: { tags: { slug: string }[] } }
+    const body = (await response.json()) as { item: { tags: { slug: string }[] } }
     expect(response.status).toBe(201)
     expect(body.item.tags.map((tag) => tag.slug)).toEqual(
       expect.arrayContaining(['premium', 'exclusive']),
@@ -745,7 +801,7 @@ describe('POST /v1/admin/items', () => {
       },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('TAG_INVALID_NAME')
   })
@@ -784,7 +840,7 @@ describe('GET /v1/admin/items', () => {
 
     const response = await apiRequest('/v1/admin/items', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { name: string; sources: { itemId: string }[] }[]
       pagination: { total: number }
     }
@@ -800,13 +856,15 @@ describe('GET /v1/admin/items', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([SOURCE_WITH_SHOP_ROW])] as never)
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      itemWith([SOURCE_WITH_SHOP_ROW]),
+    ] as never)
     mockCountChain(1)
     mockReservationCountsByItemIds()
 
     const response = await apiRequest('/v1/admin/items', { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       items: { sources: { shopId: string | null; shop: { slug: string } | null }[] }[]
     }
     expect(response.status).toBe(200)
@@ -824,7 +882,7 @@ describe('GET /v1/admin/items', () => {
 
     const response = await apiRequest('/v1/admin/items', { token })
 
-    const body = await response.json() as { items: Record<string, unknown>[] }
+    const body = (await response.json()) as { items: Record<string, unknown>[] }
     expect(body.items[0]).not.toHaveProperty('deletedAt')
     expect(body.items[0]).toHaveProperty('sources')
   })
@@ -839,7 +897,7 @@ describe('GET /v1/admin/items', () => {
 
     const response = await apiRequest('/v1/admin/items', { token })
 
-    const body = await response.json() as { items: { sources: unknown[] }[] }
+    const body = (await response.json()) as { items: { sources: unknown[] }[] }
     expect(response.status).toBe(200)
     expect(body.items[0]?.sources).toEqual([])
   })
@@ -853,7 +911,7 @@ describe('GET /v1/admin/items', () => {
 
     const response = await apiRequest('/v1/admin/items', { token })
 
-    const body = await response.json() as { items: unknown[]; pagination: { total: number } }
+    const body = (await response.json()) as { items: unknown[]; pagination: { total: number } }
     expect(response.status).toBe(200)
     expect(body.items).toHaveLength(0)
     expect(body.pagination.total).toBe(0)
@@ -863,7 +921,9 @@ describe('GET /v1/admin/items', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([SOURCE_WITH_SHOP_ROW])] as never)
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([
+      itemWith([SOURCE_WITH_SHOP_ROW]),
+    ] as never)
     mockCountChain(1)
     mockReservationCountsByItemIds()
 
@@ -894,7 +954,10 @@ describe('GET /v1/admin/items', () => {
     mockCountChain(1)
     mockReservationCountsByItemIds()
 
-    const response = await apiRequest('/v1/admin/items?id%5Beq%5D=11111111-1111-1111-1111-111111111111', { token })
+    const response = await apiRequest(
+      '/v1/admin/items?id%5Beq%5D=11111111-1111-1111-1111-111111111111',
+      { token },
+    )
     expect(response.status).toBe(200)
   })
 
@@ -973,6 +1036,37 @@ describe('GET /v1/admin/items', () => {
 })
 
 describe('GET /v1/admin/items/:id', () => {
+  const CONTRIBUTOR = { id: '00000000-0000-0000-0000-000000000060', username: 'filler' }
+  const NEWEST_CONTRIBUTION = {
+    id: '00000000-0000-0000-0000-000000000061',
+    itemId: ITEM_ROW.id,
+    userId: ADMIN_USER.id,
+    action: 'admin_update' as const,
+    changes: { name: { from: 'Old name', to: 'Test Item' } },
+    createdAt: new Date('2024-03-01'),
+    user: { id: ADMIN_USER.id, username: ADMIN_USER.username },
+  }
+  const OLDER_CONTRIBUTION = {
+    id: '00000000-0000-0000-0000-000000000062',
+    itemId: ITEM_ROW.id,
+    userId: CONTRIBUTOR.id,
+    action: 'fill' as const,
+    changes: { description: { from: null, to: 'A test item' } },
+    createdAt: new Date('2024-02-01'),
+    user: CONTRIBUTOR,
+  }
+  const DELETED_USER_CONTRIBUTION = {
+    ...OLDER_CONTRIBUTION,
+    id: '00000000-0000-0000-0000-000000000063',
+    userId: null,
+    createdAt: new Date('2024-01-15'),
+    user: null,
+  }
+
+  function itemWithContributions(sources: SourceRow[], contributions: object[] = []): object {
+    return { ...itemWith(sources), contributions }
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
@@ -981,16 +1075,17 @@ describe('GET /v1/admin/items/:id', () => {
   it('returns 200 with item, sources and reservationCount', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(itemWith([SOURCE_ROW]))
+    mockFindItemById(itemWithContributions([SOURCE_ROW]))
     mockReservationCountsByItemIds(new Map([[ITEM_ROW.id, 3]]))
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, { token })
 
-    const body = await response.json() as {
+    const body = (await response.json()) as {
       item: Record<string, unknown> & {
         name: string
         sources: unknown[]
         reservationCount: number
+        contributions: unknown[]
       }
     }
     adminItemsGetResponseSchema.parse(body)
@@ -999,17 +1094,96 @@ describe('GET /v1/admin/items/:id', () => {
     expect(body.item.sources).toHaveLength(1)
     expect(body.item.reservationCount).toBe(3)
     expect(body.item).not.toHaveProperty('reservations')
+    expect(body.item.contributions).toEqual([])
+  })
+
+  it('embeds the contributions newest first with the contributor id and username', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemById(
+      itemWithContributions(
+        [],
+        [NEWEST_CONTRIBUTION, OLDER_CONTRIBUTION, DELETED_USER_CONTRIBUTION],
+      ),
+    )
+    mockReservationCountsByItemIds()
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, { token })
+
+    const body = adminItemsGetResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.item.createdByUserId).toBeNull()
+    expect(body.item.contributions).toEqual([
+      {
+        id: NEWEST_CONTRIBUTION.id,
+        action: 'admin_update',
+        changes: NEWEST_CONTRIBUTION.changes,
+        user: { id: ADMIN_USER.id, username: ADMIN_USER.username },
+        createdAt: NEWEST_CONTRIBUTION.createdAt,
+      },
+      {
+        id: OLDER_CONTRIBUTION.id,
+        action: 'fill',
+        changes: OLDER_CONTRIBUTION.changes,
+        user: CONTRIBUTOR,
+        createdAt: OLDER_CONTRIBUTION.createdAt,
+      },
+      {
+        id: DELETED_USER_CONTRIBUTION.id,
+        action: 'fill',
+        changes: DELETED_USER_CONTRIBUTION.changes,
+        user: null,
+        createdAt: DELETED_USER_CONTRIBUTION.createdAt,
+      },
+    ])
+  })
+
+  it('loads the contributions newest first in the item query with only the user id and username', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemById(itemWithContributions([]))
+    mockReservationCountsByItemIds()
+
+    await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, { token })
+
+    const query = vi.mocked(db.query.items.findFirst).mock.calls[0]?.[0] as {
+      with: {
+        contributions: { orderBy: SQL[]; with: { user: { columns: Record<string, boolean> } } }
+      }
+    }
+    const orderBy = query.with.contributions.orderBy.map(
+      (clause) => new PgDialect().sqlToQuery(clause).sql,
+    )
+    expect(orderBy).toEqual([
+      '"item_contributions"."created_at" desc',
+      '"item_contributions"."id" desc',
+    ])
+    expect(query.with.contributions.with.user.columns).toEqual({ id: true, username: true })
+  })
+
+  it('does not embed the contributions in the paginated admin items list', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([itemWith([])] as never)
+    mockCountChain(1)
+    mockReservationCountsByItemIds()
+
+    const response = await apiRequest('/v1/admin/items', { token })
+
+    const body = (await response.json()) as { items: Record<string, unknown>[] }
+    expect(response.status).toBe(200)
+    expect(body.items[0]).not.toHaveProperty('contributions')
   })
 
   it('does not expose deletedAt on item', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(itemWith([]))
+    mockFindItemById(itemWithContributions([]))
     mockReservationCountsByItemIds()
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, { token })
 
-    const body = await response.json() as { item: Record<string, unknown> }
+    const body = (await response.json()) as { item: Record<string, unknown> }
     expect(response.status).toBe(200)
     expect(body.item).not.toHaveProperty('deletedAt')
   })
@@ -1046,6 +1220,15 @@ describe('GET /v1/admin/items/:id', () => {
 })
 
 describe('PATCH /v1/admin/items/:id', () => {
+  const PATCH_EAN_13 = '4006381333931'
+  const PATCH_PADDED_GTIN = '04006381333931'
+
+  function mockInsertContribution(): ReturnType<typeof vi.fn> {
+    const values = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as never)
+    return values
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
@@ -1054,7 +1237,7 @@ describe('PATCH /v1/admin/items/:id', () => {
   it('returns 200 with updated item (with sources) when patching name', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
+    mockExistingItem(ITEM_ROW)
     mockUpdateItem({ ...ITEM_ROW, name: 'Updated Name' })
     mockFindItemById({ ...itemWith([SOURCE_ROW]), name: 'Updated Name' })
 
@@ -1064,11 +1247,163 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { name: 'Updated Name' },
     })
 
-    const body = await response.json() as { item: { name: string; sources: unknown[] } }
+    const body = (await response.json()) as { item: { name: string; sources: unknown[] } }
     adminItemsUpdateResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.item.name).toBe('Updated Name')
     expect(body.item.sources).toHaveLength(1)
+  })
+
+  it('logs one admin_update contribution with the admin id and the from/to of the changed fields', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockExistingItem(ITEM_ROW)
+    mockUpdateItem({ ...ITEM_ROW, name: 'Updated Name', gtin: PATCH_PADDED_GTIN })
+    const contributionValues = mockInsertContribution()
+    mockFindItemById({ ...itemWith([]), name: 'Updated Name', gtin: PATCH_PADDED_GTIN })
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { name: 'Updated Name', description: ITEM_ROW.description, gtin: PATCH_EAN_13 },
+    })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.insert)).toHaveBeenCalledWith(itemContributions)
+    expect(contributionValues).toHaveBeenCalledTimes(1)
+    expect(contributionValues).toHaveBeenCalledWith({
+      itemId: ITEM_ROW.id,
+      userId: ADMIN_USER.id,
+      action: 'admin_update',
+      changes: {
+        name: { from: 'Test Item', to: 'Updated Name' },
+        gtin: { from: null, to: PATCH_PADDED_GTIN },
+      },
+    })
+  })
+
+  it('takes the from values of the admin_update from the row locked in the transaction', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemById({ ...ITEM_ROW, description: null })
+    mockLockedItem({ ...ITEM_ROW, description: 'Filled concurrently' })
+    mockUpdateItem({ ...ITEM_ROW, description: 'Moderated' })
+    const contributionValues = mockInsertContribution()
+    mockFindItemById({ ...itemWith([]), description: 'Moderated' })
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { description: 'Moderated' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(contributionValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: { description: { from: 'Filled concurrently', to: 'Moderated' } },
+      }),
+    )
+  })
+
+  it('locks the item FOR UPDATE before patching it, since gtin is a key column', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemById(ITEM_ROW)
+    const lockChain = buildLockedItemChain(ITEM_ROW) as { for: ReturnType<typeof vi.fn> }
+    vi.mocked(db.select).mockReturnValueOnce(lockChain as never)
+    mockUpdateItem({ ...ITEM_ROW, gtin: PATCH_PADDED_GTIN })
+    mockInsertContribution()
+    mockFindItemById({ ...itemWith([]), gtin: PATCH_PADDED_GTIN })
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { gtin: PATCH_EAN_13 },
+    })
+
+    expect(response.status).toBe(200)
+    expect(lockChain.for).toHaveBeenCalledWith('update')
+  })
+
+  it('returns 404 when the item is deleted between the pre-check and the locked read', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemById(ITEM_ROW)
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      for: vi.fn().mockResolvedValueOnce([]),
+    } as never)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { name: 'Updated Name' },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(404)
+    expect(body.code).toBe('NOT_FOUND')
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalledWith(itemContributions)
+  })
+
+  it('logs nothing when the PATCH sets every field to its current value', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockExistingItem(ITEM_ROW)
+    mockUpdateItem(ITEM_ROW)
+    mockFindItemById(itemWith([]))
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { name: ITEM_ROW.name, description: ITEM_ROW.description, gtin: null },
+    })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalledWith(itemContributions)
+  })
+
+  it('logs nothing on a categories-only PATCH', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockExistingItem(ITEM_ROW)
+    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
+    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(itemWithCategoryLinks([CATEGORY_ONE]))
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { categories: [CATEGORY_ONE.id] },
+    })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalledWith(itemContributions)
+  })
+
+  it('logs nothing and returns 409 when the PATCH write fails on the GTIN unique index', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockExistingItem(ITEM_ROW)
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValueOnce({
+        where: vi.fn().mockReturnValueOnce({
+          returning: vi
+            .fn()
+            .mockRejectedValueOnce(pgError(UNIQUE_VIOLATION, ITEMS_GTIN_UNIQUE_INDEX)),
+        }),
+      }),
+    } as never)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { gtin: PATCH_EAN_13 },
+    })
+
+    expect(response.status).toBe(409)
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalledWith(itemContributions)
   })
 
   it('returns 422 when body is empty (no fields)', async () => {
@@ -1163,8 +1498,11 @@ describe('PATCH /v1/admin/items/:id', () => {
   it('replaces categories when categories are provided', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
-    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE, CATEGORY_TWO] as never)
+    mockExistingItem(ITEM_ROW)
+    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([
+      CATEGORY_ONE,
+      CATEGORY_TWO,
+    ] as never)
     vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(
       itemWithCategoryLinks([CATEGORY_ONE, CATEGORY_TWO]),
     )
@@ -1175,7 +1513,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { categories: [CATEGORY_ONE.id, CATEGORY_TWO.id] },
     })
 
-    const body = await response.json() as { item: { categories: { slug: string }[] } }
+    const body = (await response.json()) as { item: { categories: { slug: string }[] } }
     expect(response.status).toBe(200)
     expect(body.item.categories.map((category) => category.slug)).toEqual(
       expect.arrayContaining(['electronics', 'mode']),
@@ -1185,7 +1523,7 @@ describe('PATCH /v1/admin/items/:id', () => {
   it('clears all categories when categories: [] is sent', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
+    mockExistingItem(ITEM_ROW)
     vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(itemWithCategoryLinks([]))
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
@@ -1194,7 +1532,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { categories: [] },
     })
 
-    const body = await response.json() as { item: { categories: unknown[] } }
+    const body = (await response.json()) as { item: { categories: unknown[] } }
     expect(response.status).toBe(200)
     expect(body.item.categories).toEqual([])
   })
@@ -1211,7 +1549,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { categories: [CATEGORY_ONE.id, CATEGORY_TWO.id] },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(404)
     expect(body.code).toBe('CATEGORY_NOT_FOUND')
   })
@@ -1219,11 +1557,9 @@ describe('PATCH /v1/admin/items/:id', () => {
   it('accepts a categories-only patch (no scalar fields)', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
+    mockExistingItem(ITEM_ROW)
     vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([CATEGORY_ONE] as never)
-    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(
-      itemWithCategoryLinks([CATEGORY_ONE]),
-    )
+    vi.mocked(db.query.items.findFirst).mockResolvedValueOnce(itemWithCategoryLinks([CATEGORY_ONE]))
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
       method: 'PATCH',
@@ -1231,7 +1567,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { categories: [CATEGORY_ONE.id] },
     })
 
-    const body = await response.json() as { item: { categories: { slug: string }[] } }
+    const body = (await response.json()) as { item: { categories: { slug: string }[] } }
     expect(response.status).toBe(200)
     expect(body.item.categories.map((category) => category.slug)).toEqual(['electronics'])
   })
@@ -1266,7 +1602,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { tags: ['premium', 'exclusive'] },
     })
 
-    const body = await response.json() as { item: { tags: { slug: string }[] } }
+    const body = (await response.json()) as { item: { tags: { slug: string }[] } }
     expect(response.status).toBe(200)
     expect(body.item.tags.map((tag) => tag.slug)).toEqual(
       expect.arrayContaining(['premium', 'exclusive']),
@@ -1286,7 +1622,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { tags: [] },
     })
 
-    const body = await response.json() as { item: { tags: unknown[] } }
+    const body = (await response.json()) as { item: { tags: unknown[] } }
     expect(response.status).toBe(200)
     expect(body.item.tags).toEqual([])
   })
@@ -1304,7 +1640,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { tags: ['premium'] },
     })
 
-    const body = await response.json() as { item: { tags: { slug: string }[] } }
+    const body = (await response.json()) as { item: { tags: { slug: string }[] } }
     expect(response.status).toBe(200)
     expect(body.item.tags.map((tag) => tag.slug)).toEqual(['premium'])
   })
@@ -1320,7 +1656,7 @@ describe('PATCH /v1/admin/items/:id', () => {
       body: { tags: ['!!!'] },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('TAG_INVALID_NAME')
   })
@@ -1355,7 +1691,7 @@ describe('DELETE /v1/admin/items/:id (hard delete)', () => {
       token,
     })
 
-    const body = await response.json() as { message: string }
+    const body = (await response.json()) as { message: string }
     messageResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.message).toContain('deleted')
@@ -1371,7 +1707,7 @@ describe('DELETE /v1/admin/items/:id (hard delete)', () => {
       token,
     })
 
-    const body = await response.json() as { code: string; metadata: { message: string } }
+    const body = (await response.json()) as { code: string; metadata: { message: string } }
     expect(response.status).toBe(409)
     expect(body.metadata.message).toContain('3')
   })
@@ -1479,8 +1815,8 @@ describe('POST /v1/admin/items/:id/sources', () => {
   it('returns 201 with created source', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
     mockInsertItemSource(SOURCE_ROW)
+    mockFindItemSourceByIdWithShop(SOURCE_ROW, null)
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
       method: 'POST',
@@ -1488,7 +1824,7 @@ describe('POST /v1/admin/items/:id/sources', () => {
       body: { currency: 'EUR' },
     })
 
-    const body = await response.json() as { source: { itemId: string; shop: unknown } }
+    const body = (await response.json()) as { source: { itemId: string; shop: unknown } }
     adminItemsCreateSourceResponseSchema.parse(body)
     expect(response.status).toBe(201)
     expect(body.source.itemId).toBe(ITEM_ROW.id)
@@ -1498,9 +1834,8 @@ describe('POST /v1/admin/items/:id/sources', () => {
   it('returns 201 with embedded shop when shopId is provided', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
-    mockFindShopById(SHOP_ROW)
     mockInsertItemSource(SOURCE_WITH_SHOP_ROW)
+    mockFindItemSourceByIdWithShop(SOURCE_WITH_SHOP_ROW, SHOP_ROW)
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
       method: 'POST',
@@ -1508,7 +1843,7 @@ describe('POST /v1/admin/items/:id/sources', () => {
       body: { shopId: SHOP_ROW.id, currency: 'EUR' },
     })
 
-    const body = await response.json() as { source: { shop: { slug: string } | null } }
+    const body = (await response.json()) as { source: { shop: { slug: string } | null } }
     expect(response.status).toBe(201)
     expect(body.source.shop?.slug).toBe(SHOP_ROW.slug)
   })
@@ -1516,7 +1851,7 @@ describe('POST /v1/admin/items/:id/sources', () => {
   it('returns 404 when parent item does not exist', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(undefined)
+    mockInsertItemSourceRejected(pgError(FOREIGN_KEY_VIOLATION))
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
       method: 'POST',
@@ -1527,11 +1862,10 @@ describe('POST /v1/admin/items/:id/sources', () => {
     expect(response.status).toBe(404)
   })
 
-  it('returns 404 when shopId does not exist or is inactive', async () => {
+  it('returns 404 when shopId does not exist', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
-    mockFindShopById(undefined)
+    mockInsertItemSourceRejected(pgError(FOREIGN_KEY_VIOLATION))
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
       method: 'POST',
@@ -1610,8 +1944,8 @@ describe('POST /v1/admin/items/:id/sources', () => {
   it('logs at info level on successful creation', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
     mockInsertItemSource(SOURCE_ROW)
+    mockFindItemSourceByIdWithShop(SOURCE_ROW, null)
 
     await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
       method: 'POST',
@@ -1646,12 +1980,10 @@ describe('POST /v1/admin/items/:id/sources', () => {
     expect(response.status).toBe(401)
   })
 
-  it('returns 409 when the item already has a source for the same shop', async () => {
+  it('returns 409 DUPLICATE_SHOP_FOR_ITEM when the DB unique index rejects the insert', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
-    mockFindShopById(SHOP_ROW)
-    mockExistsItemSourceForShop(true)
+    mockInsertItemSourceRejected(SHOP_ALREADY_ON_ITEM)
 
     const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
       method: 'POST',
@@ -1659,47 +1991,10 @@ describe('POST /v1/admin/items/:id/sources', () => {
       body: { shopId: SHOP_ROW.id, currency: 'EUR' },
     })
 
-    const body = await response.json() as { code: string; message: string }
+    const body = (await response.json()) as { code: string; message: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('DUPLICATE_SHOP_FOR_ITEM')
     expect(body.message).toBe('This shop is already used by another source of this item.')
-  })
-
-  it('returns 409 when the DB unique index rejects a concurrent duplicate insert', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
-    mockFindShopById(SHOP_ROW)
-    mockExistsItemSourceForShop(false)
-    mockInsertItemSourceUniqueViolation()
-
-    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
-      method: 'POST',
-      token,
-      body: { shopId: SHOP_ROW.id, currency: 'EUR' },
-    })
-
-    const body = await response.json() as { code: string; message: string }
-    expect(response.status).toBe(409)
-    expect(body.code).toBe('DUPLICATE_SHOP_FOR_ITEM')
-    expect(body.message).toBe('This shop is already used by another source of this item.')
-  })
-
-  it('skips the uniqueness probe when shopId is null (any number allowed)', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindItemById(ITEM_ROW)
-    mockInsertItemSource(SOURCE_ROW)
-
-    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
-      method: 'POST',
-      token,
-      body: { shopId: null, currency: 'EUR' },
-    })
-
-    expect(response.status).toBe(201)
-    // Only the auth findFirst runs; the uniqueness probe is not reached.
-    expect(vi.mocked(db.query.itemSources.findFirst)).not.toHaveBeenCalled()
   })
 })
 
@@ -1716,16 +2011,13 @@ describe('PATCH /v1/admin/items/:id/sources/:sourceId', () => {
     mockUpdateItemSource({ ...SOURCE_ROW, currency: 'USD' })
     mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, currency: 'USD' }, null)
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { currency: 'USD' },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { currency: 'USD' },
+    })
 
-    const body = await response.json() as { source: { currency: string; shop: unknown } }
+    const body = (await response.json()) as { source: { currency: string; shop: unknown } }
     adminItemsUpdateSourceResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.source.currency).toBe('USD')
@@ -1736,21 +2028,16 @@ describe('PATCH /v1/admin/items/:id/sources/:sourceId', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     mockFindItemSourceById(SOURCE_ROW)
-    mockFindShopById(SHOP_ROW)
-    mockExistsItemSourceForShop(false)
     mockUpdateItemSource({ ...SOURCE_ROW, shopId: SHOP_ROW.id })
     mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, shopId: SHOP_ROW.id }, SHOP_ROW)
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { shopId: SHOP_ROW.id },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { shopId: SHOP_ROW.id },
+    })
 
-    const body = await response.json() as { source: { shop: { slug: string } | null } }
+    const body = (await response.json()) as { source: { shop: { slug: string } | null } }
     expect(response.status).toBe(200)
     expect(body.source.shop?.slug).toBe(SHOP_ROW.slug)
   })
@@ -1762,14 +2049,11 @@ describe('PATCH /v1/admin/items/:id/sources/:sourceId', () => {
     mockUpdateItemSource({ ...SOURCE_ROW, currency: 'USD' })
     mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, currency: 'USD' }, null)
 
-    await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { currency: 'USD' },
-      },
-    )
+    await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { currency: 'USD' },
+    })
 
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_update_item_source' }),
@@ -1781,14 +2065,11 @@ describe('PATCH /v1/admin/items/:id/sources/:sourceId', () => {
     mockAdminAuth()
     mockFindItemSourceById({ ...SOURCE_ROW, itemId: 'different-item-id' })
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { currency: 'USD' },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { currency: 'USD' },
+    })
 
     expect(response.status).toBe(404)
   })
@@ -1798,14 +2079,11 @@ describe('PATCH /v1/admin/items/:id/sources/:sourceId', () => {
     mockAdminAuth()
     mockFindItemSourceById(undefined)
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { currency: 'USD' },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { currency: 'USD' },
+    })
 
     expect(response.status).toBe(404)
   })
@@ -1827,96 +2105,55 @@ describe('PATCH /v1/admin/items/:id/sources/:sourceId', () => {
     const token = await generateTestToken(NON_ADMIN_USER.id)
     mockNonAdminAuth()
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { currency: 'USD' },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { currency: 'USD' },
+    })
 
     expect(response.status).toBe(403)
   })
 
   it('returns 401 when no token is provided', async () => {
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        body: { currency: 'USD' },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      body: { currency: 'USD' },
+    })
 
     expect(response.status).toBe(401)
   })
 
-  it('returns 409 when patching shopId to one already used by another source of the item', async () => {
+  it('returns 409 DUPLICATE_SHOP_FOR_ITEM when the DB unique index rejects the update', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     mockFindItemSourceById(SOURCE_ROW)
-    mockFindShopById(SHOP_ROW)
-    mockExistsItemSourceForShop(true)
+    mockUpdateItemSourceRejected(SHOP_ALREADY_ON_ITEM)
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { shopId: SHOP_ROW.id },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { shopId: SHOP_ROW.id },
+    })
 
-    const body = await response.json() as { code: string; message: string }
+    const body = (await response.json()) as { code: string; message: string }
     expect(response.status).toBe(409)
     expect(body.code).toBe('DUPLICATE_SHOP_FOR_ITEM')
     expect(body.message).toBe('This shop is already used by another source of this item.')
   })
 
-  it('returns 409 when the DB unique index rejects a concurrent duplicate update', async () => {
+  it('returns 404 when the patched shopId does not exist', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     mockFindItemSourceById(SOURCE_ROW)
-    mockFindShopById(SHOP_ROW)
-    mockExistsItemSourceForShop(false)
-    mockUpdateItemSourceUniqueViolation()
+    mockUpdateItemSourceRejected(pgError(FOREIGN_KEY_VIOLATION))
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { shopId: SHOP_ROW.id },
-      },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { shopId: SHOP_ROW.id },
+    })
 
-    const body = await response.json() as { code: string; message: string }
-    expect(response.status).toBe(409)
-    expect(body.code).toBe('DUPLICATE_SHOP_FOR_ITEM')
-    expect(body.message).toBe('This shop is already used by another source of this item.')
-  })
-
-  it('skips the uniqueness probe when shopId is unchanged', async () => {
-    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
-    mockAdminAuth()
-    mockFindItemSourceById({ ...SOURCE_ROW, shopId: SHOP_ROW.id })
-    mockFindShopById(SHOP_ROW)
-    mockUpdateItemSource({ ...SOURCE_ROW, shopId: SHOP_ROW.id, currency: 'USD' })
-    mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, shopId: SHOP_ROW.id, currency: 'USD' }, SHOP_ROW)
-
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      {
-        method: 'PATCH',
-        token,
-        body: { shopId: SHOP_ROW.id, currency: 'USD' },
-      },
-    )
-
-    expect(response.status).toBe(200)
-    // Only findItemSourceById + findItemSourceByIdWithShop (both use itemSources.findFirst),
-    // so exactly 2 calls — the probe would push it to 3.
-    expect(vi.mocked(db.query.itemSources.findFirst)).toHaveBeenCalledTimes(2)
+    expect(response.status).toBe(404)
   })
 })
 
@@ -1932,12 +2169,12 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     mockFindItemSourceById(SOURCE_ROW)
     mockDeleteSourceTransaction(2, SOURCE_ROW)
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE', token },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
-    const body = await response.json() as { message: string }
+    const body = (await response.json()) as { message: string }
     messageResponseSchema.parse(body)
     expect(response.status).toBe(200)
     expect(body.message).toContain('deleted')
@@ -1949,12 +2186,12 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     mockFindItemSourceById(SOURCE_ROW)
     const { deleteCall } = mockDeleteSourceTransaction(1, SOURCE_ROW)
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE', token },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
-    const body = await response.json() as { code: string; metadata: { message: string } }
+    const body = (await response.json()) as { code: string; metadata: { message: string } }
     expect(response.status).toBe(409)
     expect(body.code).toBe('CONFLICT')
     expect(body.metadata.message).toBe('Cannot remove the last source of an item')
@@ -1967,10 +2204,10 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     mockFindItemSourceById(SOURCE_ROW)
     mockDeleteSourceTransaction(1, SOURCE_ROW)
 
-    await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE', token },
-    )
+    await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(vi.mocked(logger.warn)).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_delete_item_source' }),
@@ -1982,10 +2219,10 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     mockAdminAuth()
     mockFindItemSourceById({ ...SOURCE_ROW, itemId: 'different-item-id' })
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE', token },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(404)
   })
@@ -1995,10 +2232,10 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     mockAdminAuth()
     mockFindItemSourceById(undefined)
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE', token },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(404)
   })
@@ -2009,10 +2246,10 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     mockFindItemSourceById(SOURCE_ROW)
     mockDeleteSourceTransaction(2, SOURCE_ROW)
 
-    await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE', token },
-    )
+    await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_delete_item_source' }),
@@ -2023,10 +2260,10 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/not-a-uuid`,
-      { method: 'DELETE', token },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/not-a-uuid`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(422)
   })
@@ -2035,19 +2272,18 @@ describe('DELETE /v1/admin/items/:id/sources/:sourceId', () => {
     const token = await generateTestToken(NON_ADMIN_USER.id)
     mockNonAdminAuth()
 
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE', token },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+      token,
+    })
 
     expect(response.status).toBe(403)
   })
 
   it('returns 401 when no token is provided', async () => {
-    const response = await apiRequest(
-      `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`,
-      { method: 'DELETE' },
-    )
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'DELETE',
+    })
 
     expect(response.status).toBe(401)
   })
@@ -2094,7 +2330,7 @@ describe('admin items — image upload', () => {
       image: { buffer: IMAGE_BUFFER },
     })
 
-    const body = await response.json() as ImageBody
+    const body = (await response.json()) as ImageBody
     adminItemsCreateResponseSchema.parse(body)
     expect(response.status).toBe(201)
     expect(body.item.imageId).toBe(NEW_IMAGE_ROW.id)
@@ -2137,29 +2373,47 @@ describe('admin items — image upload', () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
     const updatedRow = { ...ITEM_ROW, imageId: NEW_IMAGE_ROW.id }
-    mockFindItemById({ ...ITEM_ROW, imageId: PREVIOUS_IMAGE_ID })
+    mockExistingItem({ ...ITEM_ROW, imageId: PREVIOUS_IMAGE_ID })
     mockUpdateItem(updatedRow)
     mockFindItemById({ ...itemWith([]), imageId: NEW_IMAGE_ROW.id, image: NEW_IMAGE_ROW })
 
-    const response = await apiMultipartRequest(ITEM_PATH, { method: 'PATCH', token, image: { buffer: IMAGE_BUFFER } })
+    const response = await apiMultipartRequest(ITEM_PATH, {
+      method: 'PATCH',
+      token,
+      image: { buffer: IMAGE_BUFFER },
+    })
 
-    const body = await response.json() as ImageBody
+    const body = (await response.json()) as ImageBody
     expect(response.status).toBe(200)
     expect(body.item.imageId).toBe(NEW_IMAGE_ROW.id)
     expect(vi.mocked(db.delete)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
+    const contributionValues = vi.mocked(db.insert).mock.results[0]?.value as {
+      values: ReturnType<typeof vi.fn>
+    }
+    expect(vi.mocked(db.insert)).toHaveBeenCalledWith(itemContributions)
+    expect(contributionValues.values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'admin_update',
+        changes: { imageId: { from: PREVIOUS_IMAGE_ID, to: NEW_IMAGE_ROW.id } },
+      }),
+    )
   })
 
   it('clears the image with clearImage=true and deletes the previous images row', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
-    mockFindItemById({ ...ITEM_ROW, imageId: PREVIOUS_IMAGE_ID })
+    mockExistingItem({ ...ITEM_ROW, imageId: PREVIOUS_IMAGE_ID })
     mockUpdateItem(ITEM_ROW)
     mockFindItemById(itemWith([]))
 
-    const response = await apiRequest(ITEM_PATH, { method: 'PATCH', token, body: { clearImage: true } })
+    const response = await apiRequest(ITEM_PATH, {
+      method: 'PATCH',
+      token,
+      body: { clearImage: true },
+    })
 
-    const body = await response.json() as ImageBody
+    const body = (await response.json()) as ImageBody
     expect(response.status).toBe(200)
     expect(body.item.imageId).toBeNull()
     expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
@@ -2177,7 +2431,7 @@ describe('admin items — image upload', () => {
       image: { buffer: IMAGE_BUFFER },
     })
 
-    const body = await response.json() as { code: string }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('IMAGE_AND_CLEAR_CONFLICT')
     expect(mockProcessImage).not.toHaveBeenCalled()
@@ -2192,5 +2446,834 @@ describe('admin items — image upload', () => {
 
     expect(response.status).toBe(200)
     expect(vi.mocked(db.delete)).toHaveBeenCalledWith(images)
+  })
+})
+
+describe('shop resolution from sourceUrl', () => {
+  const AMAZON_FR_SHOP = {
+    ...SHOP_ROW,
+    id: '00000000-0000-0000-0000-000000000021',
+    slug: 'amazon-fr',
+    name: 'Amazon France',
+    domain: 'amazon.fr',
+  }
+  const AMAZON_FR_URL = 'https://www.amazon.fr/dp/B000'
+
+  function mockFindShopsByDomains(rows: unknown[]): void {
+    vi.mocked(db.query.shops.findMany).mockResolvedValueOnce(rows as never)
+  }
+
+  function mockInsertItemSourceRecordingValues(returnRow: unknown): ReturnType<typeof vi.fn> {
+    const values = vi.fn().mockReturnValueOnce({
+      returning: vi.fn().mockResolvedValueOnce([returnRow]),
+    })
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as never)
+    return values
+  }
+
+  function mockUpdateItemSourceRecordingSet(returnRow: unknown): ReturnType<typeof vi.fn> {
+    const set = vi.fn().mockReturnValueOnce({
+      where: vi.fn().mockReturnValueOnce({
+        returning: vi.fn().mockResolvedValueOnce([returnRow]),
+      }),
+    })
+    vi.mocked(db.update).mockReturnValueOnce({ set } as never)
+    return set
+  }
+
+  function mockCreateItemTransactionRecordingValues(
+    itemRow: unknown,
+    sourceRows: unknown[],
+  ): ReturnType<typeof vi.fn> {
+    const values = vi.fn()
+    for (const row of [itemRow, ...sourceRows]) {
+      values.mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce([row]) })
+    }
+    vi.mocked(db.transaction).mockImplementationOnce((callback) =>
+      callback({ insert: vi.fn().mockReturnValue({ values }) } as never),
+    )
+    return values
+  }
+
+  function mockCreateItemTransactionRejected(error: Error): void {
+    vi.mocked(db.transaction).mockRejectedValueOnce(error)
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  describe('POST /v1/admin/items/:id/sources', () => {
+    it('sets shopId from a subdomain of the shop domain', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindShopsByDomains([AMAZON_FR_SHOP])
+      const insertedRow = { ...SOURCE_ROW, shopId: AMAZON_FR_SHOP.id, sourceUrl: AMAZON_FR_URL }
+      const values = mockInsertItemSourceRecordingValues(insertedRow)
+      mockFindItemSourceByIdWithShop(insertedRow, AMAZON_FR_SHOP)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+        method: 'POST',
+        token,
+        body: { sourceUrl: AMAZON_FR_URL },
+      })
+
+      const body = adminItemsCreateSourceResponseSchema.parse(await response.json())
+      expect(response.status).toBe(201)
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ shopId: AMAZON_FR_SHOP.id }))
+      expect(body.source.shop?.slug).toBe(AMAZON_FR_SHOP.slug)
+    })
+
+    it('prefers the most specific matching shop domain', async () => {
+      const subdomainShop = {
+        ...AMAZON_FR_SHOP,
+        id: '00000000-0000-0000-0000-000000000022',
+        slug: 'amazon-fr-mobile',
+        domain: 'm.amazon.fr',
+      }
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindShopsByDomains([AMAZON_FR_SHOP, subdomainShop])
+      const values = mockInsertItemSourceRecordingValues({
+        ...SOURCE_ROW,
+        shopId: subdomainShop.id,
+      })
+      mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, shopId: subdomainShop.id }, subdomainShop)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+        method: 'POST',
+        token,
+        body: { sourceUrl: 'https://m.amazon.fr/dp/B000' },
+      })
+
+      expect(response.status).toBe(201)
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ shopId: subdomainShop.id }))
+    })
+
+    it('ignores IP-literal hosts', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockInsertItemSource(SOURCE_ROW)
+      mockFindItemSourceByIdWithShop(SOURCE_ROW, null)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+        method: 'POST',
+        token,
+        body: { sourceUrl: 'https://10.0.0.1/x' },
+      })
+
+      expect(response.status).toBe(201)
+      expect(vi.mocked(db.query.shops.findMany)).not.toHaveBeenCalled()
+    })
+
+    it('leaves shopId null and succeeds when no shop matches', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindShopsByDomains([])
+      const values = mockInsertItemSourceRecordingValues({
+        ...SOURCE_ROW,
+        sourceUrl: 'https://notamazon.fr/x',
+      })
+      mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, sourceUrl: 'https://notamazon.fr/x' }, null)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+        method: 'POST',
+        token,
+        body: { sourceUrl: 'https://notamazon.fr/x' },
+      })
+
+      const body = adminItemsCreateSourceResponseSchema.parse(await response.json())
+      expect(response.status).toBe(201)
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ shopId: null }))
+      expect(body.source.shop).toBeNull()
+    })
+
+    it('does not look up shops by domain when sourceUrl is absent', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockInsertItemSource(SOURCE_ROW)
+      mockFindItemSourceByIdWithShop(SOURCE_ROW, null)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+        method: 'POST',
+        token,
+        body: { currency: 'EUR' },
+      })
+
+      expect(response.status).toBe(201)
+      expect(vi.mocked(db.query.shops.findMany)).not.toHaveBeenCalled()
+    })
+
+    it('keeps an explicit shopId even when sourceUrl matches another shop', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindShopsByDomains([SHOP_ROW, AMAZON_FR_SHOP])
+      const values = mockInsertItemSourceRecordingValues({
+        ...SOURCE_WITH_SHOP_ROW,
+        sourceUrl: AMAZON_FR_URL,
+      })
+      mockFindItemSourceByIdWithShop(
+        { ...SOURCE_WITH_SHOP_ROW, sourceUrl: AMAZON_FR_URL },
+        SHOP_ROW,
+      )
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+        method: 'POST',
+        token,
+        body: { shopId: SHOP_ROW.id, sourceUrl: AMAZON_FR_URL },
+      })
+
+      expect(response.status).toBe(201)
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ shopId: SHOP_ROW.id }))
+    })
+
+    it('returns 409 DUPLICATE_SHOP_FOR_ITEM when the resolved shop is already used on the item', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindShopsByDomains([AMAZON_FR_SHOP])
+      mockInsertItemSourceRejected(SHOP_ALREADY_ON_ITEM)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+        method: 'POST',
+        token,
+        body: { sourceUrl: AMAZON_FR_URL },
+      })
+
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(409)
+      expect(body.code).toBe('DUPLICATE_SHOP_FOR_ITEM')
+    })
+  })
+
+  describe('PATCH /v1/admin/items/:id/sources/:sourceId', () => {
+    it('resolves shopId from the new sourceUrl when the source has no shop', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindItemSourceById(SOURCE_ROW)
+      mockFindShopsByDomains([AMAZON_FR_SHOP])
+      const set = mockUpdateItemSourceRecordingSet({ ...SOURCE_ROW, shopId: AMAZON_FR_SHOP.id })
+      mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, shopId: AMAZON_FR_SHOP.id }, AMAZON_FR_SHOP)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        body: { sourceUrl: AMAZON_FR_URL },
+      })
+
+      const body = adminItemsUpdateSourceResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({
+        shopId: AMAZON_FR_SHOP.id,
+        sourceUrl: AMAZON_FR_URL,
+        originalUrl: AMAZON_FR_URL,
+        affiliateUrl: null,
+      })
+      expect(body.source.shop?.slug).toBe(AMAZON_FR_SHOP.slug)
+    })
+
+    it('keeps the current shop when only sourceUrl changes', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindItemSourceById(SOURCE_WITH_SHOP_ROW)
+      mockFindShopsByDomains([SHOP_ROW])
+      const set = mockUpdateItemSourceRecordingSet({
+        ...SOURCE_WITH_SHOP_ROW,
+        sourceUrl: 'https://amzn.to/abc',
+      })
+      mockFindItemSourceByIdWithShop(
+        { ...SOURCE_WITH_SHOP_ROW, sourceUrl: 'https://amzn.to/abc' },
+        SHOP_ROW,
+      )
+
+      const response = await apiRequest(
+        `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_WITH_SHOP_ROW.id}`,
+        { method: 'PATCH', token, body: { sourceUrl: 'https://amzn.to/abc' } },
+      )
+
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({
+        sourceUrl: 'https://amzn.to/abc',
+        originalUrl: 'https://amzn.to/abc',
+        affiliateUrl: null,
+      })
+    })
+
+    it('keeps the current shop when sourceUrl is cleared', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindItemSourceById(SOURCE_WITH_SHOP_ROW)
+      const set = mockUpdateItemSourceRecordingSet({ ...SOURCE_WITH_SHOP_ROW, sourceUrl: null })
+      mockFindItemSourceByIdWithShop({ ...SOURCE_WITH_SHOP_ROW, sourceUrl: null }, SHOP_ROW)
+
+      const response = await apiRequest(
+        `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_WITH_SHOP_ROW.id}`,
+        { method: 'PATCH', token, body: { sourceUrl: null } },
+      )
+
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({ sourceUrl: null, originalUrl: null, affiliateUrl: null })
+    })
+
+    it('keeps the explicit shopId when both shopId and sourceUrl are sent', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindItemSourceById(SOURCE_ROW)
+      mockFindShopsByDomains([SHOP_ROW, AMAZON_FR_SHOP])
+      const set = mockUpdateItemSourceRecordingSet(SOURCE_WITH_SHOP_ROW)
+      mockFindItemSourceByIdWithShop(SOURCE_WITH_SHOP_ROW, SHOP_ROW)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        body: { shopId: SHOP_ROW.id, sourceUrl: AMAZON_FR_URL },
+      })
+
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({
+        shopId: SHOP_ROW.id,
+        sourceUrl: AMAZON_FR_URL,
+        originalUrl: AMAZON_FR_URL,
+        affiliateUrl: null,
+      })
+    })
+
+    it('leaves shopId untouched when sourceUrl is not sent', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindItemSourceById(SOURCE_WITH_SHOP_ROW)
+      const set = mockUpdateItemSourceRecordingSet({ ...SOURCE_WITH_SHOP_ROW, price: '10.00' })
+      mockFindItemSourceByIdWithShop({ ...SOURCE_WITH_SHOP_ROW, price: '10.00' }, SHOP_ROW)
+
+      const response = await apiRequest(
+        `/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_WITH_SHOP_ROW.id}`,
+        { method: 'PATCH', token, body: { price: '10.00' } },
+      )
+
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({ price: '10.00' })
+      expect(vi.mocked(db.query.shops.findMany)).not.toHaveBeenCalled()
+    })
+
+    it('returns 409 DUPLICATE_SHOP_FOR_ITEM when the resolved shop is used by another source', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindItemSourceById(SOURCE_ROW)
+      mockFindShopsByDomains([AMAZON_FR_SHOP])
+      mockUpdateItemSourceRejected(SHOP_ALREADY_ON_ITEM)
+
+      const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        body: { sourceUrl: AMAZON_FR_URL },
+      })
+
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(409)
+      expect(body.code).toBe('DUPLICATE_SHOP_FOR_ITEM')
+    })
+  })
+
+  describe('POST /v1/admin/items', () => {
+    it('resolves the shop of each source in a single lookup', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindShopsByDomains([AMAZON_FR_SHOP])
+      const values = mockCreateItemTransactionRecordingValues(ITEM_ROW, [
+        SOURCE_WITH_SHOP_ROW,
+        SOURCE_ROW,
+      ])
+      mockFindItemById(itemWith([SOURCE_WITH_SHOP_ROW, SOURCE_ROW]))
+
+      const response = await apiRequest('/v1/admin/items', {
+        method: 'POST',
+        token,
+        body: {
+          name: 'Test Item',
+          sources: [{ sourceUrl: AMAZON_FR_URL }, { sourceUrl: 'https://notamazon.fr/x' }],
+        },
+      })
+
+      expect(response.status).toBe(201)
+      expect(vi.mocked(db.query.shops.findMany)).toHaveBeenCalledTimes(1)
+      expect(values).toHaveBeenCalledWith(
+        expect.objectContaining({ shopId: AMAZON_FR_SHOP.id, sourceUrl: AMAZON_FR_URL }),
+      )
+      expect(values).toHaveBeenCalledWith(
+        expect.objectContaining({ shopId: null, sourceUrl: 'https://notamazon.fr/x' }),
+      )
+    })
+
+    it('returns 409 DUPLICATE_SHOP_FOR_ITEM when two sources end up on the same shop', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockFindShopsByDomains([AMAZON_FR_SHOP])
+      mockCreateItemTransactionRejected(SHOP_ALREADY_ON_ITEM)
+
+      const response = await apiRequest('/v1/admin/items', {
+        method: 'POST',
+        token,
+        body: {
+          name: 'Test Item',
+          sources: [{ shopId: AMAZON_FR_SHOP.id }, { sourceUrl: AMAZON_FR_URL }],
+        },
+      })
+
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(409)
+      expect(body.code).toBe('DUPLICATE_SHOP_FOR_ITEM')
+    })
+
+    it('returns 404 when an explicit shopId does not exist', async () => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      mockCreateItemTransactionRejected(pgError(FOREIGN_KEY_VIOLATION))
+
+      const response = await apiRequest('/v1/admin/items', {
+        method: 'POST',
+        token,
+        body: { name: 'Test Item', sources: [{ shopId: SHOP_ROW.id }] },
+      })
+
+      expect(response.status).toBe(404)
+    })
+  })
+})
+
+describe('source URL normalization', () => {
+  const AMAZON_SHOP = { ...SHOP_ROW, domain: 'amazon.fr' }
+  const AMAZON_PRODUCT_URL =
+    'https://amazon.fr/Lampe-Design/dp/B08N5WRWNW/ref=sr_1_1?tag=other-21&utm_source=news#reviews'
+  const AMAZON_CANONICAL_URL = 'https://www.amazon.fr/dp/B08N5WRWNW'
+  const TRACKED_URL =
+    'https://shop.example/product?color=red&size=M,L&utm_campaign=spring&gclid=abc#top'
+  const CLEAN_URL = 'https://shop.example/product?color=red&size=M,L'
+
+  function mockFindShops(rows: unknown[]): void {
+    vi.mocked(db.query.shops.findMany).mockResolvedValueOnce(rows as never)
+  }
+
+  function mockInsertRecordingValues(returnRow: unknown): ReturnType<typeof vi.fn> {
+    const values = vi
+      .fn()
+      .mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce([returnRow]) })
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as never)
+    return values
+  }
+
+  function mockUpdateRecordingSet(returnRow: unknown): ReturnType<typeof vi.fn> {
+    const set = vi.fn().mockReturnValueOnce({
+      where: vi.fn().mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce([returnRow]) }),
+    })
+    vi.mocked(db.update).mockReturnValueOnce({ set } as never)
+    return set
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  it('stores the normalized URL and keeps the submitted one when no shop matches', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindShops([])
+    const storedRow = {
+      ...SOURCE_ROW,
+      sourceUrl: CLEAN_URL,
+      originalUrl: TRACKED_URL,
+      affiliateUrl: null,
+    }
+    const values = mockInsertRecordingValues(storedRow)
+    mockFindItemSourceByIdWithShop(storedRow, null)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+      method: 'POST',
+      token,
+      body: { sourceUrl: TRACKED_URL },
+    })
+
+    expect(response.status).toBe(201)
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shopId: null,
+        sourceUrl: CLEAN_URL,
+        originalUrl: TRACKED_URL,
+        affiliateUrl: null,
+      }),
+    )
+  })
+
+  it("applies the shop's strategy, which drops a third-party affiliate tag", async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindShops([AMAZON_SHOP])
+    const storedRow = {
+      ...SOURCE_WITH_SHOP_ROW,
+      sourceUrl: AMAZON_CANONICAL_URL,
+      originalUrl: AMAZON_PRODUCT_URL,
+    }
+    const values = mockInsertRecordingValues(storedRow)
+    mockFindItemSourceByIdWithShop(storedRow, AMAZON_SHOP)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+      method: 'POST',
+      token,
+      body: { sourceUrl: AMAZON_PRODUCT_URL },
+    })
+
+    expect(response.status).toBe(201)
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shopId: AMAZON_SHOP.id,
+        sourceUrl: AMAZON_CANONICAL_URL,
+        originalUrl: AMAZON_PRODUCT_URL,
+      }),
+    )
+  })
+
+  it('never builds the affiliate URL while creating a source', async () => {
+    const buildAffiliateUrl = vi.spyOn(amazonUrlStrategy, 'buildAffiliateUrl')
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindShops([AMAZON_SHOP])
+    mockInsertItemSource(SOURCE_WITH_SHOP_ROW)
+    mockFindItemSourceByIdWithShop(SOURCE_WITH_SHOP_ROW, AMAZON_SHOP)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+      method: 'POST',
+      token,
+      body: { sourceUrl: AMAZON_PRODUCT_URL },
+    })
+
+    expect(response.status).toBe(201)
+    expect(buildAffiliateUrl).not.toHaveBeenCalled()
+    buildAffiliateUrl.mockRestore()
+  })
+
+  it('does not return originalUrl nor affiliateUrl in the source response', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindShops([])
+    const storedRow = {
+      ...SOURCE_ROW,
+      sourceUrl: CLEAN_URL,
+      originalUrl: TRACKED_URL,
+      affiliateUrl: 'https://shop.example/product?aff=1',
+    }
+    mockInsertItemSource(storedRow)
+    mockFindItemSourceByIdWithShop(storedRow, null)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+      method: 'POST',
+      token,
+      body: { sourceUrl: TRACKED_URL },
+    })
+
+    const body = (await response.json()) as { source: Record<string, unknown> }
+    expect(response.status).toBe(201)
+    expect(body.source).not.toHaveProperty('originalUrl')
+    expect(body.source).not.toHaveProperty('affiliateUrl')
+    expect(body.source.sourceUrl).toBe(CLEAN_URL)
+  })
+
+  it('normalizes the new URL and resets the affiliate URL on PATCH', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemSourceById({
+      ...SOURCE_ROW,
+      sourceUrl: 'https://shop.example/old',
+      affiliateUrl: 'https://shop.example/old?aff=1',
+    })
+    mockFindShops([])
+    const set = mockUpdateRecordingSet({ ...SOURCE_ROW, sourceUrl: CLEAN_URL })
+    mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, sourceUrl: CLEAN_URL }, null)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { sourceUrl: TRACKED_URL },
+    })
+
+    expect(response.status).toBe(200)
+    expect(set).toHaveBeenCalledWith({
+      sourceUrl: CLEAN_URL,
+      originalUrl: TRACKED_URL,
+      affiliateUrl: null,
+    })
+  })
+
+  it('normalizes the submitted URL again with the new shop when only shopId changes', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemSourceById({
+      ...SOURCE_ROW,
+      sourceUrl: AMAZON_PRODUCT_URL,
+      originalUrl: AMAZON_PRODUCT_URL,
+    })
+    mockFindShops([AMAZON_SHOP])
+    const set = mockUpdateRecordingSet(SOURCE_WITH_SHOP_ROW)
+    mockFindItemSourceByIdWithShop(SOURCE_WITH_SHOP_ROW, AMAZON_SHOP)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { shopId: AMAZON_SHOP.id },
+    })
+
+    expect(response.status).toBe(200)
+    expect(set).toHaveBeenCalledWith({
+      shopId: AMAZON_SHOP.id,
+      sourceUrl: AMAZON_CANONICAL_URL,
+      originalUrl: AMAZON_PRODUCT_URL,
+      affiliateUrl: null,
+    })
+  })
+
+  it('leaves the URL columns untouched when the PATCH only changes the price', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemSourceById({
+      ...SOURCE_ROW,
+      sourceUrl: CLEAN_URL,
+      affiliateUrl: 'https://shop.example/product?aff=1',
+    })
+    const set = mockUpdateRecordingSet({ ...SOURCE_ROW, price: '12.00' })
+    mockFindItemSourceByIdWithShop({ ...SOURCE_ROW, price: '12.00' }, null)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { price: '12.00' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(set).toHaveBeenCalledWith({ price: '12.00' })
+  })
+
+  it('normalizes every source URL on POST /v1/admin/items', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindShops([AMAZON_SHOP])
+    const values = vi.fn()
+    for (const row of [ITEM_ROW, SOURCE_WITH_SHOP_ROW, SOURCE_ROW]) {
+      values.mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce([row]) })
+    }
+    vi.mocked(db.transaction).mockImplementationOnce((callback) =>
+      callback({ insert: vi.fn().mockReturnValue({ values }) } as never),
+    )
+    mockFindItemById(itemWith([SOURCE_WITH_SHOP_ROW, SOURCE_ROW]))
+
+    const response = await apiRequest('/v1/admin/items', {
+      method: 'POST',
+      token,
+      body: {
+        name: 'Test Item',
+        sources: [{ sourceUrl: AMAZON_PRODUCT_URL }, { sourceUrl: TRACKED_URL }],
+      },
+    })
+
+    expect(response.status).toBe(201)
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shopId: AMAZON_SHOP.id,
+        sourceUrl: AMAZON_CANONICAL_URL,
+        originalUrl: AMAZON_PRODUCT_URL,
+      }),
+    )
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shopId: null,
+        sourceUrl: CLEAN_URL,
+        originalUrl: TRACKED_URL,
+        affiliateUrl: null,
+      }),
+    )
+  })
+})
+
+describe('admin items — gtin and source URL uniqueness', () => {
+  const EAN_13 = '4006381333931'
+  const PADDED_GTIN = '04006381333931'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  it('stores the gtin left-padded to 14 digits on POST /v1/admin/items', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    const values = vi.fn()
+    for (const row of [{ ...ITEM_ROW, gtin: PADDED_GTIN }, SOURCE_ROW]) {
+      values.mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce([row]) })
+    }
+    vi.mocked(db.transaction).mockImplementationOnce((callback) =>
+      callback({ insert: vi.fn().mockReturnValue({ values }) } as never),
+    )
+    mockFindItemById({ ...itemWith([SOURCE_ROW]), gtin: PADDED_GTIN })
+
+    const response = await apiRequest('/v1/admin/items', {
+      method: 'POST',
+      token,
+      body: { name: 'Test Item', gtin: EAN_13, sources: [{}] },
+    })
+
+    const body = adminItemsCreateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(201)
+    expect(body.item.gtin).toBe(PADDED_GTIN)
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ gtin: PADDED_GTIN }))
+  })
+
+  it('returns 422 when the gtin check digit is invalid', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+
+    const response = await apiRequest('/v1/admin/items', {
+      method: 'POST',
+      token,
+      body: { name: 'Test Item', gtin: '4006381333932', sources: [{}] },
+    })
+
+    const body = (await response.json()) as { metadata: { issues: { path: string }[] } }
+    expect(response.status).toBe(422)
+    expect(body.metadata.issues[0]?.path).toBe('gtin')
+    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+  })
+
+  it('returns 409 CONFLICT when the gtin is held by another item', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    vi.mocked(db.transaction).mockRejectedValueOnce(
+      pgError(UNIQUE_VIOLATION, ITEMS_GTIN_UNIQUE_INDEX),
+    )
+
+    const response = await apiRequest('/v1/admin/items', {
+      method: 'POST',
+      token,
+      body: { name: 'Test Item', gtin: EAN_13, sources: [{}] },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('CONFLICT')
+  })
+
+  it('returns 409 CONFLICT when a source URL is held by another item on POST /v1/admin/items', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    vi.mocked(db.transaction).mockRejectedValueOnce(SOURCE_URL_HELD)
+
+    const response = await apiRequest('/v1/admin/items', {
+      method: 'POST',
+      token,
+      body: { name: 'Test Item', sources: [{ sourceUrl: 'https://shop.example/p/1' }] },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('CONFLICT')
+  })
+
+  it('corrects the gtin on PATCH /v1/admin/items/:id', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockExistingItem(ITEM_ROW)
+    const set = vi.fn().mockReturnValueOnce({
+      where: vi.fn().mockReturnValueOnce({
+        returning: vi.fn().mockResolvedValueOnce([{ ...ITEM_ROW, gtin: PADDED_GTIN }]),
+      }),
+    })
+    vi.mocked(db.update).mockReturnValueOnce({ set } as never)
+    mockFindItemById({ ...itemWith([]), gtin: PADDED_GTIN })
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { gtin: EAN_13 },
+    })
+
+    const body = adminItemsUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.item.gtin).toBe(PADDED_GTIN)
+    expect(set).toHaveBeenCalledWith({ gtin: PADDED_GTIN })
+  })
+
+  it('clears the gtin with null on PATCH /v1/admin/items/:id', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockExistingItem({ ...ITEM_ROW, gtin: PADDED_GTIN })
+    const set = vi.fn().mockReturnValueOnce({
+      where: vi.fn().mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce([ITEM_ROW]) }),
+    })
+    vi.mocked(db.update).mockReturnValueOnce({ set } as never)
+    mockFindItemById(itemWith([]))
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { gtin: null },
+    })
+
+    expect(response.status).toBe(200)
+    expect(set).toHaveBeenCalledWith({ gtin: null })
+  })
+
+  it('returns 409 CONFLICT when the corrected gtin is held by another item', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockExistingItem(ITEM_ROW)
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValueOnce({
+        where: vi.fn().mockReturnValueOnce({
+          returning: vi
+            .fn()
+            .mockRejectedValueOnce(pgError(UNIQUE_VIOLATION, ITEMS_GTIN_UNIQUE_INDEX)),
+        }),
+      }),
+    } as never)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { gtin: EAN_13 },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('CONFLICT')
+  })
+
+  it('returns 409 CONFLICT when a new source URL is held by another item', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockInsertItemSourceRejected(SOURCE_URL_HELD)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources`, {
+      method: 'POST',
+      token,
+      body: { sourceUrl: 'https://shop.example/p/1' },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('CONFLICT')
+  })
+
+  it('returns 409 CONFLICT when an updated source URL is held by another item', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindItemSourceById(SOURCE_ROW)
+    mockUpdateItemSourceRejected(SOURCE_URL_HELD)
+
+    const response = await apiRequest(`/v1/admin/items/${ITEM_ROW.id}/sources/${SOURCE_ROW.id}`, {
+      method: 'PATCH',
+      token,
+      body: { sourceUrl: 'https://shop.example/p/1' },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('CONFLICT')
   })
 })
