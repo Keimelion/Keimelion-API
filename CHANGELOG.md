@@ -1,3 +1,103 @@
+## [1.0.0](https://github.com/Keimelion/Keimelion-API/compare/v0.2.0...v1.0.0) (2026-12-19)
+
+### ⚠ BREAKING CHANGES
+
+* release 1.0.0, breaking changes bump the major version (KEI-279) (#208)
+* **deps-dev:** in the header (<a
+href="https://redirect.github.com/conventional-changelog/commitlint/issues/5104">#5104</a>)
+(<a
+href="https://github.com/conventional-changelog/commitlint/commit/2229164b28a1e34b4ba6b7c6a735a6bbae206895">2229164</a>)</li>
+</ul>
+</blockquote>
+</details>
+<details>
+<summary>Commits</summary>
+<ul>
+<li><a
+href="https://github.com/conventional-changelog/commitlint/commit/c0bce295b8c1fbc4f692ec05fb760c8b157fb708"><code>c0bce29</code></a>
+v21.3.0</li>
+<li><a
+href="https://github.com/conventional-changelog/commitlint/commit/1b8d3293cad79ed27c88eca59cbd07cf59b944d4"><code>1b8d329</code></a>
+feat(ensure): ignore email trailer lines in max-line-length (<a
+href="https://github.com/conventional-changelog/commitlint/tree/HEAD/@commitlint/config-conventional/issues/5160">#5160</a>)</li>
+<li><a
+href="https://github.com/conventional-changelog/commitlint/commit/411e8998ca34bcdbae464cacc5563e873de85ae6"><code>411e899</code></a>
+fix(parse): parse commit types in any script (<a
+href="https://github.com/conventional-changelog/commitlint/tree/HEAD/@commitlint/config-conventional/issues/5137">#5137</a>)</li>
+<li><a
+href="https://github.com/conventional-changelog/commitlint/commit/2229164b28a1e34b4ba6b7c6a735a6bbae206895"><code>2229164</code></a>
+feat(rules): add header-breaking-change to reject BREAKING CHANGE in the
+head...</li>
+<li>See full diff in <a
+href="https://github.com/conventional-changelog/commitlint/commits/v21.3.0/@commitlint/config-conventional">compare
+view</a></li>
+</ul>
+</details>
+<br />
+
+
+[![Dependabot compatibility
+score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=@commitlint/config-conventional&package-manager=npm_and_yarn&previous-version=21.2.4&new-version=21.3.0)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)
+
+Dependabot will resolve any conflicts with this PR as long as you don't
+alter it yourself. You can also trigger a rebase manually by commenting
+`@dependabot rebase`.
+
+[//]: # (dependabot-automerge-start)
+[//]: # (dependabot-automerge-end)
+
+### Features
+
+* /v1/admin/items per-shop URL strategies, stored affiliate URL and generation job (KEI-168) ([#113](https://github.com/Keimelion/Keimelion-API/issues/113)) ([d788f26](https://github.com/Keimelion/Keimelion-API/commit/d788f261bd180c6cb463a015585f175e697d9c06))
+* /v1/admin/items record item contributions and embed them in the item detail (KEI-185) ([#133](https://github.com/Keimelion/Keimelion-API/issues/133)) ([7fcc42f](https://github.com/Keimelion/Keimelion-API/commit/7fcc42f4781a90e2e792d51c0b42609eecaf79de)), closes [Keimelion/Keimelion-SDK#24](https://github.com/Keimelion/Keimelion-SDK/issues/24)
+* /v1/admin/items resolve source shop from source URL (KEI-167) ([#112](https://github.com/Keimelion/Keimelion-API/issues/112)) ([b25c585](https://github.com/Keimelion/Keimelion-API/commit/b25c5857facc6883cf04e0b4958a09e2598b4b79))
+* /v1/admin/users resend the staff invitation, stored user status (KEI-183) ([#127](https://github.com/Keimelion/Keimelion-API/issues/127)) ([a1a1db9](https://github.com/Keimelion/Keimelion-API/commit/a1a1db99699e3733d37df812e47ea17459926e21)), closes [#18](https://github.com/Keimelion/Keimelion-API/issues/18) [#18](https://github.com/Keimelion/Keimelion-API/issues/18)
+* /v1/auth add a 7-day email verification grace period (KEI-224) ([#143](https://github.com/Keimelion/Keimelion-API/issues/143)) ([5921bf8](https://github.com/Keimelion/Keimelion-API/commit/5921bf80da4473426d2ed34fb2ed0ce13d1b2372))
+* /v1/auth add resend-verification, hash verify token, gate refresh on verification (KEI-188) ([#130](https://github.com/Keimelion/Keimelion-API/issues/130)) ([3ab933f](https://github.com/Keimelion/Keimelion-API/commit/3ab933f3f607f3d45c2700138ee9a572502d2cbb)), closes [Keimelion/Keimelion-SDK#21](https://github.com/Keimelion/Keimelion-SDK/issues/21) [SDK#21](https://github.com/Keimelion/SDK/issues/21) [SDK#21](https://github.com/Keimelion/SDK/issues/21) [Keimelion-SDK#21](https://github.com/Keimelion/Keimelion-SDK/issues/21)
+* /v1/auth make verify-email idempotent until the link expires (KEI-223) ([#144](https://github.com/Keimelion/Keimelion-API/issues/144)) ([03fcd56](https://github.com/Keimelion/Keimelion-API/commit/03fcd56b0e3224c1def419ba6288170cc0610de5)), closes [Keimelion/Keimelion-SDK#36](https://github.com/Keimelion/Keimelion-SDK/issues/36) [Keimelion-SDK#36](https://github.com/Keimelion/Keimelion-SDK/issues/36)
+* /v1/collaborators/invites preview, my invitations, accept and decline by id, resend (KEI-212) ([#163](https://github.com/Keimelion/Keimelion-API/issues/163)) ([eb6622c](https://github.com/Keimelion/Keimelion-API/commit/eb6622c0271f17bb6f885405f5116e39f6dc414a)), closes [Keimelion/Keimelion-SDK#50](https://github.com/Keimelion/Keimelion-SDK/issues/50)
+* /v1/items browse tag filter, lists holding an item and short share codes (KEI-242) ([#168](https://github.com/Keimelion/Keimelion-API/issues/168)) ([7ac40e2](https://github.com/Keimelion/Keimelion-API/commit/7ac40e2c5b3d9918d3c219e8b0038b9c0c7014c4)), closes [Keimelion/Keimelion-SDK#54](https://github.com/Keimelion/Keimelion-SDK/issues/54)
+* /v1/items trending sort from recent reservations and list adds (KEI-252) ([#190](https://github.com/Keimelion/Keimelion-API/issues/190)) ([7387768](https://github.com/Keimelion/Keimelion-API/commit/73877688c2ddcf7915208b885d1c1e1780a0c0e7)), closes [Keimelion/Keimelion-SDK#60](https://github.com/Keimelion/Keimelion-SDK/issues/60) [Keimelion/Keimelion-SDK#60](https://github.com/Keimelion/Keimelion-SDK/issues/60)
+* /v1/items/from-url domain-based product scrapers with generic fallback (KEI-235) ([#166](https://github.com/Keimelion/Keimelion-API/issues/166)) ([c860b91](https://github.com/Keimelion/Keimelion-API/commit/c860b915ea748d563fc887c75c70dfe1d33243a5))
+* /v1/list-items per-list customName, /v1/items update removed (KEI-170) ([#115](https://github.com/Keimelion/Keimelion-API/issues/115)) ([98ba88a](https://github.com/Keimelion/Keimelion-API/commit/98ba88a0c57cd91cd53587467dd9359eb99a49d8)), closes [Keimelion-SDK#16](https://github.com/Keimelion/Keimelion-SDK/issues/16)
+* /v1/lists add an optional date-only eventDate, nulls-last sort with id tiebreaker (KEI-189) ([#129](https://github.com/Keimelion/Keimelion-API/issues/129)) ([7012283](https://github.com/Keimelion/Keimelion-API/commit/701228383e71151dc13357481ca273b8a5d4dff5)), closes [Keimelion/Keimelion-SDK#20](https://github.com/Keimelion/Keimelion-SDK/issues/20) [Keimelion-SDK#20](https://github.com/Keimelion/Keimelion-SDK/issues/20)
+* /v1/lists collaborators add decline, revoke, remove and leave (KEI-186) ([#131](https://github.com/Keimelion/Keimelion-API/issues/131)) ([30a9df7](https://github.com/Keimelion/Keimelion-API/commit/30a9df7554cfd135d41bd31ee7654fe9ba10cc1a)), closes [Keimelion/Keimelion-SDK#22](https://github.com/Keimelion/Keimelion-SDK/issues/22)
+* /v1/lists keep an unattachable source URL as the list item customUrl (KEI-184) ([#132](https://github.com/Keimelion/Keimelion-API/issues/132)) ([d093659](https://github.com/Keimelion/Keimelion-API/commit/d093659ce69855c838cb32c9f9add6eafe3c1e27)), closes [Keimelion/Keimelion-SDK#23](https://github.com/Keimelion/Keimelion-SDK/issues/23) [#23](https://github.com/Keimelion/Keimelion-API/issues/23)
+* /v1/lists list editor items, visibility and batch reorder (KEI-229) ([#156](https://github.com/Keimelion/Keimelion-API/issues/156)) ([b55169e](https://github.com/Keimelion/Keimelion-API/commit/b55169e6987f4ffdba4ecd7689a9c3a583cc6d72)), closes [Keimelion/Keimelion-SDK#39](https://github.com/Keimelion/Keimelion-SDK/issues/39)
+* /v1/lists/:id/collaborators keep expired invites and resend them (KEI-240) ([#169](https://github.com/Keimelion/Keimelion-API/issues/169)) ([015f00c](https://github.com/Keimelion/Keimelion-API/commit/015f00c5ca76b52c11723064c3dfa286e60215eb)), closes [Keimelion/Keimelion-SDK#55](https://github.com/Keimelion/Keimelion-SDK/issues/55)
+* /v1/lists/:id/duplicate copy an own or inspiration list (KEI-239) ([#167](https://github.com/Keimelion/Keimelion-API/issues/167)) ([f29100a](https://github.com/Keimelion/Keimelion-API/commit/f29100ad35c242a4d2b72fdb64c955732288c104)), closes [Keimelion/Keimelion-SDK#53](https://github.com/Keimelion/Keimelion-SDK/issues/53)
+* /v1/lists/:id/items add a product with URL and GTIN dedup, create endpoints removed (KEI-169) ([#116](https://github.com/Keimelion/Keimelion-API/issues/116)) ([66e8f92](https://github.com/Keimelion/Keimelion-API/commit/66e8f9266b3f6683718ab0290d5f22103aee1e3e)), closes [Keimelion-SDK#17](https://github.com/Keimelion/Keimelion-SDK/issues/17)
+* /v1/lists/:id/items/from-url answer an item draft instead of creating it (KEI-206) ([#158](https://github.com/Keimelion/Keimelion-API/issues/158)) ([d2ae5aa](https://github.com/Keimelion/Keimelion-API/commit/d2ae5aa95e257cc4abe7cc6076e528593ba56a34)), closes [Keimelion/Keimelion-SDK#41](https://github.com/Keimelion/Keimelion-SDK/issues/41)
+* /v1/lists/:id/items/from-url scrape OG tags into a new item (KEI-67) ([#157](https://github.com/Keimelion/Keimelion-API/issues/157)) ([458c94c](https://github.com/Keimelion/Keimelion-API/commit/458c94c384d0522f695aa98cb60c33b16544035b)), closes [Keimelion/Keimelion-SDK#40](https://github.com/Keimelion/Keimelion-SDK/issues/40)
+* /v1/lists/:id/visibility owner-only switch and private lists hidden from guests (KEI-233) ([#162](https://github.com/Keimelion/Keimelion-API/issues/162)) ([2bb9dd0](https://github.com/Keimelion/Keimelion-API/commit/2bb9dd0c2c41005ebb40a2e69db82d261b0a44b9)), closes [Keimelion/Keimelion-SDK#49](https://github.com/Keimelion/Keimelion-SDK/issues/49)
+* /v1/public shadow ban hides everything a banned account owns (KEI-241) ([#171](https://github.com/Keimelion/Keimelion-API/issues/171)) ([23f99ba](https://github.com/Keimelion/Keimelion-API/commit/23f99ba51a623b6e7c9290cb754f87c102f2ed28))
+* /v1/public/inspiration-lists official example lists and read-only guard (KEI-215) ([#164](https://github.com/Keimelion/Keimelion-API/issues/164)) ([f1d65f6](https://github.com/Keimelion/Keimelion-API/commit/f1d65f67cffce5645074a14b0eb6932468598760))
+* /v1/public/item-sources/:id/click record the click and redirect (KEI-15) ([#153](https://github.com/Keimelion/Keimelion-API/issues/153)) ([327570c](https://github.com/Keimelion/Keimelion-API/commit/327570c250c3b8289aae94d9683c07ed5f641f15)), closes [Keimelion/Keimelion-SDK#38](https://github.com/Keimelion/Keimelion-SDK/issues/38)
+* /v1/reservations guest emails, owner digest and user email preferences (KEI-200) ([#152](https://github.com/Keimelion/Keimelion-API/issues/152)) ([8cc257b](https://github.com/Keimelion/Keimelion-API/commit/8cc257b199e859c257ec38a7dae7f556dbc9a4d2))
+* /v1/users/me first name and last name on the user profile (KEI-232) ([#160](https://github.com/Keimelion/Keimelion-API/issues/160)) ([a8166d9](https://github.com/Keimelion/Keimelion-API/commit/a8166d910b8388f5229bd11082f880ea21371bc3)), closes [Keimelion/Keimelion-SDK#47](https://github.com/Keimelion/Keimelion-SDK/issues/47) [Keimelion-SDK#47](https://github.com/Keimelion/Keimelion-SDK/issues/47)
+* /v1/users/me/reservations expose list eventDate (KEI-258) ([#191](https://github.com/Keimelion/Keimelion-API/issues/191)) ([501fde0](https://github.com/Keimelion/Keimelion-API/commit/501fde0163fb7443da2ec760c04dabc89e12e4df)), closes [Keimelion/Keimelion-SDK#64](https://github.com/Keimelion/Keimelion-SDK/issues/64) [Keimelion/Keimelion-SDK#64](https://github.com/Keimelion/Keimelion-SDK/issues/64)
+* /v1/users/me/reservations gift sources, categories and list occasion (KEI-213) ([#161](https://github.com/Keimelion/Keimelion-API/issues/161)) ([4aea3a8](https://github.com/Keimelion/Keimelion-API/commit/4aea3a85d32a64ec324bf83fc289060df5be232e)), closes [Keimelion/Keimelion-SDK#48](https://github.com/Keimelion/Keimelion-SDK/issues/48) [Keimelion-SDK#48](https://github.com/Keimelion/Keimelion-SDK/issues/48)
+* /v1/users/me/viewed-lists keep the public lists a user opened (KEI-267) ([#192](https://github.com/Keimelion/Keimelion-API/issues/192)) ([ee65123](https://github.com/Keimelion/Keimelion-API/commit/ee65123e1c47e4e1fa7de2eb101c93af856f9f75)), closes [Keimelion/Keimelion-SDK#65](https://github.com/Keimelion/Keimelion-SDK/issues/65)
+* auth extension codes open an extension session from the web app (KEI-128) ([#207](https://github.com/Keimelion/Keimelion-API/issues/207)) ([7599c3c](https://github.com/Keimelion/Keimelion-API/commit/7599c3c729c27b1651f94e75c21f6ec24f829c58)), closes [Keimelion/Keimelion-SDK#81](https://github.com/Keimelion/Keimelion-SDK/issues/81)
+* auth.service, collaborators.service send account and invitation emails (KEI-176) ([#114](https://github.com/Keimelion/Keimelion-API/issues/114)) ([8e1fc47](https://github.com/Keimelion/Keimelion-API/commit/8e1fc473d8a313d540701674c0708a706d0e1100)), closes [#15](https://github.com/Keimelion/Keimelion-API/issues/15) [#15](https://github.com/Keimelion/Keimelion-API/issues/15)
+* cron/jobs clear expired email verify tokens, refuse banned accounts (KEI-223) ([#151](https://github.com/Keimelion/Keimelion-API/issues/151)) ([496c477](https://github.com/Keimelion/Keimelion-API/commit/496c47743c457482316788ac5c897a254b36d4a1)), closes [#144](https://github.com/Keimelion/Keimelion-API/issues/144)
+* cron/jobs purge guest reservation personal data after retention (KEI-20) ([#155](https://github.com/Keimelion/Keimelion-API/issues/155)) ([8409a5e](https://github.com/Keimelion/Keimelion-API/commit/8409a5ee49cad7f6b7120492b00776abf164cb58))
+* db/entities drop purchased item status and archived list status (KEI-187) ([#128](https://github.com/Keimelion/Keimelion-API/issues/128)) ([a296d59](https://github.com/Keimelion/Keimelion-API/commit/a296d59a27dae73fb5363daf6d492bea6addd1fa)), closes [Keimelion-SDK#19](https://github.com/Keimelion/Keimelion-SDK/issues/19)
+* GET /v1/admin/stats daily activity stats (KEI-244) ([#181](https://github.com/Keimelion/Keimelion-API/issues/181)) ([e465c94](https://github.com/Keimelion/Keimelion-API/commit/e465c945ffc04918eacfa1adc38df0b5a5367f24)), closes [Keimelion/Keimelion-SDK#56](https://github.com/Keimelion/Keimelion-SDK/issues/56)
+* GET /v1/items search and category filters (KEI-231) ([#159](https://github.com/Keimelion/Keimelion-API/issues/159)) ([36a4838](https://github.com/Keimelion/Keimelion-API/commit/36a4838a5d1517ae2d168169ffa8a0d01b663a7d)), closes [Keimelion/Keimelion-SDK#46](https://github.com/Keimelion/Keimelion-SDK/issues/46)
+* item count on each list of GET /lists (KEI-127) ([#206](https://github.com/Keimelion/Keimelion-API/issues/206)) ([f272fe4](https://github.com/Keimelion/Keimelion-API/commit/f272fe4b739693df5a958a1f48f49adfa4cdc866)), closes [Keimelion/Keimelion-SDK#69](https://github.com/Keimelion/Keimelion-SDK/issues/69)
+
+### Bug Fixes
+
+* app run CORS before the rate limiter ([#193](https://github.com/Keimelion/Keimelion-API/issues/193)) ([b4f2941](https://github.com/Keimelion/Keimelion-API/commit/b4f294177e5ff1decaff6b21eca2c54dc56e260e))
+* GET /v1/public/item-sources/:id/click ignore sources only on deleted lists (KEI-15) ([#154](https://github.com/Keimelion/Keimelion-API/issues/154)) ([bd82abe](https://github.com/Keimelion/Keimelion-API/commit/bd82abea21fe50d61f29f5459e1133e5acce6684)), closes [#153](https://github.com/Keimelion/Keimelion-API/issues/153)
+* username already taken answers 409 USERNAME_TAKEN instead of 500 (KEI-270) ([#204](https://github.com/Keimelion/Keimelion-API/issues/204)) ([33c08be](https://github.com/Keimelion/Keimelion-API/commit/33c08be95c99538b2038d9eb651dd65112fcaf69)), closes [Keimelion/Keimelion-SDK#67](https://github.com/Keimelion/Keimelion-SDK/issues/67)
+
+### Miscellaneous Chores
+
+* **deps-dev:** bump @commitlint/config-conventional from 21.2.4 to 21.3.0 ([#180](https://github.com/Keimelion/Keimelion-API/issues/180)) ([05435b9](https://github.com/Keimelion/Keimelion-API/commit/05435b9873bcdc9719390f6651e5629b71599c2a))
+* release 1.0.0, breaking changes bump the major version (KEI-279) ([#208](https://github.com/Keimelion/Keimelion-API/issues/208)) ([054043b](https://github.com/Keimelion/Keimelion-API/commit/054043bf0a3f56ac1a7d925ce10e15acfcde9aa7)), closes [#82](https://github.com/Keimelion/Keimelion-API/issues/82) [#83](https://github.com/Keimelion/Keimelion-API/issues/83) [#83](https://github.com/Keimelion/Keimelion-API/issues/83) [#84](https://github.com/Keimelion/Keimelion-API/issues/84)
+
 ## [0.2.0](https://github.com/Keimelion/Keimelion-API/compare/v0.1.0...v0.2.0) (2026-11-11)
 
 ### Features
