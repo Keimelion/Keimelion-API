@@ -55,6 +55,8 @@ import {
   adminUsersListResponseSchema,
 } from '../../../src/schemas/admin/users/admin-user-detail.js'
 import { adminUsersCreateResponseSchema } from '../../../src/schemas/admin/users/create-user.js'
+import { adminUsersBanResponseSchema } from '../../../src/schemas/admin/users/ban-user.js'
+import { adminUsersUnbanResponseSchema } from '../../../src/schemas/admin/users/unban-user.js'
 import { adminUsersResendInvitationResponseSchema } from '../../../src/schemas/admin/users/resend-invitation.js'
 import { adminUsersUpdateResponseSchema } from '../../../src/schemas/admin/users/update-user.js'
 import { adminUsersVerifyEmailResponseSchema } from '../../../src/schemas/admin/users/verify-email.js'
@@ -229,6 +231,19 @@ export const ADMIN_CASES: EndpointCase[] = [
     call: (client) => client.admin.users.verifyEmail(ID),
     wire: { user: buildAdminUserWire() },
     schema: adminUsersVerifyEmailResponseSchema,
+  },
+  {
+    id: 'PATCH /v1/admin/users/:id/ban',
+    call: (client) => client.admin.users.ban(ID, { reason: 'Spam' }),
+    wire: { user: { ...buildAdminUserWire(), banReason: 'Spam', status: 'banned' } },
+    schema: adminUsersBanResponseSchema,
+    body: { reason: 'Spam' },
+  },
+  {
+    id: 'PATCH /v1/admin/users/:id/unban',
+    call: (client) => client.admin.users.unban(ID),
+    wire: { user: buildAdminUserWire() },
+    schema: adminUsersUnbanResponseSchema,
   },
   {
     id: 'GET /v1/admin/lists',

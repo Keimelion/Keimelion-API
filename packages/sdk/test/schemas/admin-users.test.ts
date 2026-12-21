@@ -4,6 +4,10 @@ import {
   adminUserDetailSchema,
 } from '../../src/schemas/admin/users/admin-user-detail.js'
 import {
+  BAN_REASON_MAX_LENGTH,
+  adminUsersBanRequestSchema,
+} from '../../src/schemas/admin/users/ban-user.js'
+import {
   adminUsersCreateRequestSchema,
   type AdminUsersCreateRequestParsed,
 } from '../../src/schemas/admin/users/create-user.js'
@@ -73,5 +77,23 @@ describe('admin user status', () => {
     expectTypeOf<
       ReturnType<typeof adminUserDetailSchema.parse>['status']
     >().toEqualTypeOf<UserStatus>()
+  })
+})
+
+describe('adminUsersBanRequestSchema', () => {
+  it('trims the reason and accepts it up to the maximum length', () => {
+    const longest = 'a'.repeat(BAN_REASON_MAX_LENGTH)
+
+    expect(adminUsersBanRequestSchema.parse({ reason: '  Spam  ' })).toEqual({ reason: 'Spam' })
+    expect(adminUsersBanRequestSchema.parse({ reason: longest }).reason).toBe(longest)
+  })
+
+  it.each([
+    ['missing', {}],
+    ['empty', { reason: '' }],
+    ['blank', { reason: '   ' }],
+    ['too long', { reason: 'a'.repeat(BAN_REASON_MAX_LENGTH + 1) }],
+  ])('rejects a %s reason', (_case, body) => {
+    expect(adminUsersBanRequestSchema.safeParse(body).success).toBe(false)
   })
 })

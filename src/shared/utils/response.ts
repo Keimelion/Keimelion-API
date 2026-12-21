@@ -87,6 +87,14 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.INTERNAL_SERVER_ERROR,
     message: 'Account could not be updated',
   },
+  USER_BAN_FAILED: {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    message: 'Account could not be banned',
+  },
+  USER_UNBAN_FAILED: {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    message: 'Account could not be unbanned',
+  },
   ACCOUNT_DELETION_FAILED: {
     status: HttpStatus.INTERNAL_SERVER_ERROR,
     message: 'Account could not be deleted',
