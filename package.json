@@ -31,7 +31,7 @@
     "*.{ts,tsx,js,mjs,json,md,yml,yaml,css}": "prettier --write"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@hono/zod-validator": "^0.9.1",
     "@keimelion/sdk": "1.1.0-dev.1",
     "archiver": "^8.0.0",
