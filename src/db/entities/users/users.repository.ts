@@ -6,7 +6,7 @@ import { users } from './users.schema.js'
 import type { User } from './users.schema.js'
 import { userDeletionAudit } from '../user-deletion-audit/user-deletion-audit.schema.js'
 import { UserStatuses } from '@keimelion/sdk/enums'
-import type { DeletionReason, UserRole, UserStatus } from '@keimelion/sdk/enums'
+import type { DeletionReason, UserStatus } from '@keimelion/sdk/enums'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
 import { buildStatusAfterActivity } from './users.status.js'
 import { CLEARED_EMAIL_VERIFY_TOKEN } from './users.email-verification.js'
@@ -181,17 +181,4 @@ export async function updatePasswordHash(
 ): Promise<void> {
   const client = tx ?? db
   await client.update(users).set({ passwordHash: hash }).where(eq(users.id, userId))
-}
-
-export async function updateUserRole(
-  userId: string,
-  role: UserRole,
-  tx: DbTransaction,
-): Promise<User | undefined> {
-  const [user] = await tx
-    .update(users)
-    .set({ role })
-    .where(and(eq(users.id, userId), isNull(users.deletedAt)))
-    .returning()
-  return user
 }

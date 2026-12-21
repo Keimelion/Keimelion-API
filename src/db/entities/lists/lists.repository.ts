@@ -1,7 +1,7 @@
 import type { DbTransaction } from '../../client.js'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
-import { CONTRIBUTOR_ROLE_VALUES, ListVisibilities } from '@keimelion/sdk/enums'
+import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
@@ -148,21 +148,4 @@ export async function unpublishListsOwnedBy(userId: string, tx: DbTransaction): 
     .update(lists)
     .set({ isInspiration: false })
     .where(and(eq(lists.isInspiration, true), inArray(lists.id, selectListIdsOwnedBy(userId))))
-}
-
-export async function publishPublicListsOwnedBy(
-  userId: string,
-  tx: DbTransaction,
-): Promise<number> {
-  const rows = await tx
-    .update(lists)
-    .set({ isInspiration: true })
-    .where(
-      and(
-        eq(lists.visibility, ListVisibilities.PUBLIC),
-        inArray(lists.id, selectListIdsOwnedBy(userId)),
-      ),
-    )
-    .returning({ id: lists.id })
-  return rows.length
 }
