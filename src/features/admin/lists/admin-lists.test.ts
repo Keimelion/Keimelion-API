@@ -54,6 +54,8 @@ const LIST_ROW = {
   slug: 'birthday-list-abc123',
   description: 'Things I want',
   visibility: 'public' as const,
+  isInspiration: false,
+  personalNote: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -857,6 +859,156 @@ describe('PATCH /v1/admin/lists/:id', () => {
     const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
     expect(body.code).toBe('TAG_INVALID_NAME')
+  })
+
+  describe('inspiration and personal note', () => {
+    const CREATOR_OWNER = { ...OWNER_USER, role: 'creator' as const }
+
+    function mockListOwnerRole(role: 'creator' | 'user' | 'admin'): Mock {
+      const lock = vi.fn(() => Promise.resolve([{ role }]))
+      const chain = { from: vi.fn(), innerJoin: vi.fn(), where: vi.fn(), for: lock }
+      chain.from.mockReturnValue(chain)
+      chain.innerJoin.mockReturnValue(chain)
+      chain.where.mockReturnValue(chain)
+      vi.mocked(db.select).mockReturnValueOnce(chain as never)
+      return lock
+    }
+
+    function mockListReservation(hasReservation: boolean): void {
+      vi.mocked(db.query.reservations.findFirst).mockResolvedValueOnce(
+        (hasReservation ? { id: '00000000-0000-0000-0000-000000000090' } : undefined) as never,
+      )
+    }
+
+    async function patchList(body: object): Promise<Response> {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      return apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, { method: 'PATCH', token, body })
+    }
+
+    it('publishes a creator list without reservations to inspiration', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
+      mockListOwnerRole('creator')
+      mockListReservation(false)
+      const set = mockUpdateList({ ...LIST_ROW, isInspiration: true })
+
+      const response = await patchList({ isInspiration: true })
+
+      expect(response.status).toBe(200)
+      const body = adminListsUpdateResponseSchema.parse(await response.json())
+      expect(body.list.isInspiration).toBe(true)
+      expect(set).toHaveBeenCalledWith({ isInspiration: true })
+      expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+        expect.objectContaining({ changes: { isInspiration: { from: false, to: true } } }),
+      )
+    })
+
+    it.each(['user', 'admin'] as const)(
+      'returns 422 INSPIRATION_CREATOR_ONLY when the owner is a %s',
+      async (role) => {
+        mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
+        mockListOwnerRole(role)
+
+        const response = await patchList({ isInspiration: true, title: 'Renamed' })
+
+        const body = (await response.json()) as { code: string }
+        expect(response.status).toBe(422)
+        expect(body.code).toBe('INSPIRATION_CREATOR_ONLY')
+        expect(db.update).not.toHaveBeenCalled()
+      },
+    )
+
+    it('returns 409 INSPIRATION_LIST_HAS_RESERVATIONS and changes nothing when the list has reservations', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
+      mockListOwnerRole('creator')
+      mockListReservation(true)
+
+      const response = await patchList({ isInspiration: true, tags: ['Gaming'] })
+
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(409)
+      expect(body.code).toBe('INSPIRATION_LIST_HAS_RESERVATIONS')
+      expect(db.update).not.toHaveBeenCalled()
+      expect(db.insert).not.toHaveBeenCalled()
+      expect(db.delete).not.toHaveBeenCalled()
+    })
+
+    it('locks the owner row while reading its role, inside the write transaction', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
+      const lock = mockListOwnerRole('creator')
+      mockListReservation(true)
+
+      await patchList({ isInspiration: true })
+
+      const transactionOrder = vi.mocked(db.transaction).mock.invocationCallOrder[0] ?? 0
+      const ownerOrder = lock.mock.invocationCallOrder[0] ?? Infinity
+      expect(db.transaction).toHaveBeenCalledTimes(1)
+      expect(ownerOrder).toBeGreaterThan(transactionOrder)
+      expect(lock).toHaveBeenCalledWith('share', { of: expect.anything() as unknown })
+    })
+
+    it('always accepts isInspiration false, whoever the owner is', async () => {
+      mockFindListByIdWithOwner({ ...LIST_ROW, isInspiration: true }, OWNER_USER)
+      const set = mockUpdateList(LIST_ROW)
+
+      const response = await patchList({ isInspiration: false })
+
+      expect(response.status).toBe(200)
+      expect(adminListsUpdateResponseSchema.parse(await response.json()).list.isInspiration).toBe(
+        false,
+      )
+      expect(set).toHaveBeenCalledWith({ isInspiration: false })
+      expect(db.select).not.toHaveBeenCalled()
+      expect(db.query.reservations.findFirst).not.toHaveBeenCalled()
+    })
+
+    it('sets a trimmed personal note, redacted in the audit log', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
+      const set = mockUpdateList({ ...LIST_ROW, personalNote: 'My picks' })
+
+      const response = await patchList({ personalNote: '  My picks  ' })
+
+      expect(response.status).toBe(200)
+      const body = adminListsUpdateResponseSchema.parse(await response.json())
+      expect(body.list.personalNote).toBe('My picks')
+      expect(set).toHaveBeenCalledWith({ personalNote: 'My picks' })
+      expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          changes: { personalNote: { from: '<redacted>', to: '<redacted>' } },
+        }),
+      )
+    })
+
+    it('clears the personal note when a blank one is sent', async () => {
+      mockFindListByIdWithOwner({ ...LIST_ROW, personalNote: 'Old' }, OWNER_USER)
+      const set = mockUpdateList(LIST_ROW)
+
+      const response = await patchList({ personalNote: '   ' })
+
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({ personalNote: null })
+    })
+
+    it('returns 422 when the personal note is longer than 240 characters', async () => {
+      const response = await patchList({ personalNote: 'a'.repeat(241) })
+
+      expect(response.status).toBe(422)
+      expect(db.update).not.toHaveBeenCalled()
+    })
+
+    it('returns 403 when a moderator tries to publish a list', async () => {
+      const token = await generateTestToken(MODERATOR_USER.id, { role: 'moderator' })
+      mockModeratorAuth()
+
+      const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        body: { isInspiration: true },
+      })
+
+      expect(response.status).toBe(403)
+      expect(db.update).not.toHaveBeenCalled()
+    })
   })
 })
 

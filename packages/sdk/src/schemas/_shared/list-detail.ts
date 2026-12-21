@@ -12,6 +12,8 @@ export const listDetailSchema = z.object({
   visibility: z.enum(LIST_VISIBILITY_VALUES),
   occasionTypeId: z.guid().nullable(),
   eventDate: isoDateSchema.nullable(),
+  personalNote: z.string().nullable(),
+  isInspiration: z.boolean(),
   owner: listMemberSummarySchema.nullable(),
   collaborators: z.array(collaboratorSummarySchema),
   tags: z.array(tagSummarySchema),

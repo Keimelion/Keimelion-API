@@ -1,4 +1,4 @@
-import { date, index, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, index, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import {
   dateRangeCheck,
@@ -25,6 +25,10 @@ export const lists = pgTable(
     description: text('description'),
     visibility: listVisibilityEnum('visibility').notNull().default(ListVisibilities.PRIVATE),
     eventDate: date('event_date', { mode: 'string' }),
+    // Set by an admin on a creator list, reset when the owner leaves the creator role.
+    // See isInspirationList
+    isInspiration: boolean('is_inspiration').notNull().default(false),
+    personalNote: text('personal_note'),
     ...timestamps(),
   },
   (table) => [

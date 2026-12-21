@@ -68,6 +68,12 @@ export const RESERVATION_INCONSISTENT_INTENT_MESSAGE =
 export const INSPIRATION_LIST_NOT_RESERVABLE_MESSAGE =
   'Items of an inspiration list are examples and cannot be reserved'
 
+export const INSPIRATION_CREATOR_ONLY_MESSAGE =
+  'Only a list owned by a creator account can be published to inspiration'
+
+export const INSPIRATION_LIST_HAS_RESERVATIONS_MESSAGE =
+  'This list has reservations: an inspiration list cannot be reserved, remove them first'
+
 export const USERNAME_TAKEN_MESSAGE = 'This username is already taken'
 
 export const REPORT_TARGET_NOT_FOUND_MESSAGE = 'The reported user, list or item does not exist'

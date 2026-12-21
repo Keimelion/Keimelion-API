@@ -179,6 +179,8 @@ export function buildListDetailWire(): ListDetailInput {
     visibility: 'private',
     occasionTypeId: null,
     eventDate: null,
+    personalNote: null,
+    isInspiration: false,
     owner: buildListMemberWire(),
     collaborators: [
       {
@@ -201,6 +203,8 @@ export function buildInspirationListSummaryWire(): InspirationListSummaryInput {
     slug: 'birthday-ideas-abc',
     title: 'Birthday ideas',
     description: null,
+    personalNote: null,
+    creator: null,
     occasionType: { id: ID, slug: 'birthday', label: 'Birthday', emoji: null },
     itemCount: 3,
     cover: buildImageDetailWire(),

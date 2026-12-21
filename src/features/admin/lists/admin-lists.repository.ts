@@ -1,14 +1,17 @@
 import { and, count, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '../../../db/client.js'
+import type { DbTransaction } from '../../../db/client.js'
 import { lists } from '../../../db/entities/lists/lists.schema.js'
 import { listUsers } from '../../../db/entities/list-users/list-users.schema.js'
 import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
 import { currencies } from '../../../db/entities/currencies/currencies.schema.js'
+import { reservations } from '../../../db/entities/reservations/reservations.schema.js'
+import { users } from '../../../db/entities/users/users.schema.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
-import type { SupportedCurrency } from '@keimelion/sdk/enums'
+import type { SupportedCurrency, UserRole } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import {
   LIST_DEFAULT_SORT,
@@ -158,6 +161,32 @@ export async function findListIdsByOwnerUserId(ownerUserId: string): Promise<str
     .from(listUsers)
     .where(and(eq(listUsers.userId, ownerUserId), eq(listUsers.role, ListUserRoles.OWNER)))
   return rows.map((row) => row.listId)
+}
+
+// FOR SHARE on the owner: a concurrent role change, which unpublishes the owner's lists, waits for
+// this transaction, or this read waits for it and sees the new role.
+export async function lockListOwnerRole(
+  listId: string,
+  tx: DbTransaction,
+): Promise<UserRole | null> {
+  const [owner] = await tx
+    .select({ role: users.role })
+    .from(listUsers)
+    .innerJoin(users, eq(users.id, listUsers.userId))
+    .where(and(eq(listUsers.listId, listId), eq(listUsers.role, ListUserRoles.OWNER)))
+    .for('share', { of: users })
+  return owner?.role ?? null
+}
+
+export async function hasListReservations(listId: string, tx: DbTransaction): Promise<boolean> {
+  const reservation = await tx.query.reservations.findFirst({
+    where: inArray(
+      reservations.listItemId,
+      tx.select({ id: listItems.id }).from(listItems).where(eq(listItems.listId, listId)),
+    ),
+    columns: { id: true },
+  })
+  return reservation !== undefined
 }
 
 function buildListsWhere(filters: ListListsFilters): SQL | undefined {

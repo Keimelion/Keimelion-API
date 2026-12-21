@@ -319,6 +319,41 @@ describe('list requests', () => {
     expect(schemas.listsCreateRequestSchema.safeParse({ title: 'a', extra: 1 }).success).toBe(false)
   })
 
+  it('trims the personal note and turns a blank one into null, on owner and admin update', () => {
+    expect(schemas.listsUpdateRequestSchema.parse({ personalNote: '  My picks ' })).toEqual({
+      personalNote: 'My picks',
+    })
+    expect(schemas.adminListsUpdateRequestSchema.parse({ personalNote: '   ' })).toEqual({
+      personalNote: null,
+    })
+    expect(schemas.listsUpdateRequestSchema.parse({ personalNote: null }).personalNote).toBeNull()
+  })
+
+  it('caps the personal note and names the bound in the error message', () => {
+    const maxLength = schemas.MAX_LIST_PERSONAL_NOTE_LENGTH
+    const result = schemas.listsUpdateRequestSchema.safeParse({
+      personalNote: 'a'.repeat(maxLength + 1),
+    })
+
+    expect(maxLength).toBe(240)
+    expect(
+      schemas.listsUpdateRequestSchema.safeParse({ personalNote: 'a'.repeat(maxLength) }).success,
+    ).toBe(true)
+    expect(result.error?.issues[0]?.message).toBe(
+      `personalNote must contain at most ${String(maxLength)} characters`,
+    )
+  })
+
+  it('accepts isInspiration on the admin update only', () => {
+    expect(schemas.adminListsUpdateRequestSchema.parse({ isInspiration: true })).toEqual({
+      isInspiration: true,
+    })
+    expect(schemas.adminListsUpdateRequestSchema.safeParse({ isInspiration: 'yes' }).success).toBe(
+      false,
+    )
+    expect(schemas.listsUpdateRequestSchema.safeParse({ isInspiration: true }).success).toBe(false)
+  })
+
   it('has no list status: a deleted list is gone, so neither update schema accepts one', () => {
     expect(schemas.listsUpdateRequestSchema.safeParse({ listStatus: 'active' }).success).toBe(false)
     expect(schemas.adminListsUpdateRequestSchema.safeParse({ listStatus: 'deleted' }).success).toBe(
@@ -780,6 +815,18 @@ describe('inspiration lists contract', () => {
 
     expect(isInspiration.parse(true)).toBe(true)
     expect(isInspiration.safeParse(undefined).success).toBe(false)
+  })
+
+  it('decodes the creator and the personal note of a creator inspiration list', () => {
+    const creator = { id: OTHER_ID, username: 'creator', avatar: null }
+    const wire = { ...buildInspirationListSummaryWire(), personalNote: 'My picks', creator }
+
+    expect(schemas.inspirationListSummarySchema.parse(wire)).toMatchObject({
+      personalNote: 'My picks',
+      creator,
+    })
+    expect(schemas.publicListDetailSchema.shape.creator.parse(null)).toBeNull()
+    expect(schemas.publicListDetailSchema.shape.personalNote.parse(null)).toBeNull()
   })
 })
 

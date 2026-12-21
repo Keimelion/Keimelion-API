@@ -3,6 +3,7 @@ import {
   listDescriptionSchema,
   listEventDateSchema,
   listOccasionTypeIdSchema,
+  listPersonalNoteSchema,
   listTitleSchema,
 } from '../../_shared/list-fields.js'
 import { tagNamesSchema } from '../../_shared/tag-fields.js'
@@ -13,6 +14,8 @@ export const adminListsUpdateRequestSchema = z.strictObject({
   description: listDescriptionSchema.optional(),
   occasionTypeId: listOccasionTypeIdSchema.optional(),
   eventDate: listEventDateSchema.optional(),
+  personalNote: listPersonalNoteSchema.optional(),
+  isInspiration: z.boolean().optional(),
   tags: tagNamesSchema.optional(),
 })
 

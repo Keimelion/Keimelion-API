@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { Mock } from 'vitest'
 import type { SQL } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { ErrorCode } from '@keimelion/sdk/enums'
@@ -15,6 +16,7 @@ import {
 } from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { images } from '../../../db/entities/images/images.schema.js'
+import { lists } from '../../../db/entities/lists/lists.schema.js'
 import {
   adminUsersCreateResponseSchema,
   adminUsersGetResponseSchema,
@@ -93,6 +95,13 @@ function mockPendingReportImageGuardSubquery(): void {
     where: vi.fn().mockReturnThis(),
   }
   vi.mocked(db.select).mockReturnValueOnce(chain as never)
+}
+
+// A role change leaving creator: the owned-lists subquery, then the second tx.update (lists)
+function mockListsUnpublish(): { set: Mock } {
+  const ownedListIds = { from: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis() }
+  vi.mocked(db.select).mockReturnValueOnce(ownedListIds as never)
+  return { set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })) }
 }
 
 function mockReservationCountForUser(total = 0): void {
@@ -225,6 +234,25 @@ describe('GET /v1/admin/users', () => {
     expect(response.status).toBe(200)
     const body = (await response.json()) as { pagination: { total: number } }
     expect(body.pagination.total).toBe(1)
+  })
+
+  it('filters by role[eq]=creator', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const creator = { ...TARGET_USER, role: 'creator' as const }
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    mockListUsers([creator])
+    mockCountChain(1)
+    mockReservationCountsByUserIds()
+
+    const response = await apiRequest('/v1/admin/users?role%5Beq%5D=creator', { token })
+
+    const body = adminUsersListResponseSchema.parse(await response.json())
+    const query = vi.mocked(db.query.users.findMany).mock.calls[0]?.[0]
+    const where = new PgDialect().sqlToQuery(query?.where as SQL)
+    expect(response.status).toBe(200)
+    expect(body.items.map((user) => user.role)).toEqual(['creator'])
+    expect(where.sql).toContain('"users"."role" = $')
+    expect(where.params).toContain('creator')
   })
 
   it('filters by bannedAt[isNull]=false returns only banned users', async () => {
@@ -639,18 +667,22 @@ describe('PATCH /v1/admin/users/:id', () => {
 
   it('returns 200 with updated user when body is valid', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const listsUpdate = mockListsUnpublish()
     const updatedUser = { ...TARGET_USER, role: 'moderator' as const }
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(TARGET_USER)
     vi.mocked(db.transaction).mockImplementationOnce(async (callback) => {
       const tx = {
-        update: vi.fn().mockReturnValueOnce({
-          set: vi.fn().mockReturnValueOnce({
-            where: vi.fn().mockReturnValueOnce({
-              returning: vi.fn().mockResolvedValueOnce([updatedUser]),
+        update: vi
+          .fn()
+          .mockReturnValueOnce({
+            set: vi.fn().mockReturnValueOnce({
+              where: vi.fn().mockReturnValueOnce({
+                returning: vi.fn().mockResolvedValueOnce([updatedUser]),
+              }),
             }),
-          }),
-        }),
+          })
+          .mockReturnValueOnce(listsUpdate),
         delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
       }
       return callback(tx as never)
@@ -671,6 +703,7 @@ describe('PATCH /v1/admin/users/:id', () => {
 
   it('returns 200 when demoting a staff account whose invitation is pending to user', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const listsUpdate = mockListsUnpublish()
     const invitedStaff = {
       ...TARGET_USER,
       role: 'moderator' as const,
@@ -682,13 +715,16 @@ describe('PATCH /v1/admin/users/:id', () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(invitedStaff)
     vi.mocked(db.transaction).mockImplementationOnce(async (callback) => {
       const tx = {
-        update: vi.fn().mockReturnValueOnce({
-          set: vi.fn().mockReturnValueOnce({
-            where: vi.fn().mockReturnValueOnce({
-              returning: vi.fn().mockResolvedValueOnce([demotedUser]),
+        update: vi
+          .fn()
+          .mockReturnValueOnce({
+            set: vi.fn().mockReturnValueOnce({
+              where: vi.fn().mockReturnValueOnce({
+                returning: vi.fn().mockResolvedValueOnce([demotedUser]),
+              }),
             }),
-          }),
-        }),
+          })
+          .mockReturnValueOnce(listsUpdate),
         delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
       }
       return callback(tx as never)
@@ -705,6 +741,73 @@ describe('PATCH /v1/admin/users/:id', () => {
     expect(response.status).toBe(200)
     expect(body.user.role).toBe('user')
     expect(body.user.status).toBe('invited')
+  })
+
+  it('returns 200 when turning a user into a creator, without touching their lists', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const creator = { ...TARGET_USER, role: 'creator' as const }
+    const update = vi.fn().mockReturnValueOnce({
+      set: vi.fn().mockReturnValueOnce({
+        where: vi.fn().mockReturnValueOnce({
+          returning: vi.fn().mockResolvedValueOnce([creator]),
+        }),
+      }),
+    })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(TARGET_USER)
+    vi.mocked(db.transaction).mockImplementationOnce(async (callback) =>
+      callback({
+        update,
+        delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      } as never),
+    )
+    mockReservationCountForUser()
+
+    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, {
+      method: 'PATCH',
+      token,
+      body: { role: 'creator' },
+    })
+
+    const body = adminUsersUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.user.role).toBe('creator')
+    expect(update).toHaveBeenCalledOnce()
+  })
+
+  it('unpublishes the inspiration lists of a creator whose role changes, in the same transaction', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const listsUpdate = mockListsUnpublish()
+    const creator = { ...TARGET_USER, role: 'creator' as const }
+    const update = vi
+      .fn()
+      .mockReturnValueOnce({
+        set: vi.fn().mockReturnValueOnce({
+          where: vi.fn().mockReturnValueOnce({
+            returning: vi.fn().mockResolvedValueOnce([TARGET_USER]),
+          }),
+        }),
+      })
+      .mockReturnValueOnce(listsUpdate)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(creator)
+    vi.mocked(db.transaction).mockImplementationOnce(async (callback) =>
+      callback({
+        update,
+        delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      } as never),
+    )
+    mockReservationCountForUser()
+
+    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, {
+      method: 'PATCH',
+      token,
+      body: { role: 'user' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(update).toHaveBeenNthCalledWith(2, lists)
+    expect(listsUpdate.set).toHaveBeenCalledWith({ isInspiration: false })
   })
 
   it('returns 422 when avatarUrl is sent (avatars are upload-only)', async () => {
@@ -802,6 +905,7 @@ describe('PATCH /v1/admin/users/:id', () => {
 
   it('silently strips password fields from the body — password is never touched', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const listsUpdate = mockListsUnpublish()
     const updatedUser = { ...TARGET_USER, role: 'moderator' as const }
     const setMock = vi.fn().mockReturnValueOnce({
       where: vi.fn().mockReturnValueOnce({
@@ -813,7 +917,7 @@ describe('PATCH /v1/admin/users/:id', () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(TARGET_USER)
     vi.mocked(db.transaction).mockImplementationOnce(async (callback) => {
       const tx = {
-        update: vi.fn().mockReturnValueOnce({ set: setMock }),
+        update: vi.fn().mockReturnValueOnce({ set: setMock }).mockReturnValueOnce(listsUpdate),
         delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
       }
       return callback(tx as never)
@@ -843,6 +947,7 @@ describe('PATCH /v1/admin/users/:id', () => {
 
   it('revokes every token type and pending extension codes when role changes', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const listsUpdate = mockListsUnpublish()
     const updatedUser = { ...TARGET_USER, role: 'moderator' as const }
     let capturedTx: { delete: ReturnType<typeof vi.fn> } | undefined
 
@@ -850,13 +955,16 @@ describe('PATCH /v1/admin/users/:id', () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(TARGET_USER)
     vi.mocked(db.transaction).mockImplementationOnce(async (callback) => {
       const tx = {
-        update: vi.fn().mockReturnValueOnce({
-          set: vi.fn().mockReturnValueOnce({
-            where: vi.fn().mockReturnValueOnce({
-              returning: vi.fn().mockResolvedValueOnce([updatedUser]),
+        update: vi
+          .fn()
+          .mockReturnValueOnce({
+            set: vi.fn().mockReturnValueOnce({
+              where: vi.fn().mockReturnValueOnce({
+                returning: vi.fn().mockResolvedValueOnce([updatedUser]),
+              }),
             }),
-          }),
-        }),
+          })
+          .mockReturnValueOnce(listsUpdate),
         delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
       }
       capturedTx = tx
@@ -1258,6 +1366,33 @@ describe('POST /v1/admin/users', () => {
 
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_create_user', role: 'user' }),
+    )
+    expect(vi.mocked(logger.warn)).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_create_user' }),
+    )
+  })
+
+  it('sends a creator the regular invitation with the web app link, never the staff one', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    mockInsertUser()
+
+    const response = await apiRequest('/v1/admin/users', {
+      method: 'POST',
+      token,
+      body: { email: 'new@example.com', role: 'creator' },
+    })
+
+    const body = (await response.json()) as { passwordResetToken: string }
+    const mail = await waitForSentMail()
+    expect(response.status).toBe(201)
+    expect(mail.subject).toBe('Votre compte Keimêlion est prêt')
+    expect(mail.html).toContain(
+      `href="${WEB_APP_URL}/auth/reset-password#token=${body.passwordResetToken}"`,
+    )
+    expect(mail.html).not.toContain(BACKOFFICE_URL)
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_create_user', role: 'creator' }),
     )
     expect(vi.mocked(logger.warn)).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_create_user' }),

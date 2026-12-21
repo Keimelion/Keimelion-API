@@ -2,12 +2,15 @@ import { z } from 'zod'
 import { imageDetailSchema } from '../_shared/image-detail.js'
 import { isoDateTimeSchema } from '../_shared/timestamp.js'
 import { occasionTypeSummarySchema } from '../occasion-types/list-occasion-types.js'
+import { publicUserSummarySchema } from './get-public-list.js'
 
 export const inspirationListSummarySchema = z.object({
   id: z.guid(),
   slug: z.string(),
   title: z.string(),
   description: z.string().nullable(),
+  personalNote: z.string().nullable(),
+  creator: publicUserSummarySchema.nullable(),
   occasionType: occasionTypeSummarySchema.nullable(),
   itemCount: z.number().int().nonnegative(),
   cover: imageDetailSchema.nullable(),

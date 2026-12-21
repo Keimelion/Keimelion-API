@@ -1,5 +1,5 @@
-import { and, eq, isNull } from 'drizzle-orm'
-import { UserRoles, UserStatuses } from '@keimelion/sdk/enums'
+import { and, eq, isNull, notInArray } from 'drizzle-orm'
+import { STAFF_ROLE_VALUES, UserStatuses } from '@keimelion/sdk/enums'
 import { db } from '../../../db/client.js'
 import { users } from '../../../db/entities/users/users.schema.js'
 import {
@@ -14,7 +14,13 @@ export async function banUserById(id: string, reason: string): Promise<User | un
   const [user] = await db
     .update(users)
     .set({ bannedAt: new Date(), banReason: reason, userStatus: UserStatuses.BANNED })
-    .where(and(eq(users.id, id), eq(users.role, UserRoles.USER), isNull(users.deletedAt)))
+    .where(
+      and(
+        eq(users.id, id),
+        notInArray(users.role, [...STAFF_ROLE_VALUES]),
+        isNull(users.deletedAt),
+      ),
+    )
     .returning()
 
   return user

@@ -250,6 +250,10 @@ To recompute right away instead of waiting for the hourly run, e.g. right after 
 npm run trending:compute
 ```
 
+## Inspiration lists
+
+`GET /v1/public/inspiration-lists` returns the public lists an admin published (`isInspiration`, `PATCH /v1/admin/lists/:id`) whose owner is active. Only a list owned by a `creator` can be published, and an account that leaves the `creator` role has its lists unpublished. The Keimêlion account is a creator like the others.
+
 ---
 
 ## Commit convention

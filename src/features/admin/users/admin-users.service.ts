@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto'
 import { db } from '../../../db/client.js'
 import { env } from '../../../config/env.js'
 import { buildPaginatedResponse } from '../../../shared/utils/pagination.js'
-import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus, UserRoles } from '@keimelion/sdk/enums'
 import type { UserRole } from '@keimelion/sdk/enums'
 import type {
   AdminUsersCreateRequestParsed,
@@ -36,6 +36,7 @@ import {
   softDeleteUser,
 } from '../../../db/entities/users/users.repository.js'
 import { revokeAllUserSessions } from '../../../shared/db/user-sessions.js'
+import { unpublishListsOwnedBy } from '../../../db/entities/lists/lists.repository.js'
 import { cleanupReplacedImage } from '../../uploads/images.service.js'
 import { toAdminUser } from './admin-users.mapper.js'
 import { buildStaffInvitationEmail } from './emails/staff-invitation.email.js'
@@ -185,6 +186,8 @@ export async function updateUser(
   }
 
   const shouldRevoke = input.role !== undefined && input.role !== targetUser.role
+  // Only a creator's lists can be inspiration lists: leaving the role unpublishes them.
+  const shouldUnpublishLists = shouldRevoke && input.role !== UserRoles.CREATOR
 
   let updatedRow: User | undefined
 
@@ -195,6 +198,7 @@ export async function updateUser(
     if (shouldRevoke) {
       await revokeAllUserSessions(targetUserId, tx)
     }
+    if (shouldUnpublishLists) await unpublishListsOwnedBy(targetUserId, tx)
   })
 
   if (!updatedRow) {

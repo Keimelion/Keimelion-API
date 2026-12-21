@@ -1,10 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { env } from '../../config/env.js'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
-import { ErrorCode, ItemStatuses, ListVisibilities } from '@keimelion/sdk/enums'
-import type { ListVisibility } from '@keimelion/sdk/enums'
+import { ErrorCode, ItemStatuses, ListVisibilities, UserRoles } from '@keimelion/sdk/enums'
+import type { ListVisibility, UserRole } from '@keimelion/sdk/enums'
 import { hashSha256Hex } from '../../shared/utils/hash.js'
 import { logger } from '../../shared/utils/logger.js'
 import { sendMail } from '../../shared/mail/mail.sender.js'
@@ -132,6 +131,8 @@ const MOCK_LIST = {
   slug: 'my-wishlist',
   description: null,
   visibility: ListVisibilities.PUBLIC as ListVisibility,
+  isInspiration: false,
+  personalNote: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -176,12 +177,15 @@ function mockListWithOwnerLookup(
     editorUserId?: string
     visibility?: ListVisibility
     ownerBannedAt?: Date
+    ownerRole?: UserRole
+    isInspiration?: boolean
   } = {},
 ): void {
   const ownerUserId = options.ownerUserId ?? OWNER_USER_ID
   const ownerUser = {
     ...OWNER_USER,
     id: ownerUserId,
+    role: options.ownerRole ?? OWNER_USER.role,
     bannedAt: options.ownerBannedAt ?? null,
     avatarImage: null,
   }
@@ -193,6 +197,7 @@ function mockListWithOwnerLookup(
   const list = {
     ...MOCK_LIST,
     visibility: options.visibility ?? MOCK_LIST.visibility,
+    isInspiration: options.isInspiration ?? MOCK_LIST.isInspiration,
     listUsers: [owner, ...editor],
     listTags: [],
   }
@@ -882,18 +887,11 @@ describe('POST /v1/reservations', () => {
       quantityBooked: 1,
       reserverName: 'Aunt Marie',
     }
-
-    beforeEach(() => {
-      env.INSPIRATION_OWNER_USER_ID = OWNER_USER_ID
-    })
-
-    afterEach(() => {
-      env.INSPIRATION_OWNER_USER_ID = null
-    })
+    const PUBLISHED = { ownerRole: UserRoles.CREATOR, isInspiration: true }
 
     it('returns 409 INSPIRATION_LIST_NOT_RESERVABLE to a guest and writes nothing', async () => {
       mockListItemLookup()
-      mockListWithOwnerLookup()
+      mockListWithOwnerLookup(PUBLISHED)
 
       const response = await postReservation(ANONYMOUS_BODY)
 
@@ -909,7 +907,7 @@ describe('POST /v1/reservations', () => {
       const token = await generateTestToken(AUTH_USER.id)
       mockAuth()
       mockListItemLookup()
-      mockListWithOwnerLookup()
+      mockListWithOwnerLookup(PUBLISHED)
 
       const response = await postReservation({ listItemId: LIST_ITEM_ID, quantityBooked: 1 }, token)
 
@@ -919,12 +917,11 @@ describe('POST /v1/reservations', () => {
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
     })
 
-    it('returns 409 INSPIRATION_LIST_NOT_RESERVABLE to the inspiration account itself', async () => {
+    it('returns 409 INSPIRATION_LIST_NOT_RESERVABLE to the creator itself', async () => {
       const token = await generateTestToken(AUTH_USER.id)
-      env.INSPIRATION_OWNER_USER_ID = AUTH_USER.id
       mockAuth()
       mockListItemLookup()
-      mockListWithOwnerLookup({ ownerUserId: AUTH_USER.id })
+      mockListWithOwnerLookup({ ...PUBLISHED, ownerUserId: AUTH_USER.id })
 
       const response = await postReservation(
         { ...ANONYMOUS_BODY, reserverName: 'Grandpa Joe' },
@@ -935,19 +932,18 @@ describe('POST /v1/reservations', () => {
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
     })
 
-    it('keeps the 404 of a private list for a guest: drafts of the inspiration account stay hidden', async () => {
+    it('keeps the 404 of a private list for a guest', async () => {
       mockListItemLookup()
-      mockListWithOwnerLookup({ visibility: ListVisibilities.PRIVATE })
+      mockListWithOwnerLookup({ ...PUBLISHED, visibility: ListVisibilities.PRIVATE })
 
       const response = await postReservation(ANONYMOUS_BODY)
 
       expect(response.status).toBe(404)
     })
 
-    it('still lets guests reserve on the lists of any other account', async () => {
-      env.INSPIRATION_OWNER_USER_ID = OTHER_USER_ID
+    it('lets guests reserve on a creator list that is not published', async () => {
       mockListItemLookup()
-      mockListWithOwnerLookup()
+      mockListWithOwnerLookup({ ...PUBLISHED, isInspiration: false })
       mockLockedListItem()
       mockFindExistingReservation(undefined)
       mockInsertNamedReservation(ANONYMOUS_RESERVATION)

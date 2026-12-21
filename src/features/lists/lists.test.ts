@@ -87,6 +87,8 @@ const MOCK_LIST = {
   slug: 'my-wishlist-abc123',
   description: null,
   visibility: 'public' as const,
+  isInspiration: false,
+  personalNote: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -778,6 +780,70 @@ describe('PATCH /v1/lists/:id', () => {
     const body = listsUpdateResponseSchema.parse(await response.json())
     expect(body.list.eventDate).toBe(EVENT_DATE)
     expect(set).toHaveBeenCalledWith({ title: 'Updated' })
+  })
+
+  it('lets the owner set a trimmed personal note and returns it with the inspiration flag', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner()
+    const set = mockUpdateList({ ...MOCK_LIST, personalNote: 'My picks' })
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { personalNote: '  My picks ' },
+    })
+
+    expect(response.status).toBe(200)
+    const body = listsUpdateResponseSchema.parse(await response.json())
+    expect(body.list).toMatchObject({ personalNote: 'My picks', isInspiration: false })
+    expect(set).toHaveBeenCalledWith({ personalNote: 'My picks' })
+  })
+
+  it('clears the personal note when the owner sends a blank one', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    mockListAndOwner({ ...MOCK_LIST, personalNote: 'Old' })
+    const set = mockUpdateList(MOCK_LIST)
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { personalNote: '' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(set).toHaveBeenCalledWith({ personalNote: null })
+  })
+
+  it('returns 403 when an editor sends a personal note', async () => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      rowWithMember(MOCK_LIST, ListUserRoles.EDITOR) as never,
+    )
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
+      method: 'PATCH',
+      token,
+      body: { title: 'Renamed', personalNote: 'Mine' },
+    })
+
+    expect(response.status).toBe(403)
+    expect(db.update).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { case: 'a personal note over 240 characters', body: { personalNote: 'a'.repeat(241) } },
+    { case: 'isInspiration (admin only)', body: { isInspiration: true } },
+  ])('returns 422 when the owner sends $case', async ({ body }) => {
+    const token = await generateTestToken(AUTH_USER.id)
+    mockAuthChain()
+
+    const response = await apiRequest(`/v1/lists/${LIST_ID}`, { method: 'PATCH', token, body })
+
+    expect(response.status).toBe(422)
+    expect(db.update).not.toHaveBeenCalled()
   })
 
   it('lets an editor clear eventDate', async () => {
