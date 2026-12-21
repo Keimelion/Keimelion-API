@@ -1,6 +1,7 @@
 import { UserRoles } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
 import { buildStaffInvitationEmail } from '../../features/admin/users/emails/staff-invitation.email.js'
+import { buildUserInvitationEmail } from '../../features/admin/users/emails/user-invitation.email.js'
 import { buildEmailVerificationEmail } from '../../features/auth/emails/email-verification.email.js'
 import { buildPasswordResetEmail } from '../../features/auth/emails/password-reset.email.js'
 import { buildListInvitationEmail } from '../../features/lists/emails/list-invitation.email.js'
@@ -74,6 +75,17 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
       buildStaffInvitationEmail({
         locale,
         role: UserRoles.MODERATOR,
+        email: SAMPLE_STAFF_EMAIL,
+        setPasswordToken: SAMPLE_RESET_TOKEN,
+        validityHours: SAMPLE_VALIDITY_HOURS,
+      }),
+  },
+  {
+    name: 'user-invitation',
+    description: 'Admin creates a regular user: set the password (web app link)',
+    render: (locale) =>
+      buildUserInvitationEmail({
+        locale,
         email: SAMPLE_STAFF_EMAIL,
         setPasswordToken: SAMPLE_RESET_TOKEN,
         validityHours: SAMPLE_VALIDITY_HOURS,

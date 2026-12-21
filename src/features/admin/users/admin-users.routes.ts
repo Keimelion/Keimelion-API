@@ -5,6 +5,7 @@ import { mountGetUser } from './endpoints/get-user.js'
 import { mountUpdateUser } from './endpoints/update-user.js'
 import { mountDeleteUser } from './endpoints/delete-user.js'
 import { mountResendInvitation } from './endpoints/resend-invitation.js'
+import { mountVerifyEmail } from './endpoints/verify-email.js'
 
 export const adminUsersRouter = createFeatureRouter()
 
@@ -14,3 +15,4 @@ mountGetUser(adminUsersRouter)
 mountUpdateUser(adminUsersRouter)
 mountDeleteUser(adminUsersRouter)
 mountResendInvitation(adminUsersRouter)
+mountVerifyEmail(adminUsersRouter)

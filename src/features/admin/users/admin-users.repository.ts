@@ -2,7 +2,7 @@ import { CLEARED_EMAIL_VERIFY_TOKEN } from '../../../db/entities/users/users.ema
 import type { DbTransaction } from '../../../db/client.js'
 import { db } from '../../../db/client.js'
 import { users } from '../../../db/entities/users/users.schema.js'
-import { and, count, eq, type SQL } from 'drizzle-orm'
+import { and, count, eq, isNull, type SQL } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
 import type { ADMIN_USERS_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { z } from 'zod'
@@ -12,6 +12,10 @@ import type { UserRole } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { defineEntity, buildSoftDeleteDefault } from '../../../shared/db/entity-descriptor.js'
 import type { User } from '../../../db/entities/users/users.schema.js'
+import {
+  buildStatusOnAction,
+  computeInactivityThreshold,
+} from '../../../db/entities/users/users.status.js'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
 
 import type { FilterInput } from '../../../shared/db/filter-parser.js'
@@ -47,7 +51,7 @@ export interface ListUsersFilters {
   genericFilters?: FilterInput[] | undefined
 }
 
-interface StaffInvitationTokenFields {
+interface InvitationTokenFields {
   passwordResetTokenHash: string
   passwordResetTokenExpiresAt: Date
 }
@@ -126,14 +130,32 @@ export async function adminInsertUser(fields: AdminInsertUserFields): Promise<Us
   return user
 }
 
-export async function renewStaffInvitationToken(
+export async function renewInvitationToken(
   id: string,
-  fields: StaffInvitationTokenFields,
+  fields: InvitationTokenFields,
 ): Promise<User | undefined> {
   const [user] = await db
     .update(users)
     .set(fields)
     .where(and(eq(users.id, id), eq(users.userStatus, UserStatuses.INVITED)))
+    .returning()
+
+  return user
+}
+
+// The verify token is kept until it expires, like the self-service verification (idempotent link)
+export async function adminMarkEmailAsVerified(id: string): Promise<User | undefined> {
+  const now = new Date()
+  const [user] = await db
+    .update(users)
+    .set({
+      emailVerifiedAt: now,
+      userStatus: buildStatusOnAction({
+        verifiesEmail: true,
+        inactiveBefore: computeInactivityThreshold(now),
+      }),
+    })
+    .where(and(eq(users.id, id), isNull(users.emailVerifiedAt)))
     .returning()
 
   return user
