@@ -1,6 +1,10 @@
 import type { Locale } from '@keimelion/sdk/enums'
 import type { InspirationListSummaryParsed } from '@keimelion/sdk/schemas'
-import { findInspirationCreator, toPublicUserDetail } from '../../shared/types/list.js'
+import {
+  INSPIRATION_LIST_FALLBACK_LANGUAGE,
+  findInspirationCreator,
+  toPublicUserDetail,
+} from '../../shared/types/list.js'
 import type { InspirationListRow } from '../../shared/types/list.js'
 import { toOccasionTypeSummary } from '../../shared/types/occasion-type.js'
 import { toImageDetail } from '../uploads/images.mapper.js'
@@ -19,6 +23,8 @@ export function toInspirationListSummary(
     title: row.title,
     description: row.description ?? null,
     personalNote: row.personalNote ?? null,
+    // Never reached on a published list: the database requires its language.
+    language: row.language ?? INSPIRATION_LIST_FALLBACK_LANGUAGE,
     creator: creator ? toPublicUserDetail(creator) : null,
     occasionType: row.occasionType ? toOccasionTypeSummary(row.occasionType, locale) : null,
     itemCount: row.listItems.length,

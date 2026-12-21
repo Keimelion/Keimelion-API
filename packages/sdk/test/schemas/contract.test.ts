@@ -354,6 +354,15 @@ describe('list requests', () => {
     expect(schemas.listsUpdateRequestSchema.safeParse({ isInspiration: true }).success).toBe(false)
   })
 
+  it('accepts a fr or en language on the admin update only, never null', () => {
+    expect(schemas.adminListsUpdateRequestSchema.parse({ language: 'en' })).toEqual({
+      language: 'en',
+    })
+    expect(schemas.adminListsUpdateRequestSchema.safeParse({ language: 'de' }).success).toBe(false)
+    expect(schemas.adminListsUpdateRequestSchema.safeParse({ language: null }).success).toBe(false)
+    expect(schemas.listsUpdateRequestSchema.safeParse({ language: 'fr' }).success).toBe(false)
+  })
+
   it('has no list status: a deleted list is gone, so neither update schema accepts one', () => {
     expect(schemas.listsUpdateRequestSchema.safeParse({ listStatus: 'active' }).success).toBe(false)
     expect(schemas.adminListsUpdateRequestSchema.safeParse({ listStatus: 'deleted' }).success).toBe(
@@ -827,6 +836,22 @@ describe('inspiration lists contract', () => {
     })
     expect(schemas.publicListDetailSchema.shape.creator.parse(null)).toBeNull()
     expect(schemas.publicListDetailSchema.shape.personalNote.parse(null)).toBeNull()
+  })
+
+  it('requires the language of an inspiration summary, nullable on the list details', () => {
+    const withoutLanguage = { ...buildInspirationListSummaryWire(), language: undefined }
+
+    expect(
+      schemas.inspirationListSummarySchema.parse({ ...withoutLanguage, language: 'en' }).language,
+    ).toBe('en')
+    expect(schemas.inspirationListSummarySchema.safeParse(withoutLanguage).success).toBe(false)
+    expect(
+      schemas.inspirationListSummarySchema.safeParse({ ...withoutLanguage, language: null })
+        .success,
+    ).toBe(false)
+    expect(schemas.publicListDetailSchema.shape.language.parse(null)).toBeNull()
+    expect(schemas.adminListDetailSchema.shape.language.parse(null)).toBeNull()
+    expect(schemas.adminListDetailSchema.shape.language.parse('fr')).toBe('fr')
   })
 })
 

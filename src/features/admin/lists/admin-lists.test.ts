@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Mock } from 'vitest'
+import type { SQL } from 'drizzle-orm'
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
+import type { Locale } from '@keimelion/sdk/enums'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
@@ -56,6 +59,7 @@ const LIST_ROW = {
   visibility: 'public' as const,
   isInspiration: false,
   personalNote: null,
+  language: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -488,6 +492,20 @@ describe('GET /v1/admin/lists/:id', () => {
     expect(body.list).not.toHaveProperty('deletedAt')
   })
 
+  it('exposes the list language, null when unset', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindListByIdWithOwner({ ...LIST_ROW, language: 'en' }, OWNER_USER)
+    const withLanguage = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, { token })
+
+    mockAdminAuth()
+    mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
+    const withoutLanguage = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, { token })
+
+    expect(adminListsGetResponseSchema.parse(await withLanguage.json()).list.language).toBe('en')
+    expect(adminListsGetResponseSchema.parse(await withoutLanguage.json()).list.language).toBeNull()
+  })
+
   it('returns the list eventDate', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     mockAdminAuth()
@@ -864,14 +882,28 @@ describe('PATCH /v1/admin/lists/:id', () => {
   describe('inspiration and personal note', () => {
     const CREATOR_OWNER = { ...OWNER_USER, role: 'creator' as const }
 
-    function mockListOwnerRole(role: 'creator' | 'user' | 'admin'): Mock {
-      const lock = vi.fn(() => Promise.resolve([{ role }]))
+    function mockListOwnerRole(
+      role: 'creator' | 'user' | 'admin',
+      locale: Locale | null = 'fr',
+    ): Mock {
+      const lock = vi.fn(() => Promise.resolve([{ role, locale }]))
       const chain = { from: vi.fn(), innerJoin: vi.fn(), where: vi.fn(), for: lock }
       chain.from.mockReturnValue(chain)
       chain.innerJoin.mockReturnValue(chain)
       chain.where.mockReturnValue(chain)
       vi.mocked(db.select).mockReturnValueOnce(chain as never)
       return lock
+    }
+
+    function mockLanguageCopy(): { set: Mock; where: Mock } {
+      const where = vi.fn().mockResolvedValueOnce(undefined)
+      const set = vi.fn().mockReturnValueOnce({ where })
+      vi.mocked(db.update).mockReturnValueOnce({ set } as never)
+      return { set, where }
+    }
+
+    function toSqlText(condition: unknown): string {
+      return new PgDialect().sqlToQuery(condition as SQL).sql
     }
 
     function mockListReservation(hasReservation: boolean): void {
@@ -890,7 +922,8 @@ describe('PATCH /v1/admin/lists/:id', () => {
       mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
       mockListOwnerRole('creator')
       mockListReservation(false)
-      const set = mockUpdateList({ ...LIST_ROW, isInspiration: true })
+      mockLanguageCopy()
+      const set = mockUpdateList({ ...LIST_ROW, isInspiration: true, language: 'fr' })
 
       const response = await patchList({ isInspiration: true })
 
@@ -945,6 +978,114 @@ describe('PATCH /v1/admin/lists/:id', () => {
       expect(db.transaction).toHaveBeenCalledTimes(1)
       expect(ownerOrder).toBeGreaterThan(transactionOrder)
       expect(lock).toHaveBeenCalledWith('share', { of: expect.anything() as unknown })
+    })
+
+    it("copies the owner's account locale to a list without language when it is published", async () => {
+      mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
+      mockListOwnerRole('creator', 'en')
+      mockListReservation(false)
+      const copy = mockLanguageCopy()
+      const set = mockUpdateList({ ...LIST_ROW, isInspiration: true, language: 'en' })
+
+      const response = await patchList({ isInspiration: true })
+
+      expect(response.status).toBe(200)
+      expect(adminListsUpdateResponseSchema.parse(await response.json()).list.language).toBe('en')
+      expect(copy.set).toHaveBeenCalledWith({ language: 'en' })
+      expect(toSqlText(copy.where.mock.calls[0]?.[0])).toBe(
+        '("lists"."id" = $1 and "lists"."language" is null)',
+      )
+      expect(set).toHaveBeenCalledWith({ isInspiration: true })
+      const copyOrder = copy.set.mock.invocationCallOrder[0] ?? Infinity
+      const publishOrder = set.mock.invocationCallOrder[0] ?? 0
+      expect(copyOrder).toBeLessThan(publishOrder)
+    })
+
+    it('falls back to fr, not the default locale, when the owner has no account locale', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
+      mockListOwnerRole('creator', null)
+      mockListReservation(false)
+      const copy = mockLanguageCopy()
+      mockUpdateList({ ...LIST_ROW, isInspiration: true, language: 'fr' })
+
+      const response = await patchList({ isInspiration: true })
+
+      expect(response.status).toBe(200)
+      expect(copy.set).toHaveBeenCalledWith({ language: 'fr' })
+    })
+
+    it('saves the language sent with the publication instead of copying the owner locale', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
+      mockListOwnerRole('creator', 'fr')
+      mockListReservation(false)
+      const set = mockUpdateList({ ...LIST_ROW, isInspiration: true, language: 'en' })
+
+      const response = await patchList({ isInspiration: true, language: 'en' })
+
+      expect(response.status).toBe(200)
+      expect(adminListsUpdateResponseSchema.parse(await response.json()).list.language).toBe('en')
+      expect(set).toHaveBeenCalledWith({ isInspiration: true, language: 'en' })
+      expect(db.update).toHaveBeenCalledTimes(1)
+    })
+
+    it('lets an admin correct the language of a published list, logged as a change', async () => {
+      const published = { ...LIST_ROW, isInspiration: true, language: 'fr' as const }
+      mockFindListByIdWithOwner(published, CREATOR_OWNER)
+      const set = mockUpdateList({ ...published, language: 'en' })
+
+      const response = await patchList({ language: 'en' })
+
+      expect(response.status).toBe(200)
+      expect(adminListsUpdateResponseSchema.parse(await response.json()).list.language).toBe('en')
+      expect(set).toHaveBeenCalledWith({ language: 'en' })
+      expect(db.select).not.toHaveBeenCalled()
+      expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+        expect.objectContaining({ changes: { language: { from: 'fr', to: 'en' } } }),
+      )
+    })
+
+    it('keeps the language when the list is unpublished', async () => {
+      const published = { ...LIST_ROW, isInspiration: true, language: 'en' as const }
+      mockFindListByIdWithOwner(published, CREATOR_OWNER)
+      const set = mockUpdateList({ ...published, isInspiration: false })
+
+      const response = await patchList({ isInspiration: false })
+
+      const body = adminListsUpdateResponseSchema.parse(await response.json())
+      expect(body.list).toMatchObject({ isInspiration: false, language: 'en' })
+      expect(set).toHaveBeenCalledWith({ isInspiration: false })
+      expect(db.update).toHaveBeenCalledTimes(1)
+    })
+
+    it('copies nothing when the list is refused for publication', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
+      mockListOwnerRole('user', 'en')
+
+      const response = await patchList({ isInspiration: true })
+
+      expect(response.status).toBe(422)
+      expect(db.update).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { case: 'an unsupported language', language: 'de' },
+      { case: 'a null language', language: null },
+    ])('returns 422 for $case', async ({ language }) => {
+      const response = await patchList({ language })
+
+      expect(response.status).toBe(422)
+      expect(db.update).not.toHaveBeenCalled()
+    })
+
+    it('declares the database check: a published list always has a language', () => {
+      const check = getTableConfig(lists).checks.find(
+        (constraint) => constraint.name === 'lists_inspiration_language_check',
+      )
+
+      expect(check).toBeDefined()
+      expect(toSqlText(check?.value)).toBe(
+        '"lists"."is_inspiration" = false OR "lists"."language" IS NOT NULL',
+      )
     })
 
     it('always accepts isInspiration false, whoever the owner is', async () => {

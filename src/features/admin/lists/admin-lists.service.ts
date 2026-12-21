@@ -29,8 +29,9 @@ import {
   findAdminListByIdWithOwner,
   findListAggregatesByIds,
   findListIdsByOwnerUserId,
-  lockListOwnerRole,
+  lockListOwner,
   hasListReservations,
+  setListLanguageIfMissing,
 } from './admin-lists.repository.js'
 import {
   countListItemsByListId,
@@ -46,7 +47,9 @@ import type { AdminListAggregate, AdminListDetail } from './admin-lists.mapper.j
 import type { AdminListItemResponse } from './admin-list-items.mapper.js'
 import type { ServiceResult } from '../../../shared/types/service.js'
 import type { ListListsInput } from './endpoints/list.js'
+import { INSPIRATION_LIST_FALLBACK_LANGUAGE } from '../../../shared/types/list.js'
 import type { ListRowWithOwner } from '../../../shared/types/list.js'
+import type { ListOwnerAccount } from './admin-lists.repository.js'
 
 const REDACTED_LOG_FIELDS = new Set(['title', 'description', 'eventDate', 'personalNote'])
 
@@ -145,7 +148,7 @@ export async function updateListById(
 
   const fieldPatch: UpdateListFields = {
     ...buildListUpdatePatch(input),
-    ...pickDefined({ isInspiration: input.isInspiration }),
+    ...pickDefined({ isInspiration: input.isInspiration, language: input.language }),
   }
   const { tags } = input
 
@@ -204,8 +207,10 @@ async function writeListUpdate(
 ): Promise<ListUpdateWriteResult | undefined> {
   const listId = write.existingRow.id
   if (write.fieldPatch.isInspiration === true) {
-    const refusal = await findInspirationRefusal(listId, tx)
+    const owner = await lockListOwner(listId, tx)
+    const refusal = await findInspirationRefusal(listId, owner, tx)
     if (refusal !== null) return { refusal }
+    if (write.fieldPatch.language === undefined) await copyOwnerLanguage(listId, owner, tx)
   }
   const updated =
     Object.keys(write.fieldPatch).length > 0
@@ -223,12 +228,22 @@ async function writeListUpdate(
 // reservation when it is published, and only a creator's list can be published.
 async function findInspirationRefusal(
   listId: string,
+  owner: ListOwnerAccount | null,
   tx: DbTransaction,
 ): Promise<ErrorCode | null> {
-  const ownerRole = await lockListOwnerRole(listId, tx)
-  if (ownerRole !== UserRoles.CREATOR) return ErrorCode.INSPIRATION_CREATOR_ONLY
+  if (owner?.role !== UserRoles.CREATOR) return ErrorCode.INSPIRATION_CREATOR_ONLY
   if (await hasListReservations(listId, tx)) return ErrorCode.INSPIRATION_LIST_HAS_RESERVATIONS
   return null
+}
+
+// A copy, not a live read: the account locale is an interface preference, and changing it must not
+// move the creator's published lists to other URLs. A list that already has a language keeps it.
+async function copyOwnerLanguage(
+  listId: string,
+  owner: ListOwnerAccount | null,
+  tx: DbTransaction,
+): Promise<void> {
+  await setListLanguageIfMissing(listId, owner?.locale ?? INSPIRATION_LIST_FALLBACK_LANGUAGE, tx)
 }
 
 async function buildAggregateMap(

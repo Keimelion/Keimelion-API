@@ -66,6 +66,7 @@ const SOURCE_LIST = {
   visibility: 'public' as const,
   isInspiration: false,
   personalNote: null,
+  language: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -318,7 +319,7 @@ describe('POST /v1/lists/:id/duplicate', () => {
 
   describe('from an inspiration list', () => {
     const CREATOR = { ...OTHER_USER, role: 'creator' as const }
-    const PUBLISHED = { isInspiration: true, personalNote: 'My picks' }
+    const PUBLISHED = { isInspiration: true, personalNote: 'My picks', language: 'en' as const }
 
     it('copies a public inspiration list under its own title, without the owner notes', async () => {
       mockSource(sourceRow([membership(CREATOR as never, ListUserRoles.OWNER)], PUBLISHED))
@@ -339,7 +340,7 @@ describe('POST /v1/lists/:id/duplicate', () => {
       expect(copiedItems.every((item) => item.addedByUserId === AUTH_USER.id)).toBe(true)
     })
 
-    it('copies the items without the owner notes, never the flag nor the personal note', async () => {
+    it('copies the items without the owner notes, never the flag, the personal note nor the language', async () => {
       mockSource(sourceRow([membership(CREATOR as never, ListUserRoles.OWNER)], PUBLISHED))
       vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(SOURCE_ITEMS as never)
       const inserts = mockInserts()
@@ -352,9 +353,11 @@ describe('POST /v1/lists/:id/duplicate', () => {
         title: 'Birthday',
         isInspiration: false,
         personalNote: null,
+        language: null,
       })
       expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('isInspiration')
       expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('personalNote')
+      expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('language')
       const copiedItems = inserts.listItems.mock.calls[0]?.[0] as { creatorNote: string | null }[]
       expect(copiedItems.map((item) => item.creatorNote)).toEqual([null, null])
     })

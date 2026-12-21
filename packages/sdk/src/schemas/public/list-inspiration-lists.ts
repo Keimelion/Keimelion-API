@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { imageDetailSchema } from '../_shared/image-detail.js'
+import { listLanguageSchema } from '../_shared/list-fields.js'
 import { isoDateTimeSchema } from '../_shared/timestamp.js'
 import { occasionTypeSummarySchema } from '../occasion-types/list-occasion-types.js'
 import { publicUserSummarySchema } from './get-public-list.js'
@@ -10,6 +11,7 @@ export const inspirationListSummarySchema = z.object({
   title: z.string(),
   description: z.string().nullable(),
   personalNote: z.string().nullable(),
+  language: listLanguageSchema,
   creator: publicUserSummarySchema.nullable(),
   occasionType: occasionTypeSummarySchema.nullable(),
   itemCount: z.number().int().nonnegative(),

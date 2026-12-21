@@ -58,6 +58,10 @@ export function isListOwner(
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
 }
 
+// The language of a published list whose creator has no account locale. Deliberately not
+// DEFAULT_LOCALE.
+export const INSPIRATION_LIST_FALLBACK_LANGUAGE: Locale = 'fr'
+
 interface InspirationCandidate<TUser extends AccountState> extends Pick<
   List,
   'visibility' | 'isInspiration'
@@ -133,6 +137,7 @@ export function toListDetailWithoutCollaborators(
     eventDate: row.eventDate,
     personalNote: row.personalNote ?? null,
     isInspiration: row.isInspiration,
+    language: row.language ?? null,
     owner: ownerUser ? toListMemberUser(ownerUser) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     createdAt: row.createdAt,
@@ -203,6 +208,7 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
     eventDate: row.eventDate,
     personalNote: row.personalNote ?? null,
     isInspiration: row.isInspiration,
+    language: row.language ?? null,
     owner: ownerUser ? toPublicUserDetail(ownerUser) : null,
     creator: creator ? toPublicUserDetail(creator) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),

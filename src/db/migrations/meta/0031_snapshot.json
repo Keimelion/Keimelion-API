@@ -1,5 +1,5 @@
 {
-  "id": "68efe54b-8a88-4692-b851-cf448a4560cf",
+  "id": "094f4470-1452-4d8a-9fe8-0ab6d86439e6",
   "prevId": "73cdab18-f9da-4a89-8e76-6d3ceb551fc2",
   "version": "7",
   "dialect": "postgresql",
@@ -2434,6 +2434,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "language": {
+          "name": "language",
+          "type": "locale",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2504,6 +2511,10 @@
         "event_date_range_check": {
           "name": "event_date_range_check",
           "value": "\"lists\".\"event_date\" BETWEEN '2000-01-01' AND '2100-12-31'"
+        },
+        "lists_inspiration_language_check": {
+          "name": "lists_inspiration_language_check",
+          "value": "\"lists\".\"is_inspiration\" = false OR \"lists\".\"language\" IS NOT NULL"
         }
       },
       "isRLSEnabled": false

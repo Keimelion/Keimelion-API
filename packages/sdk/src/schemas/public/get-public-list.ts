@@ -3,6 +3,7 @@ import { ITEM_STATUS_VALUES } from '../../enums/item-status.js'
 import { categorySummarySchema } from '../_shared/category-summary.js'
 import { imageDetailSchema } from '../_shared/image-detail.js'
 import { itemSourceDetailSchema } from '../_shared/item-detail.js'
+import { listLanguageSchema } from '../_shared/list-fields.js'
 import { tagSummarySchema } from '../_shared/tag-summary.js'
 import { isoDateSchema, isoDateTimeSchema } from '../_shared/timestamp.js'
 
@@ -60,6 +61,7 @@ export const publicListDetailSchema = z.object({
   eventDate: isoDateSchema.nullable(),
   personalNote: z.string().nullable(),
   isInspiration: z.boolean(),
+  language: listLanguageSchema.nullable(),
   owner: publicUserSummarySchema.nullable(),
   creator: publicUserSummarySchema.nullable(),
   tags: z.array(tagSummarySchema),

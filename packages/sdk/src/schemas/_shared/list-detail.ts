@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { LIST_VISIBILITY_VALUES } from '../../enums/list-visibility.js'
+import { listLanguageSchema } from './list-fields.js'
 import { collaboratorSummarySchema, listMemberSummarySchema } from './list-member.js'
 import { tagSummarySchema } from './tag-summary.js'
 import { isoDateSchema, isoDateTimeSchema } from './timestamp.js'
@@ -14,6 +15,7 @@ export const listDetailSchema = z.object({
   eventDate: isoDateSchema.nullable(),
   personalNote: z.string().nullable(),
   isInspiration: z.boolean(),
+  language: listLanguageSchema.nullable(),
   owner: listMemberSummarySchema.nullable(),
   collaborators: z.array(collaboratorSummarySchema),
   tags: z.array(tagSummarySchema),

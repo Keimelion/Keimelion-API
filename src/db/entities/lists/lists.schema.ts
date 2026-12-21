@@ -1,5 +1,7 @@
-import { boolean, date, index, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, check, date, index, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
+import { localeEnum } from '../../../shared/db/translations.js'
 import {
   dateRangeCheck,
   nonEmptyCheck,
@@ -29,6 +31,9 @@ export const lists = pgTable(
     // See isInspirationList
     isInspiration: boolean('is_inspiration').notNull().default(false),
     personalNote: text('personal_note'),
+    // The language the list is written in. Copied from the owner's locale when an admin publishes
+    // the list, then independent of it.
+    language: localeEnum('language'),
     ...timestamps(),
   },
   (table) => [
@@ -36,6 +41,10 @@ export const lists = pgTable(
     nonEmptyCheck(table.title),
     slugCheck(table.slug),
     dateRangeCheck(table.eventDate, { min: MIN_LIST_EVENT_DATE, max: MAX_LIST_EVENT_DATE }),
+    check(
+      'lists_inspiration_language_check',
+      sql`${table.isInspiration} = false OR ${table.language} IS NOT NULL`,
+    ),
   ],
 )
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { ItemStatuses } from '@keimelion/sdk/enums'
+import type { Locale } from '@keimelion/sdk/enums'
 import { publicListsGetResponseSchema } from '@keimelion/sdk/schemas'
 
 const OWNER_USER = {
@@ -45,6 +46,7 @@ const PUBLIC_LIST_ROW = {
   visibility: 'public' as const,
   isInspiration: false,
   personalNote: null as string | null,
+  language: null as Locale | null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
   listUsers: [
@@ -97,6 +99,7 @@ const PUBLIC_LIST_ROW = {
 function buildCreatorListRow(fields: {
   isInspiration: boolean
   personalNote: string | null
+  language: Locale | null
 }): typeof PUBLIC_LIST_ROW {
   return { ...PUBLIC_LIST_ROW, ...fields }
 }
@@ -247,9 +250,13 @@ describe('GET /v1/public/lists/:slug', () => {
   })
 
   describe('inspiration flag', () => {
-    it('returns the stored flag and exposes the creator and note of a published list', async () => {
+    it('returns the stored flag and exposes the creator, note and language of a published list', async () => {
       vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-        buildCreatorListRow({ isInspiration: true, personalNote: 'My favourite gifts' }),
+        buildCreatorListRow({
+          isInspiration: true,
+          personalNote: 'My favourite gifts',
+          language: 'en',
+        }),
       )
 
       const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
@@ -259,14 +266,15 @@ describe('GET /v1/public/lists/:slug', () => {
       expect(list).toMatchObject({
         isInspiration: true,
         personalNote: 'My favourite gifts',
+        language: 'en',
         creator: { id: OWNER_USER.id, username: 'owner', avatar: null },
         owner: { id: OWNER_USER.id, username: 'owner' },
       })
     })
 
-    it('returns the stored false flag and no creator for a list that is not published', async () => {
+    it('returns the stored false flag, no creator and a null language for a list that is not published', async () => {
       vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-        buildCreatorListRow({ isInspiration: false, personalNote: null }),
+        buildCreatorListRow({ isInspiration: false, personalNote: null, language: null }),
       )
 
       const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
@@ -275,6 +283,7 @@ describe('GET /v1/public/lists/:slug', () => {
         isInspiration: false,
         creator: null,
         personalNote: null,
+        language: null,
       })
     })
   })
