@@ -234,6 +234,8 @@ describe.each<[string, z.ZodType, readonly string[], Record<string, readonly str
       id: ['eq', 'in'],
       title: ['eq', 'ilike'],
       occasionTypeId: ['eq', 'isNull'],
+      isInspiration: ['eq'],
+      language: ['eq'],
       createdAt: ['gte', 'lte', 'between'],
       updatedAt: ['gte', 'lte', 'between'],
     },

@@ -11,6 +11,8 @@ export const ADMIN_LISTS_FILTERS = {
   id: ['eq', 'in'],
   title: ['eq', 'ilike'],
   occasionTypeId: ['eq', 'isNull'],
+  isInspiration: ['eq'],
+  language: ['eq'],
   createdAt: ['gte', 'lte', 'between'],
   updatedAt: ['gte', 'lte', 'between'],
 } as const satisfies AdminFilterConfig
