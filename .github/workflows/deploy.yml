@@ -1,7 +1,8 @@
 name: Deploy
 
 # Deploys dev to the pre-prod once CI is green on a push, and main to the production once
-# Release is green (ci.yml does not run on main); can also be run by hand.
+# Release is green (ci.yml does not run on main); can also be run by hand. Release also runs on dev,
+# to publish the SDK prerelease: that run deploys nothing.
 # Not a job of ci.yml: its cancel-in-progress could stop a deploy during a migration.
 
 on:
@@ -22,7 +23,7 @@ permissions:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.name == 'CI' || github.event.workflow_run.head_branch == 'main'))
     uses: Keimelion/Keimelion-Infra/.github/workflows/deploy.yml@v0.6.4
     with:
       environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.event.workflow_run.head_branch == 'main' && 'production' || 'preprod') }}
