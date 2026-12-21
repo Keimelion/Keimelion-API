@@ -11,6 +11,11 @@ import type {
   AdminUsersListQueryInput,
   AdminUsersListResponseParsed,
 } from '../../../schemas/admin/users/admin-user-detail.js'
+import { adminUsersBanResponseSchema } from '../../../schemas/admin/users/ban-user.js'
+import type {
+  AdminUsersBanRequestInput,
+  AdminUsersBanResponseParsed,
+} from '../../../schemas/admin/users/ban-user.js'
 import { adminUsersCreateResponseSchema } from '../../../schemas/admin/users/create-user.js'
 import type {
   AdminUsersCreateRequestInput,
@@ -18,6 +23,8 @@ import type {
 } from '../../../schemas/admin/users/create-user.js'
 import { adminUsersResendInvitationResponseSchema } from '../../../schemas/admin/users/resend-invitation.js'
 import type { AdminUsersResendInvitationResponseParsed } from '../../../schemas/admin/users/resend-invitation.js'
+import { adminUsersUnbanResponseSchema } from '../../../schemas/admin/users/unban-user.js'
+import type { AdminUsersUnbanResponseParsed } from '../../../schemas/admin/users/unban-user.js'
 import { adminUsersUpdateResponseSchema } from '../../../schemas/admin/users/update-user.js'
 import type {
   AdminUsersUpdateRequestInput,
@@ -38,6 +45,8 @@ export interface AdminUsersClient {
   delete(id: string): Promise<MessageResponseParsed>
   resendInvitation(id: string): Promise<AdminUsersResendInvitationResponseParsed>
   verifyEmail(id: string): Promise<AdminUsersVerifyEmailResponseParsed>
+  ban(id: string, input: AdminUsersBanRequestInput): Promise<AdminUsersBanResponseParsed>
+  unban(id: string): Promise<AdminUsersUnbanResponseParsed>
 }
 
 export function createAdminUsersClient(http: HttpClient): AdminUsersClient {
@@ -91,6 +100,21 @@ export function createAdminUsersClient(http: HttpClient): AdminUsersClient {
         path: AdminUsersPaths.VERIFY_EMAIL,
         pathParams: { id },
         responseSchema: adminUsersVerifyEmailResponseSchema,
+      }),
+    ban: (id, input) =>
+      http.request({
+        method: HttpMethod.PATCH,
+        path: AdminUsersPaths.BAN,
+        pathParams: { id },
+        body: input,
+        responseSchema: adminUsersBanResponseSchema,
+      }),
+    unban: (id) =>
+      http.request({
+        method: HttpMethod.PATCH,
+        path: AdminUsersPaths.UNBAN,
+        pathParams: { id },
+        responseSchema: adminUsersUnbanResponseSchema,
       }),
   }
 }

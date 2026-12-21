@@ -4,6 +4,8 @@ export const AdminAction = {
   DELETE_USER: 'admin_delete_user',
   RESEND_INVITATION: 'admin_resend_invitation',
   VERIFY_USER_EMAIL: 'admin_verify_user_email',
+  BAN_USER: 'admin_ban_user',
+  UNBAN_USER: 'admin_unban_user',
   CREATE_OCCASION_TYPE: 'admin_create_occasion_type',
   UPDATE_OCCASION_TYPE: 'admin_update_occasion_type',
   DELETE_OCCASION_TYPE: 'admin_delete_occasion_type',
