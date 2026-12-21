@@ -64,7 +64,7 @@ export async function duplicateUserList(
 
 function isDuplicableInspirationList(list: ListRowWithOwner): boolean {
   if (list.visibility !== ListVisibilities.PUBLIC) return false
-  if (!isInspirationList(list.listUsers)) return false
+  if (!isInspirationList(list)) return false
   return hasActiveOwner(list.listUsers)
 }
 

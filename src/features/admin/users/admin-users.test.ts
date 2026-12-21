@@ -227,6 +227,25 @@ describe('GET /v1/admin/users', () => {
     expect(body.pagination.total).toBe(1)
   })
 
+  it('filters by role[eq]=creator', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const creator = { ...TARGET_USER, role: 'creator' as const }
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    mockListUsers([creator])
+    mockCountChain(1)
+    mockReservationCountsByUserIds()
+
+    const response = await apiRequest('/v1/admin/users?role%5Beq%5D=creator', { token })
+
+    const body = adminUsersListResponseSchema.parse(await response.json())
+    const query = vi.mocked(db.query.users.findMany).mock.calls[0]?.[0]
+    const where = new PgDialect().sqlToQuery(query?.where as SQL)
+    expect(response.status).toBe(200)
+    expect(body.items.map((user) => user.role)).toEqual(['creator'])
+    expect(where.sql).toContain('"users"."role" = $')
+    expect(where.params).toContain('creator')
+  })
+
   it('filters by bannedAt[isNull]=false returns only banned users', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     const bannedUser = { ...TARGET_USER, bannedAt: new Date('2024-03-01') }
@@ -705,6 +724,37 @@ describe('PATCH /v1/admin/users/:id', () => {
     expect(response.status).toBe(200)
     expect(body.user.role).toBe('user')
     expect(body.user.status).toBe('invited')
+  })
+
+  it('returns 200 when turning a user into a creator', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    const creator = { ...TARGET_USER, role: 'creator' as const }
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(TARGET_USER)
+    vi.mocked(db.transaction).mockImplementationOnce(async (callback) => {
+      const tx = {
+        update: vi.fn().mockReturnValueOnce({
+          set: vi.fn().mockReturnValueOnce({
+            where: vi.fn().mockReturnValueOnce({
+              returning: vi.fn().mockResolvedValueOnce([creator]),
+            }),
+          }),
+        }),
+        delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      }
+      return callback(tx as never)
+    })
+    mockReservationCountForUser()
+
+    const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, {
+      method: 'PATCH',
+      token,
+      body: { role: 'creator' },
+    })
+
+    const body = adminUsersUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.user.role).toBe('creator')
   })
 
   it('returns 422 when avatarUrl is sent (avatars are upload-only)', async () => {
@@ -1258,6 +1308,33 @@ describe('POST /v1/admin/users', () => {
 
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_create_user', role: 'user' }),
+    )
+    expect(vi.mocked(logger.warn)).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_create_user' }),
+    )
+  })
+
+  it('sends a creator the regular invitation with the web app link, never the staff one', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    mockInsertUser()
+
+    const response = await apiRequest('/v1/admin/users', {
+      method: 'POST',
+      token,
+      body: { email: 'new@example.com', role: 'creator' },
+    })
+
+    const body = (await response.json()) as { passwordResetToken: string }
+    const mail = await waitForSentMail()
+    expect(response.status).toBe(201)
+    expect(mail.subject).toBe('Votre compte Keimêlion est prêt')
+    expect(mail.html).toContain(
+      `href="${WEB_APP_URL}/auth/reset-password#token=${body.passwordResetToken}"`,
+    )
+    expect(mail.html).not.toContain(BACKOFFICE_URL)
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_create_user', role: 'creator' }),
     )
     expect(vi.mocked(logger.warn)).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_create_user' }),

@@ -79,7 +79,13 @@ export type InsertList = Pick<
 export type UpdateListFields = Partial<
   Pick<
     typeof lists.$inferInsert,
-    'title' | 'description' | 'occasionTypeId' | 'eventDate' | 'visibility'
+    | 'title'
+    | 'description'
+    | 'occasionTypeId'
+    | 'eventDate'
+    | 'visibility'
+    | 'personalNote'
+    | 'isInspiration'
   >
 >
 
@@ -88,6 +94,7 @@ interface ListUpdateInputFields {
   description?: string | null | undefined
   occasionTypeId?: string | null | undefined
   eventDate?: string | null | undefined
+  personalNote?: string | null | undefined
 }
 
 export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFields {
@@ -96,6 +103,7 @@ export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFi
     description: input.description,
     occasionTypeId: input.occasionTypeId,
     eventDate: input.eventDate,
+    personalNote: input.personalNote,
   })
 }
 

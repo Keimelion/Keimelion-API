@@ -26,7 +26,7 @@ import { insertListUser } from '../../db/entities/list-users/list-users.reposito
 import { findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
 import { upsertTagsBySlugs } from '../../db/entities/tags/tags.repository.js'
 import { replaceListTags } from '../../db/entities/list-tags/list-tags.repository.js'
-import { toListDetail } from '../../shared/types/list.js'
+import { isListOwner, toListDetail } from '../../shared/types/list.js'
 import { findListsAccessibleBy, countListsAccessibleBy } from './lists.repository.js'
 import { buildCollaboratorsByListId, buildCollaboratorsForList } from './collaborators.mapper.js'
 import type { User } from '../../db/entities/users/users.schema.js'
@@ -95,6 +95,9 @@ export async function updateUserList(
   userId: string,
   input: ListsUpdateRequestParsed,
 ): Promise<ServiceResult<{ list: ListDetail }>> {
+  if (input.personalNote !== undefined && !isListOwner(existing.listUsers, userId))
+    return serviceError(ErrorCode.FORBIDDEN)
+
   const fieldPatch = buildListUpdatePatch(input)
   const { tags } = input
   if (Object.keys(fieldPatch).length === 0 && tags === undefined) {

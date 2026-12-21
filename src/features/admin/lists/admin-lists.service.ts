@@ -1,6 +1,7 @@
 import { db } from '../../../db/client.js'
+import type { DbTransaction } from '../../../db/client.js'
 import { buildPaginatedResponse } from '../../../shared/utils/pagination.js'
-import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus, UserRoles } from '@keimelion/sdk/enums'
 import type { Locale, SupportedCurrency } from '@keimelion/sdk/enums'
 import { DEFAULT_DISPLAY_CURRENCY } from '@keimelion/sdk/schemas'
 import type {
@@ -12,6 +13,7 @@ import { serviceError } from '../../../shared/utils/response.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { runWrite, buildChanges } from '../../../shared/utils/admin-write.js'
 import { normalizeTagSlugs } from '../../../shared/utils/slug.js'
+import { pickDefined } from '../../../shared/utils/partial-update.js'
 import {
   buildListUpdatePatch,
   findListWithOwner,
@@ -27,6 +29,8 @@ import {
   findAdminListByIdWithOwner,
   findListAggregatesByIds,
   findListIdsByOwnerUserId,
+  findListOwnerRole,
+  hasListReservations,
 } from './admin-lists.repository.js'
 import {
   countListItemsByListId,
@@ -42,8 +46,17 @@ import type { AdminListAggregate, AdminListDetail } from './admin-lists.mapper.j
 import type { AdminListItemResponse } from './admin-list-items.mapper.js'
 import type { ServiceResult } from '../../../shared/types/service.js'
 import type { ListListsInput } from './endpoints/list.js'
+import type { ListRowWithOwner } from '../../../shared/types/list.js'
 
-const REDACTED_LOG_FIELDS = new Set(['title', 'description', 'eventDate'])
+const REDACTED_LOG_FIELDS = new Set(['title', 'description', 'eventDate', 'personalNote'])
+
+interface ListUpdateWrite {
+  existingRow: ListRowWithOwner
+  fieldPatch: UpdateListFields
+  tagSlugs: string[] | null
+}
+
+type ListUpdateWriteResult = { list: List } | { refusal: ErrorCode }
 
 export async function listLists(
   input: ListListsInput,
@@ -130,7 +143,10 @@ export async function updateListById(
   const existingRow = await findAdminListByIdWithOwner(id)
   if (!existingRow) return serviceError(ErrorCode.NOT_FOUND)
 
-  const fieldPatch = buildListUpdatePatch(input)
+  const fieldPatch: UpdateListFields = {
+    ...buildListUpdatePatch(input),
+    ...pickDefined({ isInspiration: input.isInspiration }),
+  }
   const { tags } = input
 
   if (Object.keys(fieldPatch).length === 0 && tags === undefined) {
@@ -143,20 +159,12 @@ export async function updateListById(
     if (tagSlugs === null) return serviceError(ErrorCode.TAG_INVALID_NAME)
   }
 
-  const outcome = await runWrite(
-    () =>
-      db.transaction(async (tx) => {
-        const updated =
-          Object.keys(fieldPatch).length > 0 ? await updateList(id, fieldPatch, tx) : existingRow
-        if (tagSlugs !== null) {
-          const tagIds = await upsertTagsBySlugs(tagSlugs, null, tx)
-          await replaceListTags(id, tagIds, tx)
-        }
-        return updated
-      }),
-    { foreignKeyErrorCode: ErrorCode.UNPROCESSABLE_ENTITY },
-  )
+  const write: ListUpdateWrite = { existingRow, fieldPatch, tagSlugs }
+  const outcome = await runWrite(() => db.transaction((tx) => writeListUpdate(write, tx)), {
+    foreignKeyErrorCode: ErrorCode.UNPROCESSABLE_ENTITY,
+  })
   if ('errorCode' in outcome) return serviceError(outcome.errorCode)
+  if ('refusal' in outcome.row) return serviceError(outcome.row.refusal)
 
   logChanges(adminId, id, existingRow, fieldPatch)
 
@@ -164,7 +172,7 @@ export async function updateListById(
 
   if (tagSlugs === null) {
     const updatedRow = {
-      ...outcome.row,
+      ...outcome.row.list,
       listUsers: existingRow.listUsers,
       listTags: existingRow.listTags,
     }
@@ -188,6 +196,39 @@ export async function deleteListById(adminId: string, id: string): Promise<Servi
 
   logger.warn({ adminId, action: AdminAction.DELETE_LIST, listId: id })
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
+}
+
+async function writeListUpdate(
+  write: ListUpdateWrite,
+  tx: DbTransaction,
+): Promise<ListUpdateWriteResult | undefined> {
+  const listId = write.existingRow.id
+  if (write.fieldPatch.isInspiration === true) {
+    const refusal = await findInspirationRefusal(listId, tx)
+    if (refusal !== null) return { refusal }
+  }
+  const updated =
+    Object.keys(write.fieldPatch).length > 0
+      ? await updateList(listId, write.fieldPatch, tx)
+      : write.existingRow
+  if (!updated) return undefined
+  if (write.tagSlugs !== null) {
+    const tagIds = await upsertTagsBySlugs(write.tagSlugs, null, tx)
+    await replaceListTags(listId, tagIds, tx)
+  }
+  return { list: updated }
+}
+
+// Read in the write transaction: an inspiration list is never reservable, so it must have no
+// reservation when it is published, and only a creator's list can be published.
+async function findInspirationRefusal(
+  listId: string,
+  tx: DbTransaction,
+): Promise<ErrorCode | null> {
+  const ownerRole = await findListOwnerRole(listId, tx)
+  if (ownerRole !== UserRoles.CREATOR) return ErrorCode.INSPIRATION_CREATOR_ONLY
+  if (await hasListReservations(listId, tx)) return ErrorCode.INSPIRATION_LIST_HAS_RESERVATIONS
+  return null
 }
 
 async function buildAggregateMap(

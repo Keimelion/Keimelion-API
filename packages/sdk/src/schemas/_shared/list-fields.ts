@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isoDateSchema } from './timestamp.js'
 
 export const MAX_LIST_TITLE_LENGTH = 200
+export const MAX_LIST_PERSONAL_NOTE_LENGTH = 240
 
 export const MIN_LIST_EVENT_DATE = '2000-01-01'
 export const MAX_LIST_EVENT_DATE = '2100-12-31'
@@ -21,6 +22,19 @@ export const listDescriptionSchema = z
 
 export type ListDescriptionInput = z.input<typeof listDescriptionSchema>
 export type ListDescriptionParsed = z.output<typeof listDescriptionSchema>
+
+export const listPersonalNoteSchema = z
+  .string()
+  .trim()
+  .max(
+    MAX_LIST_PERSONAL_NOTE_LENGTH,
+    `personalNote must contain at most ${String(MAX_LIST_PERSONAL_NOTE_LENGTH)} characters`,
+  )
+  .nullable()
+  .transform((value) => (value === '' ? null : value))
+
+export type ListPersonalNoteInput = z.input<typeof listPersonalNoteSchema>
+export type ListPersonalNoteParsed = z.output<typeof listPersonalNoteSchema>
 
 export const listOccasionTypeIdSchema = z.guid().nullable()
 

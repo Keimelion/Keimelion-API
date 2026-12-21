@@ -114,9 +114,22 @@ describe('PATCH /v1/admin/users/:id/ban', () => {
       banReason: REASON,
       userStatus: UserStatuses.BANNED,
     })
-    expect(condition.sql).toContain('"users"."role" = $2')
+    expect(condition.sql).toContain('"users"."role" not in ($2, $3)')
     expect(condition.sql).toContain('"users"."deleted_at" is null')
-    expect(condition.params).toEqual([TARGET_USER.id, 'user'])
+    expect(condition.params).toEqual([TARGET_USER.id, 'moderator', 'admin'])
+  })
+
+  it('bans a creator like a regular user', async () => {
+    const creator: User = { ...TARGET_USER, role: 'creator' }
+    mockUsers(MODERATOR_USER, creator)
+    mockUpdate([{ ...BANNED_USER, role: 'creator', bannedAt: NOW, banReason: REASON }])
+    mockReservationCount(0)
+
+    const response = await patchAs(MODERATOR_USER, BAN_PATH, { reason: REASON })
+
+    const { user } = adminUsersBanResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(user).toMatchObject({ role: 'creator', status: UserStatuses.BANNED })
   })
 
   it('logs the action without the reason', async () => {
@@ -230,6 +243,18 @@ describe('PATCH /v1/admin/users/:id/unban', () => {
     expect(status.params).toContain(UserStatuses.INACTIVE)
     expect(Math.abs(new Date(String(threshold)).getTime() - expectedThreshold)).toBeLessThan(60_000)
     expect(renderQuery(where.mock.calls[0]?.[0]).sql).toContain('"users"."deleted_at" is null')
+  })
+
+  it('lifts the ban of a creator', async () => {
+    mockUsers(MODERATOR_USER, { ...BANNED_USER, role: 'creator' })
+    mockUpdate([{ ...TARGET_USER, role: 'creator' }])
+    mockReservationCount(0)
+
+    const response = await patchAs(MODERATOR_USER, UNBAN_PATH)
+
+    const { user } = adminUsersUnbanResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(user).toMatchObject({ role: 'creator', bannedAt: null, status: UserStatuses.ACTIVE })
   })
 
   it('returns 200 when the user is not banned', async () => {

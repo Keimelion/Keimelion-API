@@ -4,7 +4,7 @@ import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
 import { ErrorCode, ItemStatuses, ListVisibilities } from '@keimelion/sdk/enums'
-import type { ListVisibility } from '@keimelion/sdk/enums'
+import type { ListVisibility, UserRole } from '@keimelion/sdk/enums'
 import { hashSha256Hex } from '../../shared/utils/hash.js'
 import { logger } from '../../shared/utils/logger.js'
 import { sendMail } from '../../shared/mail/mail.sender.js'
@@ -132,6 +132,8 @@ const MOCK_LIST = {
   slug: 'my-wishlist',
   description: null,
   visibility: ListVisibilities.PUBLIC as ListVisibility,
+  isInspiration: false,
+  personalNote: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -176,12 +178,15 @@ function mockListWithOwnerLookup(
     editorUserId?: string
     visibility?: ListVisibility
     ownerBannedAt?: Date
+    ownerRole?: UserRole
+    isInspiration?: boolean
   } = {},
 ): void {
   const ownerUserId = options.ownerUserId ?? OWNER_USER_ID
   const ownerUser = {
     ...OWNER_USER,
     id: ownerUserId,
+    role: options.ownerRole ?? OWNER_USER.role,
     bannedAt: options.ownerBannedAt ?? null,
     avatarImage: null,
   }
@@ -193,6 +198,7 @@ function mockListWithOwnerLookup(
   const list = {
     ...MOCK_LIST,
     visibility: options.visibility ?? MOCK_LIST.visibility,
+    isInspiration: options.isInspiration ?? MOCK_LIST.isInspiration,
     listUsers: [owner, ...editor],
     listTags: [],
   }
@@ -872,6 +878,50 @@ describe('POST /v1/reservations', () => {
       )
 
       reservationsCreateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(201)
+    })
+  })
+
+  describe('on a creator list', () => {
+    const ANONYMOUS_BODY = {
+      listItemId: LIST_ITEM_ID,
+      quantityBooked: 1,
+      reserverName: 'Aunt Marie',
+    }
+
+    it('returns 409 INSPIRATION_LIST_NOT_RESERVABLE when an admin published it', async () => {
+      mockListItemLookup()
+      mockListWithOwnerLookup({ ownerRole: 'creator', isInspiration: true })
+
+      const response = await postReservation(ANONYMOUS_BODY)
+
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(409)
+      expect(body.code).toBe(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+    })
+
+    it('lets guests reserve on a creator list that is not published', async () => {
+      mockListItemLookup()
+      mockListWithOwnerLookup({ ownerRole: 'creator', isInspiration: false })
+      mockLockedListItem()
+      mockFindExistingReservation(undefined)
+      mockInsertNamedReservation(ANONYMOUS_RESERVATION)
+
+      const response = await postReservation(ANONYMOUS_BODY)
+
+      expect(response.status).toBe(201)
+    })
+
+    it('lets guests reserve again once the owner is no longer a creator', async () => {
+      mockListItemLookup()
+      mockListWithOwnerLookup({ ownerRole: 'user', isInspiration: true })
+      mockLockedListItem()
+      mockFindExistingReservation(undefined)
+      mockInsertNamedReservation(ANONYMOUS_RESERVATION)
+
+      const response = await postReservation(ANONYMOUS_BODY)
+
       expect(response.status).toBe(201)
     })
   })

@@ -1,14 +1,16 @@
 import { and, count, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '../../../db/client.js'
+import type { DbTransaction } from '../../../db/client.js'
 import { lists } from '../../../db/entities/lists/lists.schema.js'
 import { listUsers } from '../../../db/entities/list-users/list-users.schema.js'
 import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
 import { currencies } from '../../../db/entities/currencies/currencies.schema.js'
+import { reservations } from '../../../db/entities/reservations/reservations.schema.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
-import type { SupportedCurrency } from '@keimelion/sdk/enums'
+import type { SupportedCurrency, UserRole } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import {
   LIST_DEFAULT_SORT,
@@ -158,6 +160,29 @@ export async function findListIdsByOwnerUserId(ownerUserId: string): Promise<str
     .from(listUsers)
     .where(and(eq(listUsers.userId, ownerUserId), eq(listUsers.role, ListUserRoles.OWNER)))
   return rows.map((row) => row.listId)
+}
+
+export async function findListOwnerRole(
+  listId: string,
+  tx: DbTransaction,
+): Promise<UserRole | null> {
+  const ownerMembership = await tx.query.listUsers.findFirst({
+    where: and(eq(listUsers.listId, listId), eq(listUsers.role, ListUserRoles.OWNER)),
+    columns: { userId: true },
+    with: { user: { columns: { role: true } } },
+  })
+  return ownerMembership?.user.role ?? null
+}
+
+export async function hasListReservations(listId: string, tx: DbTransaction): Promise<boolean> {
+  const reservation = await tx.query.reservations.findFirst({
+    where: inArray(
+      reservations.listItemId,
+      tx.select({ id: listItems.id }).from(listItems).where(eq(listItems.listId, listId)),
+    ),
+    columns: { id: true },
+  })
+  return reservation !== undefined
 }
 
 function buildListsWhere(filters: ListListsFilters): SQL | undefined {

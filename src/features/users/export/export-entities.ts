@@ -311,6 +311,8 @@ const listsEntityDescriptor: ExportEntityDescriptor = {
     'visibility',
     'occasionTypeId',
     'eventDate',
+    'personalNote',
+    'isInspiration',
     'createdAt',
     'updatedAt',
   ],

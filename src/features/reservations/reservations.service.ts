@@ -123,8 +123,7 @@ export async function createOrUpdateReservation(
 
   const list = await findListWithOwner(listItem.listId)
   if (!list || !isListVisibleTo(list, input.authUserId)) return serviceError(ErrorCode.NOT_FOUND)
-  if (isInspirationList(list.listUsers))
-    return serviceError(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
+  if (isInspirationList(list)) return serviceError(ErrorCode.INSPIRATION_LIST_NOT_RESERVABLE)
 
   const intent = resolveReservationIntent(input, list.listUsers)
   if (typeof intent === 'string') return serviceError(intent)

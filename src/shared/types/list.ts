@@ -5,7 +5,12 @@ import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
 import { env } from '../../config/env.js'
-import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
+import {
+  CONTRIBUTOR_ROLE_VALUES,
+  ListUserRoles,
+  ListVisibilities,
+  UserRoles,
+} from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { isActiveAccount, toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
@@ -59,10 +64,32 @@ export function isListOwner(
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
 }
 
-export function isInspirationList(listUsers: readonly ListMembership<unknown>[]): boolean {
-  const inspirationOwnerUserId = env.INSPIRATION_OWNER_USER_ID
-  if (inspirationOwnerUserId === null) return false
-  return isListOwner(listUsers, inspirationOwnerUserId)
+export type InspirationOwner = AccountState & Pick<User, 'role'>
+
+interface InspirationCandidate<TUser extends InspirationOwner> {
+  isInspiration: boolean
+  listUsers: readonly ListMembership<TUser | null>[]
+}
+
+// Mirrors the SQL of findInspirationLists: every list of the official account
+// (INSPIRATION_OWNER_USER_ID), and the lists an admin published for an active creator.
+export function isInspirationList(list: InspirationCandidate<InspirationOwner>): boolean {
+  return isOfficialInspirationList(list.listUsers) || findInspirationCreator(list) !== null
+}
+
+export function findInspirationCreator<TUser extends InspirationOwner>(
+  list: InspirationCandidate<TUser>,
+): TUser | null {
+  if (!list.isInspiration || isOfficialInspirationList(list.listUsers)) return null
+  const owner = findOwnerUser(list.listUsers)
+  if (owner?.role !== UserRoles.CREATOR || !isActiveAccount(owner)) return null
+  return owner
+}
+
+function isOfficialInspirationList(listUsers: readonly ListMembership<unknown>[]): boolean {
+  const officialOwnerUserId = env.INSPIRATION_OWNER_USER_ID
+  if (officialOwnerUserId === null) return false
+  return isListOwner(listUsers, officialOwnerUserId)
 }
 
 // The owner and the editors always see their list. Anyone else, viewers included, sees it only while it is public and its owner's
@@ -115,6 +142,8 @@ export function toListDetailWithoutCollaborators(
     visibility: row.visibility,
     occasionTypeId: row.occasionTypeId ?? null,
     eventDate: row.eventDate,
+    personalNote: row.personalNote ?? null,
+    isInspiration: row.isInspiration,
     owner: ownerUser ? toListMemberUser(ownerUser) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     createdAt: row.createdAt,
@@ -159,13 +188,23 @@ interface InspirationListItemRow {
   item: { id: string; image: Image | null }
 }
 
+export interface InspirationOwnerRow extends PublicUserRow, InspirationOwner {}
+
+interface InspirationListUserRow {
+  userId: string
+  role: ListUserRole
+  user: InspirationOwnerRow | null
+}
+
 export interface InspirationListRow extends List {
   occasionType: OccasionTypeRowWithTranslations | null
   listItems: InspirationListItemRow[]
+  listUsers: InspirationListUserRow[]
 }
 
 export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicListDetail {
   const ownerUser = findOwnerUser(row.listUsers)
+  const creator = findInspirationCreator(row)
   return {
     id: row.id,
     title: row.title,
@@ -173,8 +212,10 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
     description: row.description ?? null,
     occasionTypeId: row.occasionTypeId ?? null,
     eventDate: row.eventDate,
-    isInspiration: isInspirationList(row.listUsers),
+    personalNote: row.personalNote ?? null,
+    isInspiration: isInspirationList(row),
     owner: ownerUser ? toPublicUserDetail(ownerUser) : null,
+    creator: creator ? toPublicUserDetail(creator) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     items: row.listItems.map((listItem) => toPublicListItem(listItem, locale)),
     createdAt: row.createdAt,

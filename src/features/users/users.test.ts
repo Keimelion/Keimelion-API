@@ -972,6 +972,8 @@ describe('GET /v1/users/me/export', () => {
       'visibility',
       'occasionTypeId',
       'eventDate',
+      'personalNote',
+      'isInspiration',
       'createdAt',
       'updatedAt',
     ])
@@ -989,6 +991,8 @@ describe('GET /v1/users/me/export', () => {
       slug: 'owned-a1',
       description: null,
       visibility: 'public' as const,
+      isInspiration: true,
+      personalNote: 'My picks',
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1003,9 +1007,16 @@ describe('GET /v1/users/me/export', () => {
       listsDescriptor as { fetchRows: (userId: string) => Promise<object[]> }
     ).fetchRows(SAFE_USER.id)
     expect(rows).toHaveLength(1)
-    const [row] = rows as { eventDate: string | null; visibility: string }[]
+    const [row] = rows as {
+      eventDate: string | null
+      visibility: string
+      personalNote: string | null
+      isInspiration: boolean
+    }[]
     expect(row?.eventDate).toBe('2026-12-25')
     expect(row?.visibility).toBe('public')
+    expect(row?.personalNote).toBe('My picks')
+    expect(row?.isInspiration).toBe(true)
     expect(row).not.toHaveProperty('listStatus')
     expect(row).not.toHaveProperty('deletedAt')
   })
@@ -1079,6 +1090,8 @@ describe('GET /v1/users/me/export', () => {
       slug: 'christmas-a3',
       description: null,
       visibility: 'public' as const,
+      isInspiration: false,
+      personalNote: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1101,6 +1114,49 @@ describe('GET /v1/users/me/export', () => {
       expect(list).not.toHaveProperty('listStatus')
       expect(list).not.toHaveProperty('deletedAt')
     }
+  })
+
+  it('includes personalNote and isInspiration on each list of the JSON export payload', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    const creatorList = {
+      id: '00000000-0000-0000-0000-0000000000a5',
+      occasionTypeId: null,
+      eventDate: null,
+      title: 'My picks',
+      slug: 'my-picks-a5',
+      description: null,
+      visibility: 'public' as const,
+      isInspiration: true,
+      personalNote: 'Gifts I would buy for myself',
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+    }
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      creatorList,
+      {
+        ...creatorList,
+        id: '00000000-0000-0000-0000-0000000000a6',
+        slug: 'plain-a6',
+        isInspiration: false,
+        personalNote: null,
+      },
+    ] as never)
+
+    const response = await apiRequest('/v1/users/me/export?format=json', { token })
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      lists: { personalNote: string | null; isInspiration: boolean }[]
+    }
+    expect(body.lists).toEqual([
+      expect.objectContaining({
+        personalNote: 'Gifts I would buy for myself',
+        isInspiration: true,
+      }),
+      expect.objectContaining({ personalNote: null, isInspiration: false }),
+    ])
   })
 
   it('excludes catalog items (createdByUserId=null) from JSON export — findItemsByCreator scopes by userId', async () => {
@@ -2096,6 +2152,8 @@ const RESERVATION_PROFILE_ROW = {
       slug: 'birthday',
       description: null,
       visibility: 'public' as const,
+      isInspiration: false,
+      personalNote: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
       listUsers: [

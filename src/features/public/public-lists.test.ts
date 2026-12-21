@@ -44,6 +44,8 @@ const PUBLIC_LIST_ROW = {
   slug: LIST_SLUG,
   description: 'A list to share',
   visibility: 'public' as const,
+  isInspiration: false,
+  personalNote: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
   listUsers: [
@@ -91,6 +93,19 @@ const PUBLIC_LIST_ROW = {
       },
     },
   ],
+}
+
+function buildCreatorListRow(
+  fields: { isInspiration: boolean; personalNote: string | null },
+  role: 'creator' | 'user' = 'creator',
+): typeof PUBLIC_LIST_ROW {
+  const [ownerMembership] = PUBLIC_LIST_ROW.listUsers
+  if (!ownerMembership) throw new Error('PUBLIC_LIST_ROW has no owner')
+  return {
+    ...PUBLIC_LIST_ROW,
+    ...fields,
+    listUsers: [{ ...ownerMembership, user: { ...OWNER_USER, role } }],
+  } as typeof PUBLIC_LIST_ROW
 }
 
 interface PublicListResponse {
@@ -250,9 +265,62 @@ describe('GET /v1/public/lists/:slug', () => {
       const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
 
       expect(response.status).toBe(200)
+      expect(publicListsGetResponseSchema.parse(await response.json()).list).toMatchObject({
+        isInspiration: true,
+        creator: null,
+      })
+    })
+
+    it('ignores the column on a list of the inspiration account', async () => {
+      env.INSPIRATION_OWNER_USER_ID = OWNER_USER.id
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+        ...PUBLIC_LIST_ROW,
+        isInspiration: false,
+      })
+
+      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
       expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(
         true,
       )
+    })
+
+    it('marks a published creator list as an inspiration list and exposes its creator and note', async () => {
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+        buildCreatorListRow({ isInspiration: true, personalNote: 'My favourite gifts' }),
+      )
+
+      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+      expect(response.status).toBe(200)
+      const { list } = publicListsGetResponseSchema.parse(await response.json())
+      expect(list).toMatchObject({
+        isInspiration: true,
+        personalNote: 'My favourite gifts',
+        creator: { id: OWNER_USER.id, username: 'owner', avatar: null },
+        owner: { id: OWNER_USER.id, username: 'owner' },
+      })
+    })
+
+    it.each([
+      { case: 'not published', isInspiration: false, role: 'creator' as const },
+      {
+        case: 'owned by an account that is no longer a creator',
+        isInspiration: true,
+        role: 'user' as const,
+      },
+    ])('leaves a creator list out of inspiration when $case', async ({ isInspiration, role }) => {
+      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+        buildCreatorListRow({ isInspiration, personalNote: null }, role),
+      )
+
+      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+
+      expect(publicListsGetResponseSchema.parse(await response.json()).list).toMatchObject({
+        isInspiration: false,
+        creator: null,
+        personalNote: null,
+      })
     })
 
     it.each([

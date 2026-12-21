@@ -12,12 +12,12 @@ import {
   type AdminUsersCreateRequestParsed,
 } from '../../src/schemas/admin/users/create-user.js'
 import { adminUsersUpdateRequestSchema } from '../../src/schemas/admin/users/update-user.js'
-import type { UserRole } from '../../src/enums/user-role.js'
+import { STAFF_ROLE_VALUES, type UserRole } from '../../src/enums/user-role.js'
 import { USER_STATUS_VALUES, type UserStatus } from '../../src/enums/user-status.js'
 import { buildUserDetailWire } from '../fixtures.js'
 
 describe('adminUsersCreateRequestSchema', () => {
-  it.each(['user', 'moderator', 'admin'] as const)('accepts the %s role', (role) => {
+  it.each(['user', 'creator', 'moderator', 'admin'] as const)('accepts the %s role', (role) => {
     const parsed = adminUsersCreateRequestSchema.parse({ email: 'Someone@Example.com', role })
 
     expect(parsed).toEqual({ email: 'someone@example.com', username: null, role })
@@ -43,6 +43,11 @@ describe('adminUsersUpdateRequestSchema', () => {
     const parsed = adminUsersUpdateRequestSchema.parse({ role: 'user' })
 
     expect(parsed.role).toBe('user')
+  })
+
+  it('accepts the creator role, which is not a staff role', () => {
+    expect(adminUsersUpdateRequestSchema.parse({ role: 'creator' }).role).toBe('creator')
+    expect(STAFF_ROLE_VALUES).not.toContain('creator')
   })
 })
 

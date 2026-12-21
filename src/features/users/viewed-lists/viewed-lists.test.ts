@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import type { SQL } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
-import { ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
-import type { ListUserRole } from '@keimelion/sdk/enums'
+import { ListUserRoles, ListVisibilities, UserRoles } from '@keimelion/sdk/enums'
+import type { ListUserRole, UserRole } from '@keimelion/sdk/enums'
 import { usersListViewedListsResponseSchema } from '@keimelion/sdk/schemas'
 import { env } from '../../../config/env.js'
 import { db } from '../../../db/client.js'
@@ -14,7 +14,7 @@ const VIEWER_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'viewer@example.com',
   username: 'viewer',
-  role: 'user' as const,
+  role: UserRoles.USER as UserRole,
   emailVerifiedAt: new Date('2026-01-02'),
   deletedAt: null as Date | null,
   bannedAt: null as Date | null,
@@ -43,6 +43,8 @@ const LIST = {
   slug: SLUG,
   description: null,
   visibility: ListVisibilities.PUBLIC as string,
+  isInspiration: false,
+  personalNote: null,
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
 }
@@ -208,6 +210,18 @@ describe('PUT /v1/users/me/viewed-lists/:slug', () => {
   it('answers 204 and records nothing for an inspiration list', async () => {
     env.INSPIRATION_OWNER_USER_ID = OWNER_USER.id
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(listRow([OWNER_MEMBER]) as never)
+
+    const response = await putViewedList()
+
+    expect(response.status).toBe(204)
+    expect(db.insert).not.toHaveBeenCalled()
+  })
+
+  it('answers 204 and records nothing for a creator list published to inspiration', async () => {
+    const creatorMember = { ...OWNER_MEMBER, user: { ...OWNER_USER, role: UserRoles.CREATOR } }
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+      listRow([creatorMember], { isInspiration: true }) as never,
+    )
 
     const response = await putViewedList()
 
