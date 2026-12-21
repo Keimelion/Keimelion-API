@@ -71,6 +71,7 @@ const INSPIRATION_LIST_ROW: InspirationListRow = {
   visibility: 'public',
   isInspiration: true,
   personalNote: null,
+  language: 'fr',
   eventDate: null,
   createdAt: new Date('2026-02-01'),
   updatedAt: new Date('2026-02-02'),
@@ -99,6 +100,7 @@ const CREATOR_LIST_ROW: InspirationListRow = {
   title: 'My picks',
   isInspiration: true,
   personalNote: 'Gifts I would buy for myself',
+  language: 'en',
   createdAt: new Date('2026-03-01'),
   listUsers: [
     {
@@ -142,6 +144,7 @@ describe('GET /v1/public/inspiration-lists', () => {
       title: 'Birthday ideas',
       description: 'Gifts that always land',
       personalNote: null,
+      language: 'fr',
       creator: { id: KEIMELION_ID, username: 'keimelion', avatar: null },
       occasionType: { id: OCCASION_TYPE_ID, slug: 'birthday', label: 'Birthday', emoji: null },
       itemCount: 3,
@@ -159,6 +162,15 @@ describe('GET /v1/public/inspiration-lists', () => {
       personalNote: 'Gifts I would buy for myself',
       creator: { id: CREATOR_ID, username: 'jane', avatar: { id: IMAGE_ID } },
     })
+  })
+
+  it('gives every summary its stored language, never null', async () => {
+    mockInspirationLists([CREATOR_LIST_ROW, INSPIRATION_LIST_ROW])
+
+    const response = await apiRequest(ENDPOINT)
+    const body = inspirationListsListResponseSchema.parse(await response.json())
+
+    expect(body.lists.map((list) => list.language)).toEqual(['en', 'fr'])
   })
 
   it('returns every inspiration list, newest first, without a cap', async () => {

@@ -89,6 +89,7 @@ const MOCK_LIST = {
   visibility: 'public' as const,
   isInspiration: false,
   personalNote: null,
+  language: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -836,6 +837,8 @@ describe('PATCH /v1/lists/:id', () => {
   it.each([
     { case: 'a personal note over 240 characters', body: { personalNote: 'a'.repeat(241) } },
     { case: 'isInspiration (admin only)', body: { isInspiration: true } },
+    { case: 'a language (admin only)', body: { language: 'en' } },
+    { case: 'a language with another field', body: { title: 'Renamed', language: 'fr' } },
   ])('returns 422 when the owner sends $case', async ({ body }) => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()

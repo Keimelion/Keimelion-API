@@ -974,6 +974,7 @@ describe('GET /v1/users/me/export', () => {
       'eventDate',
       'personalNote',
       'isInspiration',
+      'language',
       'createdAt',
       'updatedAt',
     ])
@@ -993,6 +994,7 @@ describe('GET /v1/users/me/export', () => {
       visibility: 'public' as const,
       isInspiration: true,
       personalNote: 'My picks',
+      language: 'en' as const,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1012,11 +1014,13 @@ describe('GET /v1/users/me/export', () => {
       visibility: string
       personalNote: string | null
       isInspiration: boolean
+      language: string | null
     }[]
     expect(row?.eventDate).toBe('2026-12-25')
     expect(row?.visibility).toBe('public')
     expect(row?.personalNote).toBe('My picks')
     expect(row?.isInspiration).toBe(true)
+    expect(row?.language).toBe('en')
     expect(row).not.toHaveProperty('listStatus')
     expect(row).not.toHaveProperty('deletedAt')
   })
@@ -1116,7 +1120,7 @@ describe('GET /v1/users/me/export', () => {
     }
   })
 
-  it('includes personalNote and isInspiration on each list of the JSON export payload', async () => {
+  it('includes personalNote, isInspiration and language on each list of the JSON export payload', async () => {
     const token = await generateTestToken(SAFE_USER.id)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
@@ -1130,6 +1134,7 @@ describe('GET /v1/users/me/export', () => {
       visibility: 'public' as const,
       isInspiration: true,
       personalNote: 'Gifts I would buy for myself',
+      language: 'fr' as const,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1141,6 +1146,7 @@ describe('GET /v1/users/me/export', () => {
         slug: 'plain-a6',
         isInspiration: false,
         personalNote: null,
+        language: null,
       },
     ] as never)
 
@@ -1148,14 +1154,15 @@ describe('GET /v1/users/me/export', () => {
 
     expect(response.status).toBe(200)
     const body = (await response.json()) as {
-      lists: { personalNote: string | null; isInspiration: boolean }[]
+      lists: { personalNote: string | null; isInspiration: boolean; language: string | null }[]
     }
     expect(body.lists).toEqual([
       expect.objectContaining({
         personalNote: 'Gifts I would buy for myself',
         isInspiration: true,
+        language: 'fr',
       }),
-      expect.objectContaining({ personalNote: null, isInspiration: false }),
+      expect.objectContaining({ personalNote: null, isInspiration: false, language: null }),
     ])
   })
 
@@ -2971,6 +2978,15 @@ describe('email preferences and account locale (KEI-200)', () => {
     expect(response.status).toBe(200)
     expect(setMock).toHaveBeenCalledExactlyOnceWith({ locale: 'en' })
     expect(body.user.locale).toBe('en')
+  })
+
+  it('PATCH of the account locale writes the user row only, never the language of their lists', async () => {
+    mockProfileUpdate({ ...SAFE_USER, locale: 'en' })
+
+    const response = await patchProfile({ locale: 'en' })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.update)).toHaveBeenCalledExactlyOnceWith(users)
   })
 
   it('PATCH returns 422 when an email preference is not a boolean', async () => {

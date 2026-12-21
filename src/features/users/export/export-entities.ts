@@ -313,6 +313,7 @@ const listsEntityDescriptor: ExportEntityDescriptor = {
     'eventDate',
     'personalNote',
     'isInspiration',
+    'language',
     'createdAt',
     'updatedAt',
   ],

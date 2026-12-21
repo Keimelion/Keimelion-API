@@ -181,6 +181,7 @@ export function buildListDetailWire(): ListDetailInput {
     eventDate: null,
     personalNote: null,
     isInspiration: false,
+    language: null,
     owner: buildListMemberWire(),
     collaborators: [
       {
@@ -204,6 +205,7 @@ export function buildInspirationListSummaryWire(): InspirationListSummaryInput {
     title: 'Birthday ideas',
     description: null,
     personalNote: null,
+    language: 'fr',
     creator: null,
     occasionType: { id: ID, slug: 'birthday', label: 'Birthday', emoji: null },
     itemCount: 3,

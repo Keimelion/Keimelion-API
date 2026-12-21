@@ -133,6 +133,7 @@ const MOCK_LIST = {
   visibility: ListVisibilities.PUBLIC as ListVisibility,
   isInspiration: false,
   personalNote: null,
+  language: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }

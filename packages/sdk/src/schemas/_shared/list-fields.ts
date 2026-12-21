@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LOCALES } from '../../enums/locale.js'
 import { isoDateSchema } from './timestamp.js'
 
 export const MAX_LIST_TITLE_LENGTH = 200
@@ -35,6 +36,12 @@ export const listPersonalNoteSchema = z
 
 export type ListPersonalNoteInput = z.input<typeof listPersonalNoteSchema>
 export type ListPersonalNoteParsed = z.output<typeof listPersonalNoteSchema>
+
+// The language a list is written in, not the interface locale of its owner.
+export const listLanguageSchema = z.enum(LOCALES)
+
+export type ListLanguageInput = z.input<typeof listLanguageSchema>
+export type ListLanguageParsed = z.output<typeof listLanguageSchema>
 
 export const listOccasionTypeIdSchema = z.guid().nullable()
 

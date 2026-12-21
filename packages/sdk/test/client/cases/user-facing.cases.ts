@@ -84,6 +84,7 @@ const publicList = {
   eventDate: '2026-12-25',
   personalNote: null,
   isInspiration: false,
+  language: null,
   owner: { id: ID, username: 'jane', avatar: null },
   creator: null,
   tags: [buildTagSummaryWire()],

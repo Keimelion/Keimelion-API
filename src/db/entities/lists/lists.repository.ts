@@ -87,6 +87,7 @@ export type UpdateListFields = Partial<
     | 'visibility'
     | 'personalNote'
     | 'isInspiration'
+    | 'language'
   >
 >
 

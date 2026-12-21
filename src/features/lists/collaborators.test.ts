@@ -100,6 +100,7 @@ const MOCK_LIST = {
   visibility: 'public' as const,
   isInspiration: false,
   personalNote: null,
+  language: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }

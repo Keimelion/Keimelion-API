@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   listDescriptionSchema,
   listEventDateSchema,
+  listLanguageSchema,
   listOccasionTypeIdSchema,
   listPersonalNoteSchema,
   listTitleSchema,
@@ -16,6 +17,7 @@ export const adminListsUpdateRequestSchema = z.strictObject({
   eventDate: listEventDateSchema.optional(),
   personalNote: listPersonalNoteSchema.optional(),
   isInspiration: z.boolean().optional(),
+  language: listLanguageSchema.optional(),
   tags: tagNamesSchema.optional(),
 })
 

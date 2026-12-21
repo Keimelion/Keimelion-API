@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '../../../db/client.js'
 import type { DbTransaction } from '../../../db/client.js'
@@ -11,7 +11,7 @@ import { reservations } from '../../../db/entities/reservations/reservations.sch
 import { users } from '../../../db/entities/users/users.schema.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
-import type { SupportedCurrency, UserRole } from '@keimelion/sdk/enums'
+import type { Locale, SupportedCurrency, UserRole } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import {
   LIST_DEFAULT_SORT,
@@ -163,19 +163,37 @@ export async function findListIdsByOwnerUserId(ownerUserId: string): Promise<str
   return rows.map((row) => row.listId)
 }
 
+export interface ListOwnerAccount {
+  role: UserRole
+  locale: Locale | null
+}
+
 // FOR SHARE on the owner: a concurrent role change, which unpublishes the owner's lists, waits for
 // this transaction, or this read waits for it and sees the new role.
-export async function lockListOwnerRole(
+export async function lockListOwner(
   listId: string,
   tx: DbTransaction,
-): Promise<UserRole | null> {
+): Promise<ListOwnerAccount | null> {
   const [owner] = await tx
-    .select({ role: users.role })
+    .select({ role: users.role, locale: users.locale })
     .from(listUsers)
     .innerJoin(users, eq(users.id, listUsers.userId))
     .where(and(eq(listUsers.listId, listId), eq(listUsers.role, ListUserRoles.OWNER)))
     .for('share', { of: users })
-  return owner?.role ?? null
+  return owner ?? null
+}
+
+// The IS NULL condition is evaluated on the latest row version: a language set concurrently by
+// another admin is never overwritten.
+export async function setListLanguageIfMissing(
+  listId: string,
+  language: Locale,
+  tx: DbTransaction,
+): Promise<void> {
+  await tx
+    .update(lists)
+    .set({ language })
+    .where(and(eq(lists.id, listId), isNull(lists.language)))
 }
 
 export async function hasListReservations(listId: string, tx: DbTransaction): Promise<boolean> {
