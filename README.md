@@ -59,7 +59,11 @@ curl http://localhost:3000/health
 
 ## Project structure
 
+npm workspace: the API is the root package, and [`packages/sdk`](./packages/sdk) holds
+`@keimelion/sdk`, the API contract (schemas, enums, HTTP client) published on npm for the other apps.
+
 ```
+packages/sdk/            # @keimelion/sdk
 src/
 ├── config/              # Environment variable validation (Zod)
 ├── db/
@@ -87,6 +91,7 @@ npm run dev           # Development server (hot reload)
 npm run build         # Compile TypeScript
 npm run lint          # ESLint
 npm run format        # Prettier
+npm run sdk:watch     # Recompile packages/sdk on change, next to `npm run dev`
 
 npm run db:generate   # Generate migrations from schema
 npm run db:migrate    # Apply pending migrations

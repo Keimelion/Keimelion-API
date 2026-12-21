@@ -3,17 +3,24 @@
   "version": "1.0.0",
   "description": "Keimelion collaborative wishlist API",
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
+    "predev": "npm run sdk:compile",
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "npm run build -w @keimelion/sdk && tsc",
     "start": "node dist/index.js",
-    "lint": "eslint src/",
-    "typecheck": "tsc --noEmit",
+    "prelint": "npm run sdk:compile",
+    "lint": "npm run lint -w @keimelion/sdk && eslint src/",
+    "pretypecheck": "npm run sdk:compile",
+    "typecheck": "npm run typecheck -w @keimelion/sdk && tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
+    "pretest": "npm run sdk:compile",
+    "test": "npm test -w @keimelion/sdk && vitest run",
     "test:watch": "vitest",
-    "check": "npm test && tsc --noEmit && eslint src/",
+    "check": "npm test && npm run typecheck && npm run lint",
     "db:generate": "tsx node_modules/drizzle-kit/bin.cjs generate",
     "db:migrate": "tsx node_modules/drizzle-kit/bin.cjs migrate",
     "db:studio": "tsx node_modules/drizzle-kit/bin.cjs studio",
@@ -25,7 +32,9 @@
     "mail:dev": "tsx watch src/dev/mail/preview-server.ts",
     "mail:test": "NODE_ENV=production tsx src/dev/mail/send-test-email.ts",
     "mail:assets": "tsx src/dev/mail/render-mail-assets.ts",
-    "prepare": "husky"
+    "sdk:compile": "npm run compile -w @keimelion/sdk",
+    "sdk:watch": "npm run compile -w @keimelion/sdk -- --watch",
+    "prepare": "husky && npm run sdk:compile"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,json,md,yml,yaml,css}": "prettier --write"
@@ -33,7 +42,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.13",
     "@hono/zod-validator": "^0.9.1",
-    "@keimelion/sdk": "1.1.0-dev.1",
+    "@keimelion/sdk": "*",
     "archiver": "^8.0.0",
     "bcryptjs": "^3.0.3",
     "croner": "^11.2.0",

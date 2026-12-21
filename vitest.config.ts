@@ -6,6 +6,7 @@ export default defineConfig({
     setupFiles: ['src/shared/test/setup.ts'],
     testTimeout: 15000,
     // dist/ holds compiled copies of the test files
-    exclude: [...configDefaults.exclude, 'dist/**'],
+    // packages/ has its own Vitest config, run by the root `test` script
+    exclude: [...configDefaults.exclude, 'dist/**', 'packages/**'],
   },
 })

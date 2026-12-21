@@ -3,8 +3,9 @@ node_modules/
 
 # Build output
 dist/
+*.tgz
 
-# Local @keimelion/sdk linking (npx yalc link @keimelion/sdk)
+# Left by the yalc link used before the SDK moved to packages/sdk
 .yalc/
 yalc.lock
 
