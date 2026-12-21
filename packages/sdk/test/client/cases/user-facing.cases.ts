@@ -21,6 +21,8 @@ import { listsSetVisibilityResponseSchema } from '../../../src/schemas/lists/set
 import { listsUpdateResponseSchema } from '../../../src/schemas/lists/update-list.js'
 import { occasionTypesListResponseSchema } from '../../../src/schemas/occasion-types/list-occasion-types.js'
 import { publicListsGetResponseSchema } from '../../../src/schemas/public/get-public-list.js'
+import { inspirationListsGetFeaturedResponseSchema } from '../../../src/schemas/public/get-featured-inspiration-list.js'
+import { inspirationOccasionsListResponseSchema } from '../../../src/schemas/public/list-inspiration-occasions.js'
 import { inspirationListsListResponseSchema } from '../../../src/schemas/public/list-inspiration-lists.js'
 import { reservationsCreateResponseSchema } from '../../../src/schemas/reservations/create-reservation.js'
 import { reportsCreateResponseSchema } from '../../../src/schemas/reports/create-report.js'
@@ -37,6 +39,7 @@ import {
   buildCollaboratorDetailWire,
   buildFeedbackDetailWire,
   buildInspirationListSummaryWire,
+  buildInspirationOccasionSummaryWire,
   buildItemDetailWire,
   buildItemSourceDetailWire,
   buildItemWithSourcesWire,
@@ -82,7 +85,11 @@ const publicList = {
   description: null,
   occasionTypeId: null,
   eventDate: '2026-12-25',
+  occasionType: null,
   isInspiration: false,
+  itemCount: 1,
+  cover: null,
+  priceRange: null,
   owner: { id: ID, username: 'jane', avatar: null },
   tags: [buildTagSummaryWire()],
   items: [publicListItem],
@@ -484,9 +491,24 @@ export const USER_FACING_CASES: EndpointCase[] = [
   },
   {
     id: 'GET /v1/public/inspiration-lists',
-    call: (client) => client.public.listInspirationLists(),
+    call: (client) => client.public.listInspirationLists({ occasion: 'birthday' }),
     wire: { lists: [buildInspirationListSummaryWire()] },
     schema: inspirationListsListResponseSchema,
+    auth: 'none',
+    query: { occasion: 'birthday' },
+  },
+  {
+    id: 'GET /v1/public/inspiration-lists/occasions',
+    call: (client) => client.public.listInspirationOccasions(),
+    wire: { occasions: [buildInspirationOccasionSummaryWire()] },
+    schema: inspirationOccasionsListResponseSchema,
+    auth: 'none',
+  },
+  {
+    id: 'GET /v1/public/inspiration-lists/featured',
+    call: (client) => client.public.getFeaturedInspirationList(),
+    wire: { list: buildInspirationListSummaryWire() },
+    schema: inspirationListsGetFeaturedResponseSchema,
     auth: 'none',
   },
 ]

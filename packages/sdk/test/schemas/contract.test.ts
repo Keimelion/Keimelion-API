@@ -11,6 +11,7 @@ import {
   SOURCE_ID,
   buildItemSourceDetailWire,
   buildInspirationListSummaryWire,
+  buildInspirationOccasionSummaryWire,
   buildItemWithSourcesWire,
   buildListDetailWire,
   buildReceivedInviteSummaryWire,
@@ -773,6 +774,38 @@ describe('inspiration lists contract', () => {
 
     expect(declared).not.toContain('visibility')
     expect(declared).not.toContain('owner')
+  })
+
+  it('accepts a list without any price', () => {
+    const wire = { ...buildInspirationListSummaryWire(), priceRange: null }
+
+    expect(schemas.inspirationListSummarySchema.parse(wire).priceRange).toBeNull()
+  })
+
+  it('accepts an occasion without list or intro, and no featured list', () => {
+    const wire = {
+      ...buildInspirationOccasionSummaryWire(),
+      intro: null,
+      listCount: 0,
+      updatedAt: null,
+    }
+
+    expect(schemas.inspirationOccasionSummarySchema.parse(wire)).toMatchObject({
+      intro: null,
+      listCount: 0,
+      updatedAt: null,
+    })
+    expect(schemas.inspirationListsGetFeaturedResponseSchema.parse({ list: null }).list).toBeNull()
+  })
+
+  it('filters by an occasion slug and rejects a malformed one', () => {
+    expect(schemas.inspirationListsListQuerySchema.parse({})).toEqual({})
+    expect(schemas.inspirationListsListQuerySchema.parse({ occasion: 'birth' })).toEqual({
+      occasion: 'birth',
+    })
+    expect(
+      schemas.inspirationListsListQuerySchema.safeParse({ occasion: 'Not a slug' }).success,
+    ).toBe(false)
   })
 
   it('requires the inspiration flag on the public list', () => {

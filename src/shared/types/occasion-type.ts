@@ -52,6 +52,14 @@ export function toOccasionTypeSummary(
   }
 }
 
+// No fallback to another language: a page must not show a paragraph its visitor did not ask for.
+export function resolveOccasionTypeIntro(
+  translations: readonly OccasionTypeTranslation[],
+  locale: Locale,
+): string | null {
+  return translations.find((translation) => translation.locale === locale)?.intro ?? null
+}
+
 function resolveOccasionTypeLabel(
   translations: readonly OccasionTypeTranslation[],
   locale: Locale,

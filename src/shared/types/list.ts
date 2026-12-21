@@ -3,7 +3,10 @@ import type { ListUser } from '../../db/entities/list-users/list-users.schema.js
 import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
+import { toOccasionTypeSummary } from './occasion-type.js'
 import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
+import { computePriceRange } from '../utils/price-range.js'
+import type { PricedSource } from '../utils/price-range.js'
 import { env } from '../../config/env.js'
 import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
@@ -22,6 +25,7 @@ import { toListMemberUser } from './collaborator.js'
 import type { CollaboratorSummary } from './collaborator.js'
 import type {
   ContributorListItemDetailParsed,
+  InspirationListSummaryParsed,
   ListDetailParsed,
   PublicItemDetailParsed,
   PublicListDetailParsed,
@@ -151,17 +155,45 @@ export interface ContributorListItemRow extends PublicListItemRow {
 export interface PublicListRow extends List {
   listUsers: PublicListUserRow[]
   listTags: ListTagWithTag[]
+  occasionType: OccasionTypeRowWithTranslations | null
   listItems: PublicListItemRow[]
 }
 
 interface InspirationListItemRow {
   id: string
-  item: { id: string; image: Image | null }
+  updatedAt: Date
+  item: { id: string; image: Image | null; sources: PricedSource[] }
 }
 
 export interface InspirationListRow extends List {
   occasionType: OccasionTypeRowWithTranslations | null
+  listTags: ListTagWithTag[]
   listItems: InspirationListItemRow[]
+}
+
+type ListOverviewRow = Pick<InspirationListRow, 'updatedAt' | 'occasionType' | 'listItems'>
+
+export type ListOverview = Pick<
+  InspirationListSummaryParsed,
+  'occasionType' | 'itemCount' | 'cover' | 'priceRange' | 'updatedAt'
+>
+
+export function toListOverview(row: ListOverviewRow, locale: Locale): ListOverview {
+  const cover = row.listItems.find((listItem) => listItem.item.image !== null)?.item.image ?? null
+  return {
+    occasionType: row.occasionType ? toOccasionTypeSummary(row.occasionType, locale) : null,
+    itemCount: row.listItems.length,
+    cover: cover ? toImageDetail(cover) : null,
+    priceRange: computePriceRange(row.listItems.map((listItem) => listItem.item.sources)),
+    updatedAt: findLastChange(row),
+  }
+}
+
+function findLastChange(row: ListOverviewRow): Date {
+  return row.listItems.reduce(
+    (latest, { updatedAt }) => (updatedAt > latest ? updatedAt : latest),
+    row.updatedAt,
+  )
 }
 
 export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicListDetail {
@@ -178,7 +210,7 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     items: row.listItems.map((listItem) => toPublicListItem(listItem, locale)),
     createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    ...toListOverview(row, locale),
   }
 }
 

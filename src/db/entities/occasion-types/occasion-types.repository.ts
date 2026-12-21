@@ -85,6 +85,16 @@ export function findAllOccasionTypesWithTranslations(
   })
 }
 
+export function findActiveOccasionTypesWithTranslations(): Promise<
+  OccasionTypeRowWithTranslations[]
+> {
+  return db.query.occasionTypes.findMany({
+    where: eq(occasionTypes.isActive, true),
+    orderBy: asc(occasionTypes.sortOrder),
+    with: OCCASION_TYPE_WITH_TRANSLATIONS,
+  })
+}
+
 export async function countOccasionTypes(): Promise<number> {
   const [row] = await db.select({ count: count() }).from(occasionTypes)
   return row?.count ?? 0

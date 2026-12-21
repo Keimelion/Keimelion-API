@@ -93,6 +93,20 @@ const PUBLIC_LIST_ROW = {
   ],
 }
 
+function buildSourceRow(price: string) {
+  return {
+    id: '00000000-0000-0000-0000-000000000050',
+    itemId: ITEM_ID,
+    shopId: null,
+    shop: null,
+    sourceUrl: null,
+    price,
+    currency: 'EUR',
+    createdAt: new Date('2024-01-01'),
+    updatedAt: new Date('2024-01-01'),
+  }
+}
+
 interface PublicListResponse {
   list: {
     id: string
@@ -150,6 +164,37 @@ describe('GET /v1/public/lists/:slug', () => {
     expect(body.list.items).toHaveLength(1)
     expect(body.list.items[0]?.itemStatus).toBe('available')
     expect(body.list.items[0]?.item.name).toBe('A nice item')
+  })
+
+  it('sums up the list: occasion, item count, price range and latest change', async () => {
+    const [listItem] = PUBLIC_LIST_ROW.listItems
+    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
+      ...PUBLIC_LIST_ROW,
+      occasionType: {
+        id: '00000000-0000-0000-0000-000000000060',
+        slug: 'birthday',
+        emoji: null,
+        translations: [{ locale: 'en', label: 'Birthday', intro: null }],
+      },
+      listItems: [
+        {
+          ...listItem,
+          updatedAt: new Date('2024-03-01'),
+          item: { ...listItem?.item, sources: [buildSourceRow('45.00'), buildSourceRow('38.00')] },
+        },
+      ],
+    } as never)
+
+    const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
+    const { list } = publicListsGetResponseSchema.parse(await response.json())
+
+    expect(list).toMatchObject({
+      occasionType: { slug: 'birthday', label: 'Birthday' },
+      itemCount: 1,
+      cover: null,
+      priceRange: { min: '38.00', max: '38.00', currency: 'EUR' },
+      updatedAt: new Date('2024-03-01'),
+    })
   })
 
   it('exposes the list eventDate, null when unset', async () => {

@@ -36,6 +36,7 @@ vi.mock('../../config/env.js', () => ({
     GUEST_RESERVATION_RETENTION_MONTHS: 6,
     AMAZON_ASSOCIATE_TAG: 'keimelion-21',
     INSPIRATION_OWNER_USER_ID: null,
+    INSPIRATION_FEATURED_SLUG: null,
   },
 }))
 

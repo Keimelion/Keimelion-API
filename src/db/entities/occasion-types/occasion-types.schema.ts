@@ -1,4 +1,4 @@
-import { boolean, pgTable, primaryKey, uuid, varchar } from 'drizzle-orm/pg-core'
+import { boolean, pgTable, primaryKey, text, uuid, varchar } from 'drizzle-orm/pg-core'
 import { timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import {
   nonEmptyCheck,
@@ -31,11 +31,13 @@ export const occasionTypeTranslations = pgTable(
       .references(() => occasionTypes.id, { onDelete: 'cascade' }),
     locale: localeEnum('locale').notNull(),
     label: nonEmptyVarchar('label', 100).notNull(),
+    intro: text('intro'),
     ...timestamps(),
   },
   (table) => [
     primaryKey({ columns: [table.occasionTypeId, table.locale] }),
     nonEmptyCheck(table.label),
+    nonEmptyCheck(table.intro),
   ],
 )
 

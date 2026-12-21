@@ -101,6 +101,11 @@ const baseEnvSchema = z.object({
     .or(z.literal(''))
     .optional()
     .transform((value) => (value === undefined || value === '' ? null : value)),
+  INSPIRATION_FEATURED_SLUG: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? null : value)),
 })
 
 const envSchema = baseEnvSchema

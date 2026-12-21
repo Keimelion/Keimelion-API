@@ -3,8 +3,10 @@ import { ITEM_STATUS_VALUES } from '../../enums/item-status.js'
 import { categorySummarySchema } from '../_shared/category-summary.js'
 import { imageDetailSchema } from '../_shared/image-detail.js'
 import { itemSourceDetailSchema } from '../_shared/item-detail.js'
+import { priceRangeSchema } from '../_shared/price-range.js'
 import { tagSummarySchema } from '../_shared/tag-summary.js'
 import { isoDateSchema, isoDateTimeSchema } from '../_shared/timestamp.js'
+import { occasionTypeSummarySchema } from '../occasion-types/list-occasion-types.js'
 
 export const publicUserSummarySchema = z.object({
   id: z.guid(),
@@ -57,8 +59,12 @@ export const publicListDetailSchema = z.object({
   slug: z.string(),
   description: z.string().nullable(),
   occasionTypeId: z.guid().nullable(),
+  occasionType: occasionTypeSummarySchema.nullable(),
   eventDate: isoDateSchema.nullable(),
   isInspiration: z.boolean(),
+  itemCount: z.number().int().nonnegative(),
+  cover: imageDetailSchema.nullable(),
+  priceRange: priceRangeSchema.nullable(),
   owner: publicUserSummarySchema.nullable(),
   tags: z.array(tagSummarySchema),
   items: z.array(publicListItemDetailSchema),

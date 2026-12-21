@@ -1,0 +1,13 @@
+ALTER TABLE "occasion_type_translations" ADD COLUMN "intro" text;--> statement-breakpoint
+ALTER TABLE "occasion_type_translations" ADD CONSTRAINT "intro_non_empty_check" CHECK (char_length("occasion_type_translations"."intro") >= 1);--> statement-breakpoint
+-- Written by hand: the seed never runs in production, so the first French intros ship with the column.
+UPDATE "occasion_type_translations" SET "intro" = "intros"."intro"
+FROM "occasion_types", (VALUES
+	('birth', E'Une liste de naissance aide vos proches à offrir ce qui vous servira vraiment, au lieu du cinquième pyjama en taille naissance. Les listes ci-dessous ont été composées cadeau par cadeau : l''essentiel des premiers mois, des idées responsables, et quelques attentions pour les parents.\n\nParcourez-les telles quelles, piochez quelques cadeaux, ou reprenez une liste entière pour démarrer la vôtre en deux minutes. Vos invités réservent sans créer de compte, et la surprise reste entière.'),
+	('wedding', E'Une liste de mariage dit à vos invités ce qui vous ferait vraiment plaisir, qu''il s''agisse de belle vaisselle ou de tout autre chose. Les listes ci-dessous ont été composées cadeau par cadeau : la table des grands jours, le voyage de noces, et des idées pour les couples déjà bien équipés.\n\nParcourez-les telles quelles, piochez quelques cadeaux, ou reprenez une liste entière pour démarrer la vôtre. Vos invités réservent sans créer de compte, et personne n''offre deux fois la même chose.'),
+	('birthday', E'Une liste d''anniversaire évite les cadeaux en double et les « je ne sais pas quoi t''offrir ». Les listes ci-dessous ont été composées cadeau par cadeau : des idées pour un âge rond, pour les petits budgets, et pour les personnes qui ont déjà tout.\n\nParcourez-les telles quelles, piochez quelques cadeaux, ou reprenez une liste entière pour démarrer la vôtre. Vos proches réservent sans créer de compte, et la surprise reste entière.'),
+	('first-apartment', E'Une liste de crémaillère aide vos proches à équiper votre nouveau chez-vous sans vous offrir une troisième bouilloire. Les listes ci-dessous ont été composées cadeau par cadeau : la cuisine de base, de quoi recevoir dès le premier soir, et quelques plantes pour réchauffer les lieux.\n\nParcourez-les telles quelles, piochez quelques cadeaux, ou reprenez une liste entière pour démarrer la vôtre. Vos invités réservent sans créer de compte, et chacun trouve un cadeau à son budget.')
+) AS "intros" ("slug", "intro")
+WHERE "occasion_types"."id" = "occasion_type_translations"."occasion_type_id"
+	AND "occasion_types"."slug" = "intros"."slug"
+	AND "occasion_type_translations"."locale" = 'fr';

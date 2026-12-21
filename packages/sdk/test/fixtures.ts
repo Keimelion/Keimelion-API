@@ -15,6 +15,7 @@ import type {
 } from '../src/schemas/_shared/list-member.js'
 import type { ReceivedInviteSummaryInput } from '../src/schemas/collaborators/received-invite.js'
 import type { InspirationListSummaryInput } from '../src/schemas/public/list-inspiration-lists.js'
+import type { InspirationOccasionSummaryInput } from '../src/schemas/public/list-inspiration-occasions.js'
 import type { ReservationDetailInput } from '../src/schemas/_shared/reservation-detail.js'
 import type { ReportDetailInput } from '../src/schemas/reports/report-detail.js'
 import type { ShopSummaryInput } from '../src/schemas/_shared/shop-summary.js'
@@ -204,7 +205,21 @@ export function buildInspirationListSummaryWire(): InspirationListSummaryInput {
     occasionType: { id: ID, slug: 'birthday', label: 'Birthday', emoji: null },
     itemCount: 3,
     cover: buildImageDetailWire(),
+    priceRange: { min: '12.00', max: '140.00', currency: 'EUR' },
+    tags: [buildTagSummaryWire()],
     ...TIMESTAMPS,
+  }
+}
+
+export function buildInspirationOccasionSummaryWire(): InspirationOccasionSummaryInput {
+  return {
+    id: ID,
+    slug: 'birthday',
+    label: 'Birthday',
+    emoji: null,
+    intro: 'Ideas for every age.',
+    listCount: 7,
+    updatedAt: UPDATED_AT_ISO,
   }
 }
 

@@ -13,7 +13,7 @@ import type { RecordedRequest } from './fetch-mock.js'
 
 const BASE_URL = 'https://api.example.com'
 const TOKEN = 'jwt-token'
-const USER_FACING_ENDPOINT_COUNT = 47
+const USER_FACING_ENDPOINT_COUNT = 49
 const ADMIN_ENDPOINT_COUNT = 51
 const EXPORT_ENDPOINT = 'GET /v1/users/me/export'
 const NOT_FOUND_BODY = { message: 'Resource not found', code: ErrorCode.NOT_FOUND, metadata: {} }
@@ -106,7 +106,7 @@ describe.each(
 })
 
 describe('endpoint inventory', () => {
-  it('covers the 47 user-facing and 51 admin endpoints exactly once', () => {
+  it('covers the 49 user-facing and 51 admin endpoints exactly once', () => {
     const userFacing = new Set([
       ...USER_FACING_CASES.map((testCase) => testCase.id),
       EXPORT_ENDPOINT,

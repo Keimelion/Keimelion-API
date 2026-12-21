@@ -57,6 +57,7 @@ export function findListWithOwnerBySlug(slug: string): Promise<ListRowWithOwner 
 
 export const PUBLIC_LIST_HYDRATION = {
   ...LIST_WITH_OWNER,
+  occasionType: { with: { translations: true } },
   listItems: {
     orderBy: LIST_ITEMS_DISPLAY_ORDER,
     extras: reservedTotalExtras,
