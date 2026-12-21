@@ -30,7 +30,6 @@ import {
   INSPIRATION_LIST_NOT_RESERVABLE_MESSAGE,
   REPORT_TARGET_NOT_FOUND_MESSAGE,
   REPORT_NOT_FOUND_MESSAGE,
-  STAFF_INVITATION_NOT_STAFF_ACCOUNT_MESSAGE,
   STAFF_INVITATION_NOT_PENDING_MESSAGE,
 } from '@keimelion/sdk/schemas'
 import type { ServiceResult } from '../types/service.js'
@@ -182,10 +181,6 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     message: REPORT_TARGET_NOT_FOUND_MESSAGE,
   },
   REPORT_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: REPORT_NOT_FOUND_MESSAGE },
-  STAFF_INVITATION_NOT_STAFF_ACCOUNT: {
-    status: HttpStatus.UNPROCESSABLE_ENTITY,
-    message: STAFF_INVITATION_NOT_STAFF_ACCOUNT_MESSAGE,
-  },
   STAFF_INVITATION_NOT_PENDING: {
     status: HttpStatus.CONFLICT,
     message: STAFF_INVITATION_NOT_PENDING_MESSAGE,

@@ -21,6 +21,7 @@ import {
   adminUsersListResponseSchema,
   adminUsersResendInvitationResponseSchema,
   adminUsersUpdateResponseSchema,
+  adminUsersVerifyEmailResponseSchema,
   messageResponseSchema,
 } from '@keimelion/sdk/schemas'
 import { extensionCodes } from '../../../db/entities/extension-codes/extension-codes.schema.js'
@@ -36,13 +37,9 @@ vi.mock('../../../shared/utils/logger.js', () => ({
 vi.mock('../../../shared/mail/mail.sender.js', () => ({ sendMail: vi.fn() }))
 
 const BACKOFFICE_URL = 'https://backoffice.keimelion.test'
+const WEB_APP_URL = 'https://app.keimelion.test'
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
 const ONE_MINUTE_MS = 60 * 1000
-
-interface ValidationErrorBody {
-  code: string
-  metadata: { issues: { path: string }[] }
-}
 
 interface SentMail {
   to: string
@@ -672,7 +669,7 @@ describe('PATCH /v1/admin/users/:id', () => {
     expect(body.user.role).toBe('moderator')
   })
 
-  it('returns 400 INVALID_OPERATION when demoting a staff account whose invitation is pending', async () => {
+  it('returns 200 when demoting a staff account whose invitation is pending to user', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     const invitedStaff = {
       ...TARGET_USER,
@@ -680,8 +677,23 @@ describe('PATCH /v1/admin/users/:id', () => {
       activatedAt: null,
       userStatus: 'invited' as const,
     }
+    const demotedUser = { ...invitedStaff, role: 'user' as const }
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(invitedStaff)
+    vi.mocked(db.transaction).mockImplementationOnce(async (callback) => {
+      const tx = {
+        update: vi.fn().mockReturnValueOnce({
+          set: vi.fn().mockReturnValueOnce({
+            where: vi.fn().mockReturnValueOnce({
+              returning: vi.fn().mockResolvedValueOnce([demotedUser]),
+            }),
+          }),
+        }),
+        delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      }
+      return callback(tx as never)
+    })
+    mockReservationCountForUser()
 
     const response = await apiRequest(`/v1/admin/users/${TARGET_USER.id}`, {
       method: 'PATCH',
@@ -689,10 +701,10 @@ describe('PATCH /v1/admin/users/:id', () => {
       body: { role: 'user' },
     })
 
-    const body = (await response.json()) as { code: string }
-    expect(response.status).toBe(400)
-    expect(body.code).toBe('INVALID_OPERATION')
-    expect(db.transaction).not.toHaveBeenCalled()
+    const body = adminUsersUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.user.role).toBe('user')
+    expect(body.user.status).toBe('invited')
   })
 
   it('returns 422 when avatarUrl is sent (avatars are upload-only)', async () => {
@@ -1233,9 +1245,29 @@ describe('POST /v1/admin/users', () => {
     expect(vi.mocked(logger.warn)).toHaveBeenCalledOnce()
   })
 
-  it('returns 422 on the role when it is user: regular users only come from public registration', async () => {
+  it('logs at info level for the user role', async () => {
     const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    mockInsertUser()
+
+    await apiRequest('/v1/admin/users', {
+      method: 'POST',
+      token,
+      body: { email: 'new@example.com', role: 'user' },
+    })
+
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_create_user', role: 'user' }),
+    )
+    expect(vi.mocked(logger.warn)).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_create_user' }),
+    )
+  })
+
+  it('sends the user a French invitation with the web app set-password link', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    mockInsertUser()
 
     const response = await apiRequest('/v1/admin/users', {
       method: 'POST',
@@ -1243,12 +1275,16 @@ describe('POST /v1/admin/users', () => {
       body: { email: 'new@example.com', role: 'user' },
     })
 
-    const body = (await response.json()) as ValidationErrorBody
-    expect(response.status).toBe(422)
-    expect(body.code).toBe(ErrorCode.UNPROCESSABLE_ENTITY)
-    expect(body.metadata.issues.map((issue) => issue.path)).toEqual(['role'])
-    expect(db.insert).not.toHaveBeenCalled()
-    expect(sendMail).not.toHaveBeenCalled()
+    const body = (await response.json()) as { passwordResetToken: string }
+    const mail = await waitForSentMail()
+    const setPasswordUrl = `${WEB_APP_URL}/auth/reset-password#token=${body.passwordResetToken}`
+    expect(response.status).toBe(201)
+    expect(mail.to).toBe('new@example.com')
+    expect(mail.subject).toBe('Votre compte Keimêlion est prêt')
+    expect(mail.html).toContain(`href="${setPasswordUrl}"`)
+    expect(mail.html).not.toContain(BACKOFFICE_URL)
+    expect(mail.text).toContain("vous a créé un compte avec l'adresse new@example.com.")
+    expect(mail.text).toContain("Ce lien est valable 24 heures et ne fonctionne qu'une seule fois.")
   })
 
   it.each([
@@ -1333,7 +1369,7 @@ describe('POST /v1/admin/users', () => {
     expect(response.status).toBe(201)
     await vi.waitFor(() => {
       expect(logger.warn).toHaveBeenCalledWith({
-        event: 'admin_staff_invitation_email_failed',
+        event: 'admin_invitation_email_failed',
         reason: 'provider_error',
       })
     })
@@ -1618,7 +1654,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     )
   })
 
-  it('renews the token only while the staff invitation is still pending', async () => {
+  it('renews the token only while the invitation is still pending', async () => {
     const { where } = mockSuccessfulRenewal()
 
     await postResend()
@@ -1638,7 +1674,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     expect(logger.warn).toHaveBeenCalledWith({
       adminId: ADMIN_USER.id,
       targetUserId: PENDING_STAFF.id,
-      action: 'admin_resend_staff_invitation',
+      action: 'admin_resend_invitation',
       role: 'moderator',
     })
     expect(logs).not.toContain(emailedToken)
@@ -1654,7 +1690,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     expect(response.status).toBe(200)
     await vi.waitFor(() => {
       expect(logger.warn).toHaveBeenCalledWith({
-        event: 'admin_staff_invitation_email_failed',
+        event: 'admin_invitation_email_failed',
         reason: 'provider_error',
       })
     })
@@ -1689,16 +1725,20 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     expect(sendMail).not.toHaveBeenCalled()
   })
 
-  it('returns 422 STAFF_INVITATION_NOT_STAFF_ACCOUNT for a regular user, without touching the token', async () => {
-    mockTargetUser({ ...TARGET_USER, avatarImage: null })
+  it('sends an invited regular user the invitation with a new web app link', async () => {
+    const pendingUser = { ...PENDING_STAFF, role: 'user' as const }
+    mockTargetUser(pendingUser)
+    mockTokenRenewal([{ ...pendingUser, passwordResetTokenHash: 'new-token-hash' }])
 
-    const response = await postResend(`/v1/admin/users/${TARGET_USER.id}/resend-invitation`)
+    const response = await postResend()
 
-    const body = (await response.json()) as { code: string }
-    expect(response.status).toBe(422)
-    expect(body.code).toBe(ErrorCode.STAFF_INVITATION_NOT_STAFF_ACCOUNT)
-    expect(db.update).not.toHaveBeenCalled()
-    expect(sendMail).not.toHaveBeenCalled()
+    const rawBody = (await response.json()) as { passwordResetToken: string }
+    const mail = await waitForSentMail()
+    expect(response.status).toBe(200)
+    expect(mail.subject).toBe('Votre compte Keimêlion est prêt')
+    expect(mail.html).toContain(
+      `href="${WEB_APP_URL}/auth/reset-password#token=${rawBody.passwordResetToken}"`,
+    )
   })
 
   it('returns 404 when the user does not exist', async () => {
@@ -1734,5 +1774,113 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     const response = await apiRequest(RESEND_PATH, { method: 'POST' })
 
     expect(response.status).toBe(401)
+  })
+})
+
+describe('POST /v1/admin/users/:id/verify-email', () => {
+  const VERIFY_PATH = `/v1/admin/users/${TARGET_USER.id}/verify-email`
+  const UNVERIFIED_USER = { ...TARGET_USER, userStatus: 'unverified' as const, avatarImage: null }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  function mockTargetUser(target: unknown): void {
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(target as never)
+  }
+
+  function mockVerification(verifiedRows: unknown[]): {
+    set: ReturnType<typeof vi.fn>
+    where: ReturnType<typeof vi.fn>
+  } {
+    const where = vi
+      .fn()
+      .mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce(verifiedRows) })
+    const set = vi.fn().mockReturnValueOnce({ where })
+    vi.mocked(db.update).mockReturnValueOnce({ set } as never)
+    return { set, where }
+  }
+
+  async function postVerify(path = VERIFY_PATH): Promise<Response> {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    return apiRequest(path, { method: 'POST', token })
+  }
+
+  it('returns 200 with the verified user and logs the action', async () => {
+    const verifiedAt = new Date('2024-02-01')
+    mockTargetUser(UNVERIFIED_USER)
+    mockReservationCountForUser(3)
+    mockVerification([{ ...UNVERIFIED_USER, emailVerifiedAt: verifiedAt, userStatus: 'active' }])
+
+    const response = await postVerify()
+
+    const body = adminUsersVerifyEmailResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.user.emailVerifiedAt).toEqual(verifiedAt)
+    expect(body.user.status).toBe('active')
+    expect(body.user.reservationsCount).toBe(3)
+    expect(logger.info).toHaveBeenCalledWith({
+      adminId: ADMIN_USER.id,
+      targetUserId: TARGET_USER.id,
+      action: 'admin_verify_user_email',
+    })
+  })
+
+  it('verifies only an unverified account and leaves lastActiveAt untouched', async () => {
+    mockTargetUser(UNVERIFIED_USER)
+    mockReservationCountForUser()
+    const { set, where } = mockVerification([
+      { ...UNVERIFIED_USER, emailVerifiedAt: new Date(), userStatus: 'active' },
+    ])
+
+    await postVerify()
+
+    const condition = renderQuery(where.mock.calls[0]?.[0] as SQL)
+    const patch = set.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(condition.sql).toContain('"users"."email_verified_at" is null')
+    expect(patch.emailVerifiedAt).toBeInstanceOf(Date)
+    expect(patch).not.toHaveProperty('lastActiveAt')
+  })
+
+  it('returns 200 without writing when the email is already verified', async () => {
+    mockTargetUser({ ...TARGET_USER, emailVerifiedAt: new Date('2024-01-01'), avatarImage: null })
+    mockReservationCountForUser()
+
+    const response = await postVerify()
+
+    expect(response.status).toBe(200)
+    expect(db.update).not.toHaveBeenCalled()
+    expect(logger.info).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_verify_user_email' }),
+    )
+  })
+
+  it('returns 404 when the user does not exist', async () => {
+    mockTargetUser(undefined)
+
+    const response = await postVerify()
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(404)
+    expect(body.code).toBe(ErrorCode.NOT_FOUND)
+  })
+
+  it('returns 403 when the caller is not an admin', async () => {
+    const token = await generateTestToken(TARGET_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(TARGET_USER)
+
+    const response = await apiRequest(VERIFY_PATH, { method: 'POST', token })
+
+    expect(response.status).toBe(403)
+  })
+
+  it('returns 422 when id is not a UUID', async () => {
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(ADMIN_USER)
+
+    const response = await postVerify('/v1/admin/users/not-a-uuid/verify-email')
+
+    expect(response.status).toBe(422)
   })
 })

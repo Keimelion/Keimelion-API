@@ -6,7 +6,7 @@ import { getAuthUser } from '../../../../shared/middlewares/auth.js'
 import { adminOnly } from '../../../../shared/middlewares/admin-only.js'
 import { jsonResult } from '../../../../shared/utils/response.js'
 import type { FeatureRouter } from '../../../../shared/types/app.js'
-import { resendStaffInvitation } from '../admin-users.service.js'
+import { resendInvitation } from '../admin-users.service.js'
 
 export function mountResendInvitation(router: FeatureRouter): void {
   router.post(
@@ -17,7 +17,7 @@ export function mountResendInvitation(router: FeatureRouter): void {
     async (context) => {
       const admin = getAuthUser(context)
       const { id } = context.req.valid('param')
-      return jsonResult(context, await resendStaffInvitation(admin.id, id))
+      return jsonResult(context, await resendInvitation(admin.id, id))
     },
   )
 }

@@ -2,13 +2,14 @@ import { randomBytes } from 'crypto'
 import { db } from '../../../db/client.js'
 import { env } from '../../../config/env.js'
 import { buildPaginatedResponse } from '../../../shared/utils/pagination.js'
-import { ErrorCode, HttpStatus, UserStatuses } from '@keimelion/sdk/enums'
-import type { StaffRole } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
+import type { UserRole } from '@keimelion/sdk/enums'
 import type {
   AdminUsersCreateRequestParsed,
   AdminUsersCreateResponseParsed,
   AdminUsersResendInvitationResponseParsed,
   AdminUsersUpdateRequestParsed,
+  AdminUsersVerifyEmailResponseParsed,
   PaginatedResponse,
 } from '@keimelion/sdk/schemas'
 import { NodeEnvs } from '../../../shared/enums/node-env.js'
@@ -26,7 +27,8 @@ import {
   countUsers,
   adminUpdateUser,
   adminInsertUser,
-  renewStaffInvitationToken,
+  adminMarkEmailAsVerified,
+  renewInvitationToken,
 } from './admin-users.repository.js'
 import {
   findUserById,
@@ -37,6 +39,7 @@ import { revokeAllUserSessions } from '../../../shared/db/user-sessions.js'
 import { cleanupReplacedImage } from '../../uploads/images.service.js'
 import { toAdminUser } from './admin-users.mapper.js'
 import { buildStaffInvitationEmail } from './emails/staff-invitation.email.js'
+import { buildUserInvitationEmail } from './emails/user-invitation.email.js'
 import {
   countReservationsByUserIds,
   countReservationsForUser,
@@ -45,21 +48,22 @@ import { AdminAction } from '../admin.enums.js'
 import type { AdminUser } from './admin-users.mapper.js'
 import type { User } from '../../../db/entities/users/users.schema.js'
 import type { ServiceResult } from '../../../shared/types/service.js'
+import type { RenderedEmail } from '../../../shared/mail/shell/email-shell.js'
 import type { ListUsersInput } from './endpoints/list-users.js'
 
-const STAFF_INVITATION_VALIDITY_HOURS = 24
+const INVITATION_VALIDITY_HOURS = 24
 const PASSWORD_RESET_TOKEN_BYTE_LENGTH = 32
-const STAFF_INVITATION_EMAIL_FAILED_EVENT = 'admin_staff_invitation_email_failed'
+const INVITATION_EMAIL_FAILED_EVENT = 'admin_invitation_email_failed'
 
-interface StaffInvitationToken {
+interface InvitationToken {
   rawToken: string
   hashedToken: string
   expiresAt: Date
 }
 
-interface StaffInvitationRecipient {
+interface InvitationRecipient {
   email: string
-  role: StaffRole
+  role: UserRole
 }
 
 // Outside production the raw token is returned so the set-password flow can be tested end to end
@@ -71,7 +75,7 @@ export async function createUser(
   adminId: string,
   input: AdminUsersCreateRequestParsed,
 ): Promise<ServiceResult<AdminUsersCreateResponseParsed & DevPasswordResetToken>> {
-  const invitationToken = generateStaffInvitationToken()
+  const invitationToken = generateInvitationToken()
   const rawPassword = randomBytes(PASSWORD_RESET_TOKEN_BYTE_LENGTH).toString('hex')
   const passwordHash = await hashPassword(rawPassword)
 
@@ -93,7 +97,7 @@ export async function createUser(
   const createdUser = toAdminUser({ ...outcome.row, avatarImage: null }, 0)
 
   logAdminUserCreation(adminId, createdUser.id, input.role)
-  sendStaffInvitationEmail(input, invitationToken.rawToken)
+  sendInvitationEmail(input, invitationToken.rawToken)
 
   return {
     data: { user: createdUser, ...exposeTokenOutsideProduction(invitationToken.rawToken) },
@@ -101,18 +105,16 @@ export async function createUser(
   }
 }
 
-export async function resendStaffInvitation(
+export async function resendInvitation(
   adminId: string,
   targetUserId: string,
 ): Promise<ServiceResult<AdminUsersResendInvitationResponseParsed & DevPasswordResetToken>> {
   const targetUser = await findUserByIdWithAvatar(targetUserId)
 
   if (!targetUser) return serviceError(ErrorCode.NOT_FOUND)
-  if (!isStaffRole(targetUser.role))
-    return serviceError(ErrorCode.STAFF_INVITATION_NOT_STAFF_ACCOUNT)
 
-  const invitationToken = generateStaffInvitationToken()
-  const renewedUser = await renewStaffInvitationToken(targetUserId, {
+  const invitationToken = generateInvitationToken()
+  const renewedUser = await renewInvitationToken(targetUserId, {
     passwordResetTokenHash: invitationToken.hashedToken,
     passwordResetTokenExpiresAt: invitationToken.expiresAt,
   })
@@ -122,13 +124,10 @@ export async function resendStaffInvitation(
   logger.warn({
     adminId,
     targetUserId,
-    action: AdminAction.RESEND_STAFF_INVITATION,
+    action: AdminAction.RESEND_INVITATION,
     role: targetUser.role,
   })
-  sendStaffInvitationEmail(
-    { email: renewedUser.email, role: targetUser.role },
-    invitationToken.rawToken,
-  )
+  sendInvitationEmail({ email: renewedUser.email, role: targetUser.role }, invitationToken.rawToken)
 
   // An invited account never signed in: it holds no reservation
   const user = toAdminUser({ ...renewedUser, avatarImage: targetUser.avatarImage }, 0)
@@ -185,13 +184,6 @@ export async function updateUser(
     return serviceError(ErrorCode.NOT_FOUND)
   }
 
-  // A pending invitation is a staff invitation: it would otherwise stay invited with no way out
-  const isDemotingInvitedStaff =
-    targetUser.userStatus === UserStatuses.INVITED &&
-    input.role !== undefined &&
-    !isStaffRole(input.role)
-  if (isDemotingInvitedStaff) return serviceError(ErrorCode.INVALID_OPERATION)
-
   const shouldRevoke = input.role !== undefined && input.role !== targetUser.role
 
   let updatedRow: User | undefined
@@ -229,6 +221,28 @@ export async function updateUser(
   return { data: { user: updatedUser }, httpStatus: HttpStatus.OK }
 }
 
+export async function verifyUserEmail(
+  adminId: string,
+  targetUserId: string,
+): Promise<ServiceResult<AdminUsersVerifyEmailResponseParsed>> {
+  const targetUser = await findUserByIdWithAvatar(targetUserId)
+
+  if (!targetUser) return serviceError(ErrorCode.NOT_FOUND)
+
+  const reservationsCount = await countReservationsForUser(targetUserId)
+
+  if (targetUser.emailVerifiedAt !== null) {
+    return { data: { user: toAdminUser(targetUser, reservationsCount) }, httpStatus: HttpStatus.OK }
+  }
+
+  const verifiedRow = await adminMarkEmailAsVerified(targetUserId)
+  const user = verifiedRow ? { ...verifiedRow, avatarImage: targetUser.avatarImage } : targetUser
+
+  logger.info({ adminId, targetUserId, action: AdminAction.VERIFY_USER_EMAIL })
+
+  return { data: { user: toAdminUser(user, reservationsCount) }, httpStatus: HttpStatus.OK }
+}
+
 export async function deleteUser(
   adminId: string,
   targetUserId: string,
@@ -254,17 +268,22 @@ export async function deleteUser(
   return { data: { message: 'User deleted successfully' }, httpStatus: HttpStatus.OK }
 }
 
-// Every created account is a staff account: always a warning, so privilege grants stand out
-function logAdminUserCreation(adminId: string, targetUserId: string, role: StaffRole): void {
-  logger.warn({ adminId, targetUserId, action: AdminAction.CREATE_USER, role })
+// A staff account is a privilege grant: logged as a warning so it stands out
+function logAdminUserCreation(adminId: string, targetUserId: string, role: UserRole): void {
+  const entry = { adminId, targetUserId, action: AdminAction.CREATE_USER, role }
+  if (isStaffRole(role)) {
+    logger.warn(entry)
+    return
+  }
+  logger.info(entry)
 }
 
-function generateStaffInvitationToken(): StaffInvitationToken {
+function generateInvitationToken(): InvitationToken {
   const rawToken = randomBytes(PASSWORD_RESET_TOKEN_BYTE_LENGTH).toString('hex')
   return {
     rawToken,
     hashedToken: hashSha256Hex(rawToken),
-    expiresAt: new Date(Date.now() + STAFF_INVITATION_VALIDITY_HOURS * ONE_HOUR_MS),
+    expiresAt: new Date(Date.now() + INVITATION_VALIDITY_HOURS * ONE_HOUR_MS),
   }
 }
 
@@ -273,18 +292,25 @@ function exposeTokenOutsideProduction(rawToken: string): DevPasswordResetToken {
 }
 
 // The recipient's language is unknown: the invitation goes out in the default email locale
-function sendStaffInvitationEmail(
-  recipient: StaffInvitationRecipient,
-  setPasswordToken: string,
-): void {
-  sendMailInBackground(STAFF_INVITATION_EMAIL_FAILED_EVENT, () => ({
+function sendInvitationEmail(recipient: InvitationRecipient, setPasswordToken: string): void {
+  sendMailInBackground(INVITATION_EMAIL_FAILED_EVENT, () => ({
     to: recipient.email,
-    ...buildStaffInvitationEmail({
-      locale: EMAIL_DEFAULT_LOCALE,
-      role: recipient.role,
-      email: recipient.email,
-      setPasswordToken,
-      validityHours: STAFF_INVITATION_VALIDITY_HOURS,
-    }),
+    ...buildInvitationEmail(recipient, setPasswordToken),
   }))
+}
+
+// Staff accounts sign in on the Backoffice, regular accounts on the web app
+function buildInvitationEmail(
+  recipient: InvitationRecipient,
+  setPasswordToken: string,
+): RenderedEmail {
+  const content = {
+    locale: EMAIL_DEFAULT_LOCALE,
+    email: recipient.email,
+    setPasswordToken,
+    validityHours: INVITATION_VALIDITY_HOURS,
+  }
+  if (isStaffRole(recipient.role))
+    return buildStaffInvitationEmail({ ...content, role: recipient.role })
+  return buildUserInvitationEmail(content)
 }
