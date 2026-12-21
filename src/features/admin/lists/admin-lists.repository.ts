@@ -8,6 +8,7 @@ import { listItems } from '../../../db/entities/list-items/list-items.schema.js'
 import { itemSources } from '../../../db/entities/item-sources/item-sources.schema.js'
 import { currencies } from '../../../db/entities/currencies/currencies.schema.js'
 import { reservations } from '../../../db/entities/reservations/reservations.schema.js'
+import { users } from '../../../db/entities/users/users.schema.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { SupportedCurrency, UserRole } from '@keimelion/sdk/enums'
@@ -162,16 +163,19 @@ export async function findListIdsByOwnerUserId(ownerUserId: string): Promise<str
   return rows.map((row) => row.listId)
 }
 
-export async function findListOwnerRole(
+// FOR SHARE on the owner: a concurrent role change, which unpublishes the owner's lists, waits for
+// this transaction, or this read waits for it and sees the new role.
+export async function lockListOwnerRole(
   listId: string,
   tx: DbTransaction,
 ): Promise<UserRole | null> {
-  const ownerMembership = await tx.query.listUsers.findFirst({
-    where: and(eq(listUsers.listId, listId), eq(listUsers.role, ListUserRoles.OWNER)),
-    columns: { userId: true },
-    with: { user: { columns: { role: true } } },
-  })
-  return ownerMembership?.user.role ?? null
+  const [owner] = await tx
+    .select({ role: users.role })
+    .from(listUsers)
+    .innerJoin(users, eq(users.id, listUsers.userId))
+    .where(and(eq(listUsers.listId, listId), eq(listUsers.role, ListUserRoles.OWNER)))
+    .for('share', { of: users })
+  return owner?.role ?? null
 }
 
 export async function hasListReservations(listId: string, tx: DbTransaction): Promise<boolean> {

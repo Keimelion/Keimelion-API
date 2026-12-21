@@ -1,82 +1,64 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { ListUserRoles, UserRoles } from '@keimelion/sdk/enums'
-import type { ListUserRole, UserRole } from '@keimelion/sdk/enums'
-import { env } from '../../config/env.js'
+import { describe, expect, it } from 'vitest'
+import { ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
+import type { ListUserRole, ListVisibility } from '@keimelion/sdk/enums'
 import { findInspirationCreator, isInspirationList } from './list.js'
-import type { InspirationOwner } from './list.js'
+import type { AccountState } from './user.js'
 
 const OWNER_ID = '00000000-0000-0000-0000-000000000001'
 const EDITOR_ID = '00000000-0000-0000-0000-000000000002'
-const OFFICIAL_ID = '00000000-0000-0000-0000-0000000000a1'
 const ACTION_DATE = new Date('2026-12-01')
 
-interface OwnerRow extends InspirationOwner {
+interface OwnerRow extends AccountState {
   id: string
 }
 
-function buildOwner(role: UserRole, overrides: Partial<OwnerRow> = {}): OwnerRow {
-  return { id: OWNER_ID, role, deletedAt: null, bannedAt: null, ...overrides }
+const ACTIVE_OWNER: OwnerRow = { id: OWNER_ID, deletedAt: null, bannedAt: null }
+
+interface ListFields {
+  visibility?: ListVisibility
+  isInspiration?: boolean
+  owner?: OwnerRow
 }
 
-function buildList(
-  owner: OwnerRow,
-  isInspiration: boolean,
-): {
+function buildList(fields: ListFields = {}): {
+  visibility: ListVisibility
   isInspiration: boolean
   listUsers: { userId: string; role: ListUserRole; user: OwnerRow }[]
 } {
+  const owner = fields.owner ?? ACTIVE_OWNER
   return {
-    isInspiration,
+    visibility: fields.visibility ?? ListVisibilities.PUBLIC,
+    isInspiration: fields.isInspiration ?? true,
     listUsers: [
       { userId: owner.id, role: ListUserRoles.OWNER, user: owner },
-      {
-        userId: EDITOR_ID,
-        role: ListUserRoles.EDITOR,
-        user: buildOwner(UserRoles.CREATOR, { id: EDITOR_ID }),
-      },
+      { userId: EDITOR_ID, role: ListUserRoles.EDITOR, user: { ...ACTIVE_OWNER, id: EDITOR_ID } },
     ],
   }
 }
 
 describe('inspiration lists', () => {
-  afterEach(() => {
-    env.INSPIRATION_OWNER_USER_ID = null
-  })
-
-  it('treats a published list of an active creator as an inspiration list with its creator', () => {
-    const owner = buildOwner(UserRoles.CREATOR)
-    const list = buildList(owner, true)
+  it('treats a published public list of an active owner as an inspiration list, owner as creator', () => {
+    const list = buildList()
 
     expect(isInspirationList(list)).toBe(true)
-    expect(findInspirationCreator(list)).toBe(owner)
+    expect(findInspirationCreator(list)).toBe(ACTIVE_OWNER)
   })
 
   it.each([
-    { case: 'not published', owner: buildOwner(UserRoles.CREATOR), isInspiration: false },
-    { case: 'owned by a regular user', owner: buildOwner(UserRoles.USER), isInspiration: true },
-    { case: 'owned by an admin', owner: buildOwner(UserRoles.ADMIN), isInspiration: true },
+    { case: 'not published', fields: { isInspiration: false } },
+    { case: 'private', fields: { visibility: ListVisibilities.PRIVATE } },
     {
-      case: 'owned by a banned creator',
-      owner: buildOwner(UserRoles.CREATOR, { bannedAt: ACTION_DATE }),
-      isInspiration: true,
+      case: 'owned by a banned account',
+      fields: { owner: { ...ACTIVE_OWNER, bannedAt: ACTION_DATE } },
     },
     {
-      case: 'owned by a deleted creator',
-      owner: buildOwner(UserRoles.CREATOR, { deletedAt: ACTION_DATE }),
-      isInspiration: true,
+      case: 'owned by a deleted account',
+      fields: { owner: { ...ACTIVE_OWNER, deletedAt: ACTION_DATE } },
     },
-  ])('does not treat a list $case as an inspiration list', ({ owner, isInspiration }) => {
-    const list = buildList(owner, isInspiration)
+  ])('does not treat a list $case as an inspiration list', ({ fields }) => {
+    const list = buildList(fields)
 
     expect(isInspirationList(list)).toBe(false)
     expect(findInspirationCreator(list)).toBeNull()
-  })
-
-  it('ignores the column on a list of the official account, which has no creator', () => {
-    env.INSPIRATION_OWNER_USER_ID = OFFICIAL_ID
-    const official = buildOwner(UserRoles.CREATOR, { id: OFFICIAL_ID })
-
-    expect(isInspirationList(buildList(official, false))).toBe(true)
-    expect(findInspirationCreator(buildList(official, true))).toBeNull()
   })
 })

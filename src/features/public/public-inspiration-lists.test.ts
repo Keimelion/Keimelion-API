@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { env } from '../../config/env.js'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { makeAdminUser } from '../../shared/test/fixtures/users.js'
@@ -8,7 +7,7 @@ import type { Image } from '../../db/entities/images/images.schema.js'
 import type { InspirationListRow, InspirationOwnerRow } from '../../shared/types/list.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 
-const INSPIRATION_OWNER_ID = '00000000-0000-0000-0000-0000000000a1'
+const KEIMELION_ID = '00000000-0000-0000-0000-0000000000a1'
 const LIST_ID = '00000000-0000-0000-0000-000000000010'
 const OCCASION_TYPE_ID = '00000000-0000-0000-0000-000000000060'
 const IMAGE_ID = '00000000-0000-0000-0000-000000000070'
@@ -16,9 +15,9 @@ const CREATOR_ID = '00000000-0000-0000-0000-0000000000c1'
 const CREATOR_LIST_ID = '00000000-0000-0000-0000-000000000011'
 const ENDPOINT = '/v1/public/inspiration-lists'
 
-const INSPIRATION_OWNER = makeAdminUser({
-  id: INSPIRATION_OWNER_ID,
-  role: 'user',
+const KEIMELION_ACCOUNT = makeAdminUser({
+  id: KEIMELION_ID,
+  role: 'creator',
   username: 'keimelion',
 })
 
@@ -32,7 +31,7 @@ const COVER_IMAGE: Image = {
   sizeBytes: 2048,
   width: 800,
   height: 600,
-  uploadedBy: INSPIRATION_OWNER_ID,
+  uploadedBy: KEIMELION_ID,
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
 }
@@ -70,13 +69,13 @@ const INSPIRATION_LIST_ROW: InspirationListRow = {
   slug: 'birthday-ideas-abc123',
   description: 'Gifts that always land',
   visibility: 'public',
-  isInspiration: false,
+  isInspiration: true,
   personalNote: null,
   eventDate: null,
   createdAt: new Date('2026-02-01'),
   updatedAt: new Date('2026-02-02'),
   occasionType: OCCASION_TYPE,
-  listUsers: [{ userId: INSPIRATION_OWNER_ID, role: 'owner', user: toOwnerRow(INSPIRATION_OWNER) }],
+  listUsers: [{ userId: KEIMELION_ID, role: 'owner', user: toOwnerRow(KEIMELION_ACCOUNT) }],
   listItems: [
     {
       id: '00000000-0000-0000-0000-000000000031',
@@ -114,7 +113,6 @@ function toOwnerRow(user: User): InspirationOwnerRow {
   return {
     id: user.id,
     username: user.username,
-    role: user.role,
     deletedAt: user.deletedAt,
     bannedAt: user.bannedAt,
     avatarImage: null,
@@ -128,14 +126,9 @@ function mockInspirationLists(rows: InspirationListRow[]): void {
 describe('GET /v1/public/inspiration-lists', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    env.INSPIRATION_OWNER_USER_ID = INSPIRATION_OWNER_ID
   })
 
-  afterEach(() => {
-    env.INSPIRATION_OWNER_USER_ID = null
-  })
-
-  it('returns the official and the creator inspiration lists as summaries', async () => {
+  it('returns the published lists as summaries, the Keimelion account as a creator like the others', async () => {
     mockInspirationLists([CREATOR_LIST_ROW, INSPIRATION_LIST_ROW])
 
     const response = await apiRequest(ENDPOINT)
@@ -149,7 +142,7 @@ describe('GET /v1/public/inspiration-lists', () => {
       title: 'Birthday ideas',
       description: 'Gifts that always land',
       personalNote: null,
-      creator: null,
+      creator: { id: KEIMELION_ID, username: 'keimelion', avatar: null },
       occasionType: { id: OCCASION_TYPE_ID, slug: 'birthday', label: 'Birthday', emoji: null },
       itemCount: 3,
     })
@@ -185,21 +178,10 @@ describe('GET /v1/public/inspiration-lists', () => {
       columns: { userId: true, role: true },
       with: {
         user: {
-          columns: { id: true, username: true, role: true, deletedAt: true, bannedAt: true },
+          columns: { id: true, username: true, deletedAt: true, bannedAt: true },
         },
       },
     })
-  })
-
-  it('still returns the creator lists when INSPIRATION_OWNER_USER_ID is unset', async () => {
-    env.INSPIRATION_OWNER_USER_ID = null
-    mockInspirationLists([CREATOR_LIST_ROW])
-
-    const response = await apiRequest(ENDPOINT)
-    const body = inspirationListsListResponseSchema.parse(await response.json())
-
-    expect(response.status).toBe(200)
-    expect(body.lists.map((list) => list.id)).toEqual([CREATOR_LIST_ID])
   })
 
   it('labels the occasion in the request language', async () => {

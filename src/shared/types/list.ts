@@ -4,13 +4,7 @@ import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schem
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
-import { env } from '../../config/env.js'
-import {
-  CONTRIBUTOR_ROLE_VALUES,
-  ListUserRoles,
-  ListVisibilities,
-  UserRoles,
-} from '@keimelion/sdk/enums'
+import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { isActiveAccount, toUserDetail } from './user.js'
 import { toTagPublic } from './tag.js'
@@ -64,32 +58,27 @@ export function isListOwner(
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
 }
 
-export type InspirationOwner = AccountState & Pick<User, 'role'>
-
-interface InspirationCandidate<TUser extends InspirationOwner> {
-  isInspiration: boolean
+interface InspirationCandidate<TUser extends AccountState> extends Pick<
+  List,
+  'visibility' | 'isInspiration'
+> {
   listUsers: readonly ListMembership<TUser | null>[]
 }
 
-// Mirrors the SQL of findInspirationLists: every list of the official account
-// (INSPIRATION_OWNER_USER_ID), and the lists an admin published for an active creator.
-export function isInspirationList(list: InspirationCandidate<InspirationOwner>): boolean {
-  return isOfficialInspirationList(list.listUsers) || findInspirationCreator(list) !== null
+// Mirrors the SQL of findInspirationLists: a public list an admin published, whose owner is active.
+// Only a creator's list can be published, and leaving the creator role unpublishes the lists.
+export function isInspirationList(list: InspirationCandidate<AccountState>): boolean {
+  return (
+    list.visibility === ListVisibilities.PUBLIC &&
+    list.isInspiration &&
+    hasActiveOwner(list.listUsers)
+  )
 }
 
-export function findInspirationCreator<TUser extends InspirationOwner>(
+export function findInspirationCreator<TUser extends AccountState>(
   list: InspirationCandidate<TUser>,
 ): TUser | null {
-  if (!list.isInspiration || isOfficialInspirationList(list.listUsers)) return null
-  const owner = findOwnerUser(list.listUsers)
-  if (owner?.role !== UserRoles.CREATOR || !isActiveAccount(owner)) return null
-  return owner
-}
-
-function isOfficialInspirationList(listUsers: readonly ListMembership<unknown>[]): boolean {
-  const officialOwnerUserId = env.INSPIRATION_OWNER_USER_ID
-  if (officialOwnerUserId === null) return false
-  return isListOwner(listUsers, officialOwnerUserId)
+  return isInspirationList(list) ? findOwnerUser(list.listUsers) : null
 }
 
 // The owner and the editors always see their list. Anyone else, viewers included, sees it only while it is public and its owner's
@@ -188,7 +177,7 @@ interface InspirationListItemRow {
   item: { id: string; image: Image | null }
 }
 
-export interface InspirationOwnerRow extends PublicUserRow, InspirationOwner {}
+export interface InspirationOwnerRow extends PublicUserRow, AccountState {}
 
 interface InspirationListUserRow {
   userId: string
@@ -213,7 +202,7 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
     occasionTypeId: row.occasionTypeId ?? null,
     eventDate: row.eventDate,
     personalNote: row.personalNote ?? null,
-    isInspiration: isInspirationList(row),
+    isInspiration: row.isInspiration,
     owner: ownerUser ? toPublicUserDetail(ownerUser) : null,
     creator: creator ? toPublicUserDetail(creator) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),

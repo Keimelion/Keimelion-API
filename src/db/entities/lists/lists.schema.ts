@@ -25,7 +25,8 @@ export const lists = pgTable(
     description: text('description'),
     visibility: listVisibilityEnum('visibility').notNull().default(ListVisibilities.PRIVATE),
     eventDate: date('event_date', { mode: 'string' }),
-    // Only read for a list owned by a creator: see isInspirationList
+    // Set by an admin on a creator list, reset when the owner leaves the creator role.
+    // See isInspirationList
     isInspiration: boolean('is_inspiration').notNull().default(false),
     personalNote: text('personal_note'),
     ...timestamps(),

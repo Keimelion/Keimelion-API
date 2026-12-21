@@ -29,7 +29,7 @@ import {
   findAdminListByIdWithOwner,
   findListAggregatesByIds,
   findListIdsByOwnerUserId,
-  findListOwnerRole,
+  lockListOwnerRole,
   hasListReservations,
 } from './admin-lists.repository.js'
 import {
@@ -225,7 +225,7 @@ async function findInspirationRefusal(
   listId: string,
   tx: DbTransaction,
 ): Promise<ErrorCode | null> {
-  const ownerRole = await findListOwnerRole(listId, tx)
+  const ownerRole = await lockListOwnerRole(listId, tx)
   if (ownerRole !== UserRoles.CREATOR) return ErrorCode.INSPIRATION_CREATOR_ONLY
   if (await hasListReservations(listId, tx)) return ErrorCode.INSPIRATION_LIST_HAS_RESERVATIONS
   return null

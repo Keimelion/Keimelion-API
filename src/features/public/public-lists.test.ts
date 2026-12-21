@@ -1,5 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { env } from '../../config/env.js'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { ItemStatuses } from '@keimelion/sdk/enums'
@@ -45,7 +44,7 @@ const PUBLIC_LIST_ROW = {
   description: 'A list to share',
   visibility: 'public' as const,
   isInspiration: false,
-  personalNote: null,
+  personalNote: null as string | null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
   listUsers: [
@@ -95,17 +94,11 @@ const PUBLIC_LIST_ROW = {
   ],
 }
 
-function buildCreatorListRow(
-  fields: { isInspiration: boolean; personalNote: string | null },
-  role: 'creator' | 'user' = 'creator',
-): typeof PUBLIC_LIST_ROW {
-  const [ownerMembership] = PUBLIC_LIST_ROW.listUsers
-  if (!ownerMembership) throw new Error('PUBLIC_LIST_ROW has no owner')
-  return {
-    ...PUBLIC_LIST_ROW,
-    ...fields,
-    listUsers: [{ ...ownerMembership, user: { ...OWNER_USER, role } }],
-  } as typeof PUBLIC_LIST_ROW
+function buildCreatorListRow(fields: {
+  isInspiration: boolean
+  personalNote: string | null
+}): typeof PUBLIC_LIST_ROW {
+  return { ...PUBLIC_LIST_ROW, ...fields }
 }
 
 interface PublicListResponse {
@@ -254,38 +247,7 @@ describe('GET /v1/public/lists/:slug', () => {
   })
 
   describe('inspiration flag', () => {
-    afterEach(() => {
-      env.INSPIRATION_OWNER_USER_ID = null
-    })
-
-    it('marks a list owned by the inspiration account as an inspiration list', async () => {
-      env.INSPIRATION_OWNER_USER_ID = OWNER_USER.id
-      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
-
-      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
-
-      expect(response.status).toBe(200)
-      expect(publicListsGetResponseSchema.parse(await response.json()).list).toMatchObject({
-        isInspiration: true,
-        creator: null,
-      })
-    })
-
-    it('ignores the column on a list of the inspiration account', async () => {
-      env.INSPIRATION_OWNER_USER_ID = OWNER_USER.id
-      vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce({
-        ...PUBLIC_LIST_ROW,
-        isInspiration: false,
-      })
-
-      const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
-
-      expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(
-        true,
-      )
-    })
-
-    it('marks a published creator list as an inspiration list and exposes its creator and note', async () => {
+    it('returns the stored flag and exposes the creator and note of a published list', async () => {
       vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
         buildCreatorListRow({ isInspiration: true, personalNote: 'My favourite gifts' }),
       )
@@ -302,16 +264,9 @@ describe('GET /v1/public/lists/:slug', () => {
       })
     })
 
-    it.each([
-      { case: 'not published', isInspiration: false, role: 'creator' as const },
-      {
-        case: 'owned by an account that is no longer a creator',
-        isInspiration: true,
-        role: 'user' as const,
-      },
-    ])('leaves a creator list out of inspiration when $case', async ({ isInspiration, role }) => {
+    it('returns the stored false flag and no creator for a list that is not published', async () => {
       vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
-        buildCreatorListRow({ isInspiration, personalNote: null }, role),
+        buildCreatorListRow({ isInspiration: false, personalNote: null }),
       )
 
       const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
@@ -322,23 +277,6 @@ describe('GET /v1/public/lists/:slug', () => {
         personalNote: null,
       })
     })
-
-    it.each([
-      { case: 'unset', inspirationOwnerUserId: null },
-      { case: 'another account', inspirationOwnerUserId: '00000000-0000-0000-0000-0000000000a1' },
-    ])(
-      'leaves the flag false when the inspiration account is $case',
-      async ({ inspirationOwnerUserId }) => {
-        env.INSPIRATION_OWNER_USER_ID = inspirationOwnerUserId
-        vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(PUBLIC_LIST_ROW)
-
-        const response = await apiRequest(`/v1/public/lists/${LIST_SLUG}`)
-
-        expect(publicListsGetResponseSchema.parse(await response.json()).list.isInspiration).toBe(
-          false,
-        )
-      },
-    )
   })
 
   it('returns 404 when the slug does not match any list', async () => {

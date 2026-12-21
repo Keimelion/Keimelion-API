@@ -864,11 +864,14 @@ describe('PATCH /v1/admin/lists/:id', () => {
   describe('inspiration and personal note', () => {
     const CREATOR_OWNER = { ...OWNER_USER, role: 'creator' as const }
 
-    function mockListOwnerRole(role: 'creator' | 'user' | 'admin'): void {
-      vi.mocked(db.query.listUsers.findFirst).mockResolvedValueOnce({
-        userId: OWNER_USER.id,
-        user: { role },
-      } as never)
+    function mockListOwnerRole(role: 'creator' | 'user' | 'admin'): Mock {
+      const lock = vi.fn(() => Promise.resolve([{ role }]))
+      const chain = { from: vi.fn(), innerJoin: vi.fn(), where: vi.fn(), for: lock }
+      chain.from.mockReturnValue(chain)
+      chain.innerJoin.mockReturnValue(chain)
+      chain.where.mockReturnValue(chain)
+      vi.mocked(db.select).mockReturnValueOnce(chain as never)
+      return lock
     }
 
     function mockListReservation(hasReservation: boolean): void {
@@ -930,18 +933,18 @@ describe('PATCH /v1/admin/lists/:id', () => {
       expect(db.delete).not.toHaveBeenCalled()
     })
 
-    it('reads the owner role and the reservations inside the write transaction', async () => {
+    it('locks the owner row while reading its role, inside the write transaction', async () => {
       mockFindListByIdWithOwner(LIST_ROW, CREATOR_OWNER)
-      mockListOwnerRole('creator')
+      const lock = mockListOwnerRole('creator')
       mockListReservation(true)
 
       await patchList({ isInspiration: true })
 
       const transactionOrder = vi.mocked(db.transaction).mock.invocationCallOrder[0] ?? 0
-      const ownerOrder =
-        vi.mocked(db.query.listUsers.findFirst).mock.invocationCallOrder[0] ?? Infinity
+      const ownerOrder = lock.mock.invocationCallOrder[0] ?? Infinity
       expect(db.transaction).toHaveBeenCalledTimes(1)
       expect(ownerOrder).toBeGreaterThan(transactionOrder)
+      expect(lock).toHaveBeenCalledWith('share', { of: expect.anything() as unknown })
     })
 
     it('always accepts isInspiration false, whoever the owner is', async () => {
@@ -955,7 +958,7 @@ describe('PATCH /v1/admin/lists/:id', () => {
         false,
       )
       expect(set).toHaveBeenCalledWith({ isInspiration: false })
-      expect(db.query.listUsers.findFirst).not.toHaveBeenCalled()
+      expect(db.select).not.toHaveBeenCalled()
       expect(db.query.reservations.findFirst).not.toHaveBeenCalled()
     })
 

@@ -250,6 +250,18 @@ To recompute right away instead of waiting for the hourly run, e.g. right after 
 npm run trending:compute
 ```
 
+## Inspiration lists
+
+`GET /v1/public/inspiration-lists` returns the public lists an admin published (`isInspiration`, `PATCH /v1/admin/lists/:id`) whose owner is active. Only a list owned by a `creator` can be published, and an account that leaves the `creator` role has its lists unpublished. The Keimêlion account is a creator like the others.
+
+One-off migration from the former `INSPIRATION_OWNER_USER_ID` (KEI-286): turn that account into a creator and publish its public lists. Idempotent; it fails if the account does not exist.
+
+```bash
+npm run inspiration:promote -- <account uuid>
+# in the API container (no src/, no tsx script):
+node dist/db/scripts/promote-inspiration-account.cli.js <account uuid>
+```
+
 ---
 
 ## Commit convention

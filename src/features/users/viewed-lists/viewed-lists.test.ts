@@ -1,11 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import type { SQL } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { ListUserRoles, ListVisibilities, UserRoles } from '@keimelion/sdk/enums'
 import type { ListUserRole, UserRole } from '@keimelion/sdk/enums'
 import { usersListViewedListsResponseSchema } from '@keimelion/sdk/schemas'
-import { env } from '../../../config/env.js'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
@@ -165,10 +164,6 @@ describe('GET /v1/users/me/viewed-lists', () => {
 })
 
 describe('PUT /v1/users/me/viewed-lists/:slug', () => {
-  afterEach(() => {
-    env.INSPIRATION_OWNER_USER_ID = null
-  })
-
   async function putViewedList(slug = SLUG): Promise<Response> {
     return apiRequest(`${BASE_PATH}/${slug}`, { method: 'PUT', token: await authenticate() })
   }
@@ -208,16 +203,6 @@ describe('PUT /v1/users/me/viewed-lists/:slug', () => {
   )
 
   it('answers 204 and records nothing for an inspiration list', async () => {
-    env.INSPIRATION_OWNER_USER_ID = OWNER_USER.id
-    vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(listRow([OWNER_MEMBER]) as never)
-
-    const response = await putViewedList()
-
-    expect(response.status).toBe(204)
-    expect(db.insert).not.toHaveBeenCalled()
-  })
-
-  it('answers 204 and records nothing for a creator list published to inspiration', async () => {
     const creatorMember = { ...OWNER_MEMBER, user: { ...OWNER_USER, role: UserRoles.CREATOR } }
     vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
       listRow([creatorMember], { isInspiration: true }) as never,

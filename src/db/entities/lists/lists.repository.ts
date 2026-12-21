@@ -1,11 +1,12 @@
 import type { DbTransaction } from '../../client.js'
-import { asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
-import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
+import { CONTRIBUTOR_ROLE_VALUES, ListVisibilities } from '@keimelion/sdk/enums'
 import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { listUsers } from '../list-users/list-users.schema.js'
+import { selectListIdsOwnedBy } from '../list-users/list-users.repository.js'
 import {
   LIST_ITEM_WITH_ITEM,
   LIST_ITEMS_DISPLAY_ORDER,
@@ -139,4 +140,29 @@ export async function deleteList(id: string): Promise<List | undefined> {
 // ends. NO KEY UPDATE: the FK checks of rows inserted under the list (KEY SHARE) are not blocked.
 export async function lockList(id: string, tx: DbTransaction): Promise<void> {
   await tx.select({ id: lists.id }).from(lists).where(eq(lists.id, id)).for('no key update')
+}
+
+// An inspiration list must be owned by a creator: an account leaving the role unpublishes its lists.
+export async function unpublishListsOwnedBy(userId: string, tx: DbTransaction): Promise<void> {
+  await tx
+    .update(lists)
+    .set({ isInspiration: false })
+    .where(and(eq(lists.isInspiration, true), inArray(lists.id, selectListIdsOwnedBy(userId))))
+}
+
+export async function publishPublicListsOwnedBy(
+  userId: string,
+  tx: DbTransaction,
+): Promise<number> {
+  const rows = await tx
+    .update(lists)
+    .set({ isInspiration: true })
+    .where(
+      and(
+        eq(lists.visibility, ListVisibilities.PUBLIC),
+        inArray(lists.id, selectListIdsOwnedBy(userId)),
+      ),
+    )
+    .returning({ id: lists.id })
+  return rows.length
 }
