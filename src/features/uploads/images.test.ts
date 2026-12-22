@@ -2,10 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Readable } from 'stream'
 import { ErrorCode } from '@keimelion/sdk/enums'
 
+const SHARP_METADATA = { width: 640, height: 480, autoOrient: { width: 640, height: 480 } }
+
 const mockToFile = vi.fn().mockResolvedValue(undefined)
 const mockWebp = vi.fn(() => ({ toFile: mockToFile }))
 const mockResize = vi.fn(() => ({ webp: mockWebp }))
-const mockMetadata = vi.fn().mockResolvedValue({ width: 640, height: 480 })
+const mockMetadata = vi.fn().mockResolvedValue(SHARP_METADATA)
 const mockStats = vi.fn().mockResolvedValue({})
 const mockSharp = vi.fn(() => ({ resize: mockResize, metadata: mockMetadata, stats: mockStats }))
 
@@ -46,7 +48,7 @@ describe('processImage', () => {
     mockToFile.mockResolvedValue(undefined)
     mockWebp.mockReturnValue({ toFile: mockToFile })
     mockResize.mockReturnValue({ webp: mockWebp })
-    mockMetadata.mockResolvedValue({ width: 640, height: 480 })
+    mockMetadata.mockResolvedValue(SHARP_METADATA)
     mockStats.mockResolvedValue({})
     mockSharp.mockReturnValue({ resize: mockResize, metadata: mockMetadata, stats: mockStats })
     mockFileType.mockResolvedValue({ mime: 'image/png', ext: 'png' })
@@ -157,7 +159,7 @@ describe('multipartJsonSchema', () => {
 describe('isSupportedImage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockMetadata.mockResolvedValue({ width: 640, height: 480 })
+    mockMetadata.mockResolvedValue(SHARP_METADATA)
     mockStats.mockResolvedValue({})
     mockSharp.mockReturnValue({ resize: mockResize, metadata: mockMetadata, stats: mockStats })
     mockFileType.mockResolvedValue({ mime: 'image/png', ext: 'png' })
