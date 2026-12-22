@@ -35,8 +35,9 @@ export function createRateLimiter(limit: number, windowMs: number = ONE_MINUTE_M
 // SENSITIVE — side-effect-heavy or brute-force-resistant paths: password reset and email verification
 // flows, token refresh.
 // UPLOAD — image uploads: expensive (sharp decode + webp encode × 3) and disk-bound; tighter than STANDARD.
-// PUBLIC — unauthenticated reads (shared wishlists by slug). Tighter than STANDARD because the
-// anonymous surface is a scraping target; still high enough for a human browsing one list.
+// PUBLIC — unauthenticated reads (shared list by slug, inspiration lists, item source redirects). Looser
+// than STANDARD: a visitor opens many lists in a row, and people behind one IP share the quota. Still
+// bounded because the anonymous surface is a scraping target.
 // URL_SCRAPE — add-by-URL: each call makes the API fetch a third-party page and its image, so it is
 // tighter than STANDARD to keep the API from being used as an outbound request amplifier.
 export const RATE_LIMITS = {
@@ -44,7 +45,7 @@ export const RATE_LIMITS = {
   STANDARD: () => createRateLimiter(20, ONE_MINUTE_MS),
   SENSITIVE: () => createRateLimiter(10, TEN_MINUTES_MS),
   UPLOAD: () => createRateLimiter(10, ONE_MINUTE_MS),
-  PUBLIC: () => createRateLimiter(10, ONE_MINUTE_MS),
+  PUBLIC: () => createRateLimiter(60, ONE_MINUTE_MS),
   URL_SCRAPE: () => createRateLimiter(10, ONE_MINUTE_MS),
 } as const
 
