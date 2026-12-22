@@ -393,6 +393,75 @@ describe('GET /v1/admin/lists', () => {
     expect(response.status).toBe(200)
   })
 
+  describe('inspiration and language filters', () => {
+    async function listWithFilter(query: string): Promise<Response> {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+        rowWithOwner(LIST_ROW, OWNER_USER),
+      ] as never)
+      mockCountChain(1)
+      return apiRequest(`/v1/admin/lists?${query}`, { token })
+    }
+
+    function renderedListsWhere(): { sql: string; params: unknown[] } {
+      const query = vi.mocked(db.query.lists.findMany).mock.calls[0]?.[0] as { where: SQL }
+      const { sql, params } = new PgDialect().sqlToQuery(query.where)
+      return { sql, params }
+    }
+
+    it.each([
+      ['true', true],
+      ['false', false],
+    ])(
+      'filters on the stored isInspiration column with isInspiration[eq]=%s',
+      async (raw, value) => {
+        const response = await listWithFilter(`isInspiration%5Beq%5D=${raw}`)
+
+        expect(response.status).toBe(200)
+        adminListsListResponseSchema.parse(await response.json())
+        expect(renderedListsWhere()).toEqual({
+          sql: '"lists"."is_inspiration" = $1',
+          params: [value],
+        })
+      },
+    )
+
+    it('filters on the list language with language[eq]', async () => {
+      const response = await listWithFilter('language%5Beq%5D=en')
+
+      expect(response.status).toBe(200)
+      expect(renderedListsWhere()).toEqual({ sql: '"lists"."language" = $1', params: ['en'] })
+    })
+
+    it('combines both filters', async () => {
+      const response = await listWithFilter('isInspiration%5Beq%5D=true&language%5Beq%5D=fr')
+
+      expect(response.status).toBe(200)
+      expect(renderedListsWhere()).toEqual({
+        sql: '("lists"."is_inspiration" = $1 and "lists"."language" = $2)',
+        params: [true, 'fr'],
+      })
+    })
+
+    it.each([
+      'isInspiration%5Beq%5D=yes',
+      'isInspiration%5Beq%5D=TRUE',
+      'isInspiration%5Beq%5D=1',
+      'isInspiration%5BisNull%5D=true',
+      'language%5Beq%5D=de',
+      'language%5BisNull%5D=true',
+    ])('returns 422 for an invalid value or operator (%s)', async (query) => {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+
+      const response = await apiRequest(`/v1/admin/lists?${query}`, { token })
+
+      expect(response.status).toBe(422)
+      expect(vi.mocked(db.query.lists.findMany)).not.toHaveBeenCalled()
+    })
+  })
+
   it.each(['listStatus%5Beq%5D=active', 'deletedAt%5BisNull%5D=false'])(
     'returns 422 for the removed list status and deletion filters (%s)',
     async (filter) => {

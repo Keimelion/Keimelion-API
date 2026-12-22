@@ -12,6 +12,7 @@ import { users } from '../../../db/entities/users/users.schema.js'
 import { getOffset } from '../../../shared/utils/pagination.js'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { Locale, SupportedCurrency, UserRole } from '@keimelion/sdk/enums'
+import { listLanguageSchema } from '@keimelion/sdk/schemas'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import {
   LIST_DEFAULT_SORT,
@@ -39,6 +40,8 @@ export const listsEntity = defineEntity({
       operators: ['eq', 'isNull'],
       valueSchema: occasionTypeIdSchema,
     },
+    isInspiration: { column: lists.isInspiration, operators: ['eq'], valueType: 'boolean' },
+    language: { column: lists.language, operators: ['eq'], valueSchema: listLanguageSchema },
     createdAt: { column: lists.createdAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
     updatedAt: { column: lists.updatedAt, operators: ['gte', 'lte', 'between'], valueType: 'date' },
   },
