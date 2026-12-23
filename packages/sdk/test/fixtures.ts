@@ -180,6 +180,7 @@ export function buildListDetailWire(): ListDetailInput {
     occasionTypeId: null,
     eventDate: null,
     personalNote: null,
+    coverImage: buildImageDetailWire(),
     isInspiration: false,
     language: null,
     owner: buildListMemberWire(),

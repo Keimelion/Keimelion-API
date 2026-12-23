@@ -178,8 +178,13 @@ export function toExportListItemRow(
   return { ...toListItemDetail(listItem), isAddedByMe: listItem.addedByUserId === userId }
 }
 
-export function toExportListRow(list: List): ListDetailWithoutCollaborators {
-  return toListDetailWithoutCollaborators({ ...list, listUsers: [], listTags: [] })
+export interface ExportListRow extends ListDetailWithoutCollaborators {
+  coverImageId: string | null
+}
+
+export function toExportListRow(list: List): ExportListRow {
+  const row = { ...list, listUsers: [], listTags: [], coverImage: null }
+  return { ...toListDetailWithoutCollaborators(row), coverImageId: list.coverImageId }
 }
 
 /**
@@ -314,6 +319,7 @@ const listsEntityDescriptor: ExportEntityDescriptor = {
     'personalNote',
     'isInspiration',
     'language',
+    'coverImageId',
     'createdAt',
     'updatedAt',
   ],

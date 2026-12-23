@@ -70,6 +70,8 @@ const INSPIRATION_LIST_ROW: InspirationListRow = {
   description: 'Gifts that always land',
   visibility: 'public',
   isInspiration: true,
+  coverImageId: null,
+  coverImage: null,
   personalNote: null,
   language: 'fr',
   eventDate: null,
@@ -150,6 +152,27 @@ describe('GET /v1/public/inspiration-lists', () => {
       itemCount: 3,
     })
     expect(body.lists[1]?.cover?.id).toBe(IMAGE_ID)
+  })
+
+  it('shows the cover of the list before the photo of its first gift', async () => {
+    const ownCover = { ...COVER_IMAGE, id: '00000000-0000-0000-0000-000000000071' }
+    mockInspirationLists([
+      { ...INSPIRATION_LIST_ROW, coverImageId: ownCover.id, coverImage: ownCover },
+    ])
+
+    const response = await apiRequest(ENDPOINT)
+    const body = inspirationListsListResponseSchema.parse(await response.json())
+
+    expect(body.lists[0]?.cover?.id).toBe(ownCover.id)
+  })
+
+  it('has no cover when neither the list nor its gifts have an image', async () => {
+    mockInspirationLists([{ ...INSPIRATION_LIST_ROW, listItems: [] }])
+
+    const response = await apiRequest(ENDPOINT)
+    const body = inspirationListsListResponseSchema.parse(await response.json())
+
+    expect(body.lists[0]?.cover).toBeNull()
   })
 
   it('exposes the creator and the personal note of a creator list', async () => {

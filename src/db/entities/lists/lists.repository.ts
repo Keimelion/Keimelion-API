@@ -21,6 +21,7 @@ import type { List } from './lists.schema.js'
 // via `findOwnerUser`. Viewers are left out: they are never shown to the members, and a popular
 // list would load all of them.
 export const LIST_WITH_OWNER = {
+  coverImage: true,
   listUsers: {
     where: inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
     orderBy: [asc(listUsers.createdAt)],
@@ -88,6 +89,7 @@ export type UpdateListFields = Partial<
     | 'personalNote'
     | 'isInspiration'
     | 'language'
+    | 'coverImageId'
   >
 >
 

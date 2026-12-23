@@ -27,6 +27,7 @@ export function findInspirationLists(): Promise<InspirationListRow[]> {
           },
         },
       },
+      coverImage: true,
       occasionType: { with: { translations: true } },
       listItems: {
         orderBy: LIST_ITEMS_DISPLAY_ORDER,

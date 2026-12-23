@@ -37,6 +37,7 @@ export interface ListUserWithUser extends ListUser {
 export interface ListRowWithOwner extends List {
   listUsers: ListUserWithUser[]
   listTags: ListTagWithTag[]
+  coverImage: Image | null
 }
 
 interface ListMembership<TUser> {
@@ -138,6 +139,7 @@ export function toListDetailWithoutCollaborators(
     personalNote: row.personalNote ?? null,
     isInspiration: row.isInspiration,
     language: row.language ?? null,
+    coverImage: row.coverImage ? toImageDetail(row.coverImage) : null,
     owner: ownerUser ? toListMemberUser(ownerUser) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     createdAt: row.createdAt,
@@ -192,6 +194,7 @@ interface InspirationListUserRow {
 
 export interface InspirationListRow extends List {
   occasionType: OccasionTypeRowWithTranslations | null
+  coverImage: Image | null
   listItems: InspirationListItemRow[]
   listUsers: InspirationListUserRow[]
 }

@@ -29,6 +29,7 @@ import {
 } from '@keimelion/sdk/schemas'
 import { ListUserRoles } from '@keimelion/sdk/enums'
 import type { ListUserRole } from '@keimelion/sdk/enums'
+import type { Image } from '../../db/entities/images/images.schema.js'
 import type { ContributorListItemRow } from '../../shared/types/list.js'
 
 const { mockDownloadPublicImage, mockIsSupportedImage, mockProcessImage } = vi.hoisted(() => ({
@@ -88,8 +89,23 @@ const MOCK_LIST = {
   description: null,
   visibility: 'public' as const,
   isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
   personalNote: null,
   language: null,
+  createdAt: new Date('2024-01-01'),
+  updatedAt: new Date('2024-01-01'),
+}
+
+const COVER_ROW: Image = {
+  id: '00000000-0000-0000-0000-0000000000d2',
+  hash: 'cover-hash',
+  fileKey: 'cover-key',
+  mime: 'image/webp',
+  sizeBytes: 2048,
+  width: 1200,
+  height: 800,
+  uploadedBy: AUTH_USER.id,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -842,6 +858,7 @@ describe('PATCH /v1/lists/:id', () => {
   ])('returns 422 when the owner sends $case', async ({ body }) => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
+    mockListAndOwner()
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, { method: 'PATCH', token, body })
 
@@ -887,6 +904,7 @@ describe('PATCH /v1/lists/:id', () => {
   it.each(INVALID_EVENT_DATES)('returns 422 when eventDate is %s', async (eventDate) => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
+    mockListAndOwner()
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
       method: 'PATCH',
@@ -915,6 +933,7 @@ describe('PATCH /v1/lists/:id', () => {
   it('returns 422 when unknown field is sent (strict schema)', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
+    mockListAndOwner()
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
       method: 'PATCH',
@@ -930,6 +949,7 @@ describe('PATCH /v1/lists/:id', () => {
     async (listStatus) => {
       const token = await generateTestToken(AUTH_USER.id)
       mockAuthChain()
+      mockListAndOwner()
 
       const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
         method: 'PATCH',
@@ -1062,6 +1082,7 @@ describe('PATCH /v1/lists/:id', () => {
   it('returns 422 when tags exceeds max count (20)', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
+    mockListAndOwner()
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
       method: 'PATCH',
@@ -1070,6 +1091,149 @@ describe('PATCH /v1/lists/:id', () => {
     })
 
     expect(response.status).toBe(422)
+  })
+
+  describe('cover image', () => {
+    const OLD_COVER = { ...COVER_ROW, id: '00000000-0000-0000-0000-0000000000d1' }
+    const WITH_COVER = { ...MOCK_LIST, coverImageId: OLD_COVER.id, coverImage: OLD_COVER }
+
+    function mockImageDelete(): Mock {
+      const where = vi.fn().mockResolvedValue(undefined)
+      vi.mocked(db.delete).mockReturnValueOnce({ where } as never)
+      return where
+    }
+
+    function deletedImageId(where: Mock): unknown {
+      return new PgDialect().sqlToQuery(where.mock.calls[0]?.[0] as SQL).params[0]
+    }
+
+    async function patchCover(
+      fields: Record<string, string>,
+      image: { buffer: Buffer } | null = { buffer: Buffer.from('cover') },
+    ): Promise<Response> {
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+      return apiMultipartRequest(`/v1/lists/${LIST_ID}`, { method: 'PATCH', token, fields, image })
+    }
+
+    beforeEach(() => {
+      mockProcessImage.mockReset().mockResolvedValue({ image: COVER_ROW })
+    })
+
+    it('replaces the cover and deletes the previous image', async () => {
+      mockListAndOwner(WITH_COVER)
+      const set = mockUpdateList({ ...MOCK_LIST, coverImageId: COVER_ROW.id })
+      const where = mockImageDelete()
+
+      const response = await patchCover({})
+
+      const body = listsUpdateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body.list.coverImage?.id).toBe(COVER_ROW.id)
+      expect(mockProcessImage).toHaveBeenCalledWith(expect.any(Buffer), AUTH_USER.id)
+      expect(set).toHaveBeenCalledWith({ coverImageId: COVER_ROW.id })
+      expect(deletedImageId(where)).toBe(OLD_COVER.id)
+    })
+
+    it('clears the cover from a JSON body and deletes its image', async () => {
+      mockListAndOwner(WITH_COVER)
+      const set = mockUpdateList(MOCK_LIST)
+      const where = mockImageDelete()
+      const token = await generateTestToken(AUTH_USER.id)
+      mockAuthChain()
+
+      const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
+        method: 'PATCH',
+        token,
+        body: { clearCoverImage: true },
+      })
+
+      const body = listsUpdateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body.list.coverImage).toBeNull()
+      expect(set).toHaveBeenCalledWith({ coverImageId: null })
+      expect(deletedImageId(where)).toBe(OLD_COVER.id)
+    })
+
+    it('keeps the cover when another field changes', async () => {
+      mockListAndOwner(WITH_COVER)
+      const set = mockUpdateList({ ...WITH_COVER, title: 'Renamed' })
+
+      const response = await patchCover({ title: 'Renamed' }, null)
+
+      const body = listsUpdateResponseSchema.parse(await response.json())
+      expect(body.list.coverImage?.id).toBe(OLD_COVER.id)
+      expect(set).toHaveBeenCalledWith({ title: 'Renamed' })
+      expect(db.delete).not.toHaveBeenCalled()
+    })
+
+    it('clears the occasion, date and note sent empty next to the cover', async () => {
+      mockListAndOwner(MOCK_LIST)
+      const set = mockUpdateList({ ...MOCK_LIST, coverImageId: COVER_ROW.id })
+
+      const response = await patchCover({ occasionTypeId: '', eventDate: '', personalNote: '' })
+
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({
+        occasionTypeId: null,
+        eventDate: null,
+        personalNote: null,
+        coverImageId: COVER_ROW.id,
+      })
+    })
+
+    it('returns 422 when an image and clearCoverImage are both sent', async () => {
+      mockListAndOwner(WITH_COVER)
+
+      const response = await patchCover({ clearCoverImage: 'true' })
+
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(422)
+      expect(body.code).toBe('IMAGE_AND_CLEAR_CONFLICT')
+      expect(mockProcessImage).not.toHaveBeenCalled()
+    })
+
+    it.each(['INVALID_IMAGE_TYPE', 'PAYLOAD_TOO_LARGE'])(
+      'answers %s and keeps the current cover when the image is refused',
+      async (errorCode) => {
+        mockListAndOwner(WITH_COVER)
+        mockProcessImage.mockResolvedValue({ errorCode })
+
+        const response = await patchCover({ title: 'Renamed' })
+
+        expect(((await response.json()) as { code: string }).code).toBe(errorCode)
+        expect(db.update).not.toHaveBeenCalled()
+        expect(db.delete).not.toHaveBeenCalled()
+      },
+    )
+
+    it('deletes the uploaded image when the write fails', async () => {
+      mockListAndOwner(WITH_COVER)
+      vi.mocked(db.update).mockImplementationOnce(() => {
+        throw new Error('write failed')
+      })
+      const where = mockImageDelete()
+
+      const response = await patchCover({})
+
+      expect(response.status).toBe(500)
+      expect(deletedImageId(where)).toBe(COVER_ROW.id)
+    })
+
+    it.each([{ clearCoverImage: 'true' }, null])(
+      'returns 403 when an editor touches the cover (%j)',
+      async (clear) => {
+        vi.mocked(db.query.lists.findFirst).mockResolvedValueOnce(
+          rowWithMember(WITH_COVER, ListUserRoles.EDITOR) as never,
+        )
+
+        const response = await (clear ? patchCover(clear, null) : patchCover({}))
+
+        expect(response.status).toBe(403)
+        expect(mockProcessImage).not.toHaveBeenCalled()
+        expect(db.update).not.toHaveBeenCalled()
+      },
+    )
   })
 })
 
@@ -2512,6 +2676,7 @@ describe('list visibility', () => {
   it('keeps rejecting visibility in the PATCH body: PUT /v1/lists/:id/visibility owns it', async () => {
     const token = await generateTestToken(AUTH_USER.id)
     mockAuthChain()
+    mockListAndOwner()
 
     const response = await apiRequest(`/v1/lists/${LIST_ID}`, {
       method: 'PATCH',

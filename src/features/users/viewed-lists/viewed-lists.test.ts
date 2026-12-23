@@ -43,6 +43,8 @@ const LIST = {
   description: null,
   visibility: ListVisibilities.PUBLIC as string,
   isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
   personalNote: null,
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),

@@ -65,6 +65,8 @@ const SOURCE_LIST = {
   description: 'Things I would love',
   visibility: 'public' as const,
   isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
   personalNote: null,
   language: null,
   createdAt: new Date('2024-01-01'),

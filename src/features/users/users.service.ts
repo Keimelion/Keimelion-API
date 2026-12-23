@@ -24,6 +24,7 @@ import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-
 import {
   cleanupReplacedImage,
   processOptionalImage,
+  resolveCurrentImage,
   runWithImageRollback,
 } from '../uploads/images.service.js'
 import {
@@ -69,9 +70,8 @@ import {
 } from './export/export-entities.js'
 import { toReservationProfileEntry } from '../reservations/reservations.types.js'
 import type { ReservationProfileEntry } from '../reservations/reservations.types.js'
-import type { UserDetail, UserRowWithAvatar, UserWrite } from '../../shared/types/user.js'
+import type { UserDetail, UserWrite } from '../../shared/types/user.js'
 import type { User } from '../../db/entities/users/users.schema.js'
-import type { Image } from '../../db/entities/images/images.schema.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type { PartialWrite } from '../../shared/types/api.js'
 
@@ -150,7 +150,11 @@ export async function updateProfile(
     data: {
       user: toUserDetail({
         ...updatedUser,
-        avatarImage: resolveAvatarImage(updatedUser, imageOutcome.image, previous),
+        avatarImage: resolveCurrentImage(
+          updatedUser.avatarImageId,
+          imageOutcome.image,
+          previous?.avatarImage ?? null,
+        ),
       }),
     },
     httpStatus: HttpStatus.OK,
@@ -173,17 +177,6 @@ async function updateProfileRow(
     if (errorCode === null) throw error
     return { errorCode }
   }
-}
-
-// The avatar image row is only loaded for the previous state; reuse it when the avatar did not change.
-function resolveAvatarImage(
-  updatedUser: User,
-  uploadedImage: Image | null,
-  previous: UserRowWithAvatar | undefined,
-): Image | null {
-  if (uploadedImage) return uploadedImage
-  if (updatedUser.avatarImageId === null) return null
-  return previous?.avatarImage ?? null
 }
 
 function buildAvatarPatch(

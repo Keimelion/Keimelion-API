@@ -225,6 +225,13 @@
       "when": 1797893056269,
       "tag": "0031_creator-role-inspiration-lists",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798032094447,
+      "tag": "0032_list-cover-image",
+      "breakpoints": true
     }
   ]
 }

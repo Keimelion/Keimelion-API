@@ -4,10 +4,11 @@ import type { SQL } from 'drizzle-orm'
 import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core'
 import type { Locale } from '@keimelion/sdk/enums'
 import { db } from '../../../db/client.js'
-import { apiRequest } from '../../../shared/test/api-request.js'
+import { apiMultipartRequest, apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
 import { makeAdminUser } from '../../../shared/test/fixtures/users.js'
 import { logger } from '../../../shared/utils/logger.js'
+import type { Image } from '../../../db/entities/images/images.schema.js'
 import { lists } from '../../../db/entities/lists/lists.schema.js'
 import {
   adminListsGetResponseSchema,
@@ -15,6 +16,9 @@ import {
   adminListsUpdateResponseSchema,
 } from '@keimelion/sdk/schemas'
 
+const { mockProcessImage } = vi.hoisted(() => ({ mockProcessImage: vi.fn() }))
+
+vi.mock('../../uploads/image.pipeline.js', () => ({ processImage: mockProcessImage }))
 vi.mock('../../../shared/utils/logger.js', () => ({
   logger: {
     info: vi.fn(),
@@ -58,8 +62,23 @@ const LIST_ROW = {
   description: 'Things I want',
   visibility: 'public' as const,
   isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
   personalNote: null,
   language: null,
+  createdAt: new Date('2024-01-01'),
+  updatedAt: new Date('2024-01-01'),
+}
+
+const COVER_ROW: Image = {
+  id: '00000000-0000-0000-0000-0000000000d2',
+  hash: 'cover-hash',
+  fileKey: 'cover-key',
+  mime: 'image/webp',
+  sizeBytes: 2048,
+  width: 1200,
+  height: 800,
+  uploadedBy: ADMIN_USER.id,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -1218,6 +1237,157 @@ describe('PATCH /v1/admin/lists/:id', () => {
 
       expect(response.status).toBe(403)
       expect(db.update).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('cover image', () => {
+    const OLD_COVER = { ...COVER_ROW, id: '00000000-0000-0000-0000-0000000000d1' }
+    const WITH_COVER = { ...LIST_ROW, coverImageId: OLD_COVER.id, coverImage: OLD_COVER }
+
+    function mockImageDelete(): Mock {
+      const where = vi.fn().mockResolvedValue(undefined)
+      vi.mocked(db.delete).mockReturnValueOnce({ where } as never)
+      return where
+    }
+
+    function deletedImageId(where: Mock): unknown {
+      return new PgDialect().sqlToQuery(where.mock.calls[0]?.[0] as SQL).params[0]
+    }
+
+    async function patchCover(
+      fields: Record<string, string>,
+      image: { buffer: Buffer } | null = { buffer: Buffer.from('cover') },
+    ): Promise<Response> {
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+      return apiMultipartRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        fields,
+        image,
+      })
+    }
+
+    beforeEach(() => {
+      mockProcessImage.mockReset().mockResolvedValue({ image: COVER_ROW })
+    })
+
+    it('replaces the cover and deletes the previous image', async () => {
+      mockFindListByIdWithOwner(WITH_COVER, OWNER_USER)
+      const set = mockUpdateList({ ...LIST_ROW, coverImageId: COVER_ROW.id })
+      const where = mockImageDelete()
+
+      const response = await patchCover({})
+
+      const body = adminListsUpdateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body.list.coverImage?.id).toBe(COVER_ROW.id)
+      expect(mockProcessImage).toHaveBeenCalledWith(expect.any(Buffer), ADMIN_USER.id)
+      expect(set).toHaveBeenCalledWith({ coverImageId: COVER_ROW.id })
+      expect(deletedImageId(where)).toBe(OLD_COVER.id)
+    })
+
+    it('clears the cover from a JSON body and deletes its image', async () => {
+      mockFindListByIdWithOwner(WITH_COVER, OWNER_USER)
+      const set = mockUpdateList(LIST_ROW)
+      const where = mockImageDelete()
+      const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+      mockAdminAuth()
+
+      const response = await apiRequest(`/v1/admin/lists/${LIST_ROW.id}`, {
+        method: 'PATCH',
+        token,
+        body: { clearCoverImage: true },
+      })
+
+      const body = adminListsUpdateResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body.list.coverImage).toBeNull()
+      expect(set).toHaveBeenCalledWith({ coverImageId: null })
+      expect(deletedImageId(where)).toBe(OLD_COVER.id)
+    })
+
+    it('keeps the cover when another field changes', async () => {
+      mockFindListByIdWithOwner(WITH_COVER, OWNER_USER)
+      const set = mockUpdateList({ ...WITH_COVER, title: 'Renamed' })
+
+      const response = await patchCover({ title: 'Renamed' }, null)
+
+      const body = adminListsUpdateResponseSchema.parse(await response.json())
+      expect(body.list.coverImage?.id).toBe(OLD_COVER.id)
+      expect(set).toHaveBeenCalledWith({ title: 'Renamed' })
+      expect(db.delete).not.toHaveBeenCalled()
+    })
+
+    it('clears the occasion, date and note sent empty next to the cover', async () => {
+      mockFindListByIdWithOwner(LIST_ROW, OWNER_USER)
+      const set = mockUpdateList({ ...LIST_ROW, coverImageId: COVER_ROW.id })
+
+      const response = await patchCover({ occasionTypeId: '', eventDate: '', personalNote: '' })
+
+      expect(response.status).toBe(200)
+      expect(set).toHaveBeenCalledWith({
+        occasionTypeId: null,
+        eventDate: null,
+        personalNote: null,
+        coverImageId: COVER_ROW.id,
+      })
+    })
+
+    it('returns 422 when an image and clearCoverImage are both sent', async () => {
+      mockFindListByIdWithOwner(WITH_COVER, OWNER_USER)
+
+      const response = await patchCover({ clearCoverImage: 'true' })
+
+      const body = (await response.json()) as { code: string }
+      expect(response.status).toBe(422)
+      expect(body.code).toBe('IMAGE_AND_CLEAR_CONFLICT')
+      expect(mockProcessImage).not.toHaveBeenCalled()
+    })
+
+    it.each(['INVALID_IMAGE_TYPE', 'PAYLOAD_TOO_LARGE'])(
+      'answers %s and keeps the current cover when the image is refused',
+      async (errorCode) => {
+        mockFindListByIdWithOwner(WITH_COVER, OWNER_USER)
+        mockProcessImage.mockResolvedValue({ errorCode })
+
+        const response = await patchCover({ title: 'Renamed' })
+
+        expect(((await response.json()) as { code: string }).code).toBe(errorCode)
+        expect(db.update).not.toHaveBeenCalled()
+        expect(db.delete).not.toHaveBeenCalled()
+      },
+    )
+
+    it('deletes the uploaded image when the write fails', async () => {
+      mockFindListByIdWithOwner(WITH_COVER, OWNER_USER)
+      vi.mocked(db.update).mockImplementationOnce(() => {
+        throw new Error('write failed')
+      })
+      const where = mockImageDelete()
+
+      const response = await patchCover({})
+
+      expect(response.status).toBe(500)
+      expect(deletedImageId(where)).toBe(COVER_ROW.id)
+    })
+
+    it('deletes the uploaded image when the publication is refused', async () => {
+      mockFindListByIdWithOwner(WITH_COVER, OWNER_USER)
+      const chain = {
+        from: vi.fn().mockReturnThis(),
+        innerJoin: vi.fn().mockReturnThis(),
+        where: vi.fn().mockReturnThis(),
+        for: vi.fn().mockResolvedValue([{ role: 'user', locale: 'fr' }]),
+      }
+      vi.mocked(db.select).mockReturnValueOnce(chain as never)
+      const where = mockImageDelete()
+
+      const response = await patchCover({ isInspiration: 'true' })
+
+      expect(response.status).toBe(422)
+      expect(db.delete).toHaveBeenCalledTimes(1)
+      expect(deletedImageId(where)).toBe(COVER_ROW.id)
     })
   })
 })

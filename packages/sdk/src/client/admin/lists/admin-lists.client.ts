@@ -30,7 +30,10 @@ export interface AdminListsClient {
     query?: AdminListsListQueryInput & AdminListsListFilters,
   ): Promise<AdminListsListResponseParsed>
   get(id: string, query?: AdminListsGetQueryInput): Promise<AdminListsGetResponseParsed>
-  update(id: string, input: AdminListsUpdateRequestInput): Promise<AdminListsUpdateResponseParsed>
+  update(
+    id: string,
+    input: AdminListsUpdateRequestInput | FormData,
+  ): Promise<AdminListsUpdateResponseParsed>
   delete(id: string): Promise<NoContentResponseParsed>
   listItems(
     id: string,

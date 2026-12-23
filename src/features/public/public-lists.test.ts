@@ -45,6 +45,8 @@ const PUBLIC_LIST_ROW = {
   description: 'A list to share',
   visibility: 'public' as const,
   isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
   personalNote: null as string | null,
   language: null as Locale | null,
   createdAt: new Date('2024-01-01'),
