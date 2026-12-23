@@ -24,6 +24,6 @@ permissions:
 jobs:
   deploy:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.name == 'CI' || github.event.workflow_run.head_branch == 'main'))
-    uses: Keimelion/Keimelion-Infra/.github/workflows/deploy.yml@v0.6.4
+    uses: Keimelion/Keimelion-Infra/.github/workflows/deploy.yml@v0.6.5
     with:
       environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.event.workflow_run.head_branch == 'main' && 'production' || 'preprod') }}
