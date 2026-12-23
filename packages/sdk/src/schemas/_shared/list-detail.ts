@@ -15,8 +15,6 @@ export const listDetailSchema = z.object({
   occasionTypeId: z.guid().nullable(),
   eventDate: isoDateSchema.nullable(),
   personalNote: z.string().nullable(),
-  // The cover chosen for the list, null when none was: `cover` of the inspiration summary falls back
-  // to the photo of a gift, this field never does.
   coverImage: imageDetailSchema.nullable(),
   isInspiration: z.boolean(),
   language: listLanguageSchema.nullable(),

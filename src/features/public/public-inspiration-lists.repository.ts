@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import { db } from '../../db/client.js'
-import { LIST_ITEMS_DISPLAY_ORDER } from '../../db/entities/list-items/list-items.repository.js'
 import { selectListIdsWithActiveOwner } from '../../db/entities/list-users/list-users.repository.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import type { InspirationListRow } from '../../shared/types/list.js'
@@ -29,11 +28,7 @@ export function findInspirationLists(): Promise<InspirationListRow[]> {
       },
       coverImage: true,
       occasionType: { with: { translations: true } },
-      listItems: {
-        orderBy: LIST_ITEMS_DISPLAY_ORDER,
-        columns: { id: true },
-        with: { item: { columns: { id: true }, with: { image: true } } },
-      },
+      listItems: { columns: { id: true } },
     },
   })
 }

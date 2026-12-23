@@ -179,11 +179,6 @@ export interface PublicListRow extends List {
   listItems: PublicListItemRow[]
 }
 
-interface InspirationListItemRow {
-  id: string
-  item: { id: string; image: Image | null }
-}
-
 export interface InspirationOwnerRow extends PublicUserRow, AccountState {}
 
 interface InspirationListUserRow {
@@ -195,7 +190,7 @@ interface InspirationListUserRow {
 export interface InspirationListRow extends List {
   occasionType: OccasionTypeRowWithTranslations | null
   coverImage: Image | null
-  listItems: InspirationListItemRow[]
+  listItems: { id: string }[]
   listUsers: InspirationListUserRow[]
 }
 
