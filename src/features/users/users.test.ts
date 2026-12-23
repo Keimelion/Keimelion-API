@@ -975,6 +975,7 @@ describe('GET /v1/users/me/export', () => {
       'personalNote',
       'isInspiration',
       'language',
+      'coverImageId',
       'createdAt',
       'updatedAt',
     ])
@@ -995,6 +996,7 @@ describe('GET /v1/users/me/export', () => {
       isInspiration: true,
       personalNote: 'My picks',
       language: 'en' as const,
+      coverImageId: '00000000-0000-0000-0000-0000000000b1',
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1015,12 +1017,14 @@ describe('GET /v1/users/me/export', () => {
       personalNote: string | null
       isInspiration: boolean
       language: string | null
+      coverImageId: string | null
     }[]
     expect(row?.eventDate).toBe('2026-12-25')
     expect(row?.visibility).toBe('public')
     expect(row?.personalNote).toBe('My picks')
     expect(row?.isInspiration).toBe(true)
     expect(row?.language).toBe('en')
+    expect(row?.coverImageId).toBe(ownedList.coverImageId)
     expect(row).not.toHaveProperty('listStatus')
     expect(row).not.toHaveProperty('deletedAt')
   })

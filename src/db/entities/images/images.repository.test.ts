@@ -38,6 +38,16 @@ describe('images repository — evidence of pending reports', () => {
     expect(where.params).not.toContain('dismissed')
   })
 
+  it('orphan cleanup skips the covers of lists', async () => {
+    const whereSpy = mockDeleteWhere()
+
+    await deleteUnreferencedImages(new Date('2024-01-01'))
+
+    expect(renderedWhere(whereSpy).sql).toContain(
+      'not exists (select "id" from "lists" where "lists"."cover_image_id" = "images"."id")',
+    )
+  })
+
   it('replacing or clearing an image keeps it while a pending report references it', async () => {
     const whereSpy = mockDeleteWhere()
 

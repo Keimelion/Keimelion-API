@@ -43,7 +43,7 @@ export interface ListsClient {
   list(query?: ListsListQueryInput): Promise<ListsListResponseParsed>
   create(input: ListsCreateRequestInput): Promise<ListsCreateResponseParsed>
   get(id: string): Promise<ListsGetResponseParsed>
-  update(id: string, input: ListsUpdateRequestInput): Promise<ListsUpdateResponseParsed>
+  update(id: string, input: ListsUpdateRequestInput | FormData): Promise<ListsUpdateResponseParsed>
   delete(id: string): Promise<NoContentResponseParsed>
   addItem(
     id: string,

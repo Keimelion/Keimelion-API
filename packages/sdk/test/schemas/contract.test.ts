@@ -1043,6 +1043,13 @@ describe('item requests', () => {
     },
   )
 
+  it('accepts clearCoverImage on both list updates, not on the creation', () => {
+    const input = { title: 'a', clearCoverImage: true }
+    expect(schemas.listsUpdateRequestSchema.safeParse(input).success).toBe(true)
+    expect(schemas.adminListsUpdateRequestSchema.safeParse(input).success).toBe(true)
+    expect(schemas.listsCreateRequestSchema.safeParse(input).success).toBe(false)
+  })
+
   it('accepts clearImage on the admin update only', () => {
     expect(schemas.adminItemsUpdateRequestSchema.safeParse({ clearImage: true }).success).toBe(true)
     expect(

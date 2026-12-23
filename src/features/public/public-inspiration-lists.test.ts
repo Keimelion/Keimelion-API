@@ -70,6 +70,8 @@ const INSPIRATION_LIST_ROW: InspirationListRow = {
   description: 'Gifts that always land',
   visibility: 'public',
   isInspiration: true,
+  coverImageId: IMAGE_ID,
+  coverImage: COVER_IMAGE,
   personalNote: null,
   language: 'fr',
   eventDate: null,
@@ -80,15 +82,12 @@ const INSPIRATION_LIST_ROW: InspirationListRow = {
   listItems: [
     {
       id: '00000000-0000-0000-0000-000000000031',
-      item: { id: '00000000-0000-0000-0000-000000000021', image: null },
     },
     {
       id: '00000000-0000-0000-0000-000000000032',
-      item: { id: '00000000-0000-0000-0000-000000000022', image: COVER_IMAGE },
     },
     {
       id: '00000000-0000-0000-0000-000000000033',
-      item: { id: '00000000-0000-0000-0000-000000000023', image: null },
     },
   ],
 }
@@ -152,6 +151,17 @@ describe('GET /v1/public/inspiration-lists', () => {
     expect(body.lists[1]?.cover?.id).toBe(IMAGE_ID)
   })
 
+  it('returns a null cover when the list has none, without reading its gifts', async () => {
+    mockInspirationLists([{ ...INSPIRATION_LIST_ROW, coverImageId: null, coverImage: null }])
+
+    const response = await apiRequest(ENDPOINT)
+    const body = inspirationListsListResponseSchema.parse(await response.json())
+
+    expect(body.lists[0]).toMatchObject({ cover: null, itemCount: 3 })
+    const query = vi.mocked(db.query.lists.findMany).mock.calls[0]?.[0]
+    expect(query?.with?.listItems).toEqual({ columns: { id: true } })
+  })
+
   it('exposes the creator and the personal note of a creator list', async () => {
     mockInspirationLists([CREATOR_LIST_ROW])
 
@@ -205,7 +215,7 @@ describe('GET /v1/public/inspiration-lists', () => {
     expect(body.lists[0]?.occasionType?.label).toBe('Anniversaire')
   })
 
-  it('returns a null occasion and cover when the list has neither', async () => {
+  it('returns a null occasion and no item when the list has neither', async () => {
     mockInspirationLists([
       { ...INSPIRATION_LIST_ROW, occasionTypeId: null, occasionType: null, listItems: [] },
     ])
@@ -213,7 +223,7 @@ describe('GET /v1/public/inspiration-lists', () => {
     const response = await apiRequest(ENDPOINT)
     const body = inspirationListsListResponseSchema.parse(await response.json())
 
-    expect(body.lists[0]).toMatchObject({ occasionType: null, cover: null, itemCount: 0 })
+    expect(body.lists[0]).toMatchObject({ occasionType: null, itemCount: 0 })
   })
 
   it('returns an empty array when there is no inspiration list', async () => {

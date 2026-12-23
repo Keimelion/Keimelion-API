@@ -15,7 +15,6 @@ export function toInspirationListSummary(
   row: InspirationListRow,
   locale: Locale,
 ): InspirationListSummary {
-  const cover = row.listItems.find((listItem) => listItem.item.image !== null)?.item.image ?? null
   const creator = findInspirationCreator(row)
   return {
     id: row.id,
@@ -28,7 +27,7 @@ export function toInspirationListSummary(
     creator: creator ? toPublicUserDetail(creator) : null,
     occasionType: row.occasionType ? toOccasionTypeSummary(row.occasionType, locale) : null,
     itemCount: row.listItems.length,
-    cover: cover ? toImageDetail(cover) : null,
+    cover: row.coverImage ? toImageDetail(row.coverImage) : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }

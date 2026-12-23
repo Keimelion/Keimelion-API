@@ -40,6 +40,16 @@ export async function runWithImageRollback<T>(
   }
 }
 
+// The image an entity points at after a write, without reading it again.
+export function resolveCurrentImage(
+  currentImageId: string | null,
+  uploadedImage: Image | null,
+  previousImage: Image | null,
+): Image | null {
+  if (uploadedImage) return uploadedImage
+  return currentImageId === null ? null : previousImage
+}
+
 // Deletes the previous image row when a parent entity replaces or clears its image.
 // Files on disk stay (dedup makes them harmless; a separate orphan-file GC may sweep them).
 export async function cleanupReplacedImage(

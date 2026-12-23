@@ -132,6 +132,8 @@ const MOCK_LIST = {
   description: null,
   visibility: ListVisibilities.PUBLIC as ListVisibility,
   isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
   personalNote: null,
   language: null,
   createdAt: new Date('2024-01-01'),

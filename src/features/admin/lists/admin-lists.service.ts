@@ -49,9 +49,22 @@ import type { ServiceResult } from '../../../shared/types/service.js'
 import type { ListListsInput } from './endpoints/list.js'
 import { INSPIRATION_LIST_FALLBACK_LANGUAGE } from '../../../shared/types/list.js'
 import type { ListRowWithOwner } from '../../../shared/types/list.js'
+import {
+  cleanupReplacedImage,
+  processOptionalImage,
+  resolveCurrentImage,
+  rollbackImage,
+  runWithImageRollback,
+} from '../../uploads/images.service.js'
 import type { ListOwnerAccount } from './admin-lists.repository.js'
 
+const ADMIN_LIST_UPDATE_CONTEXT = 'admin.update_list'
 const REDACTED_LOG_FIELDS = new Set(['title', 'description', 'eventDate', 'personalNote'])
+
+export interface UpdateListInput extends Omit<AdminListsUpdateRequestParsed, 'clearCoverImage'> {
+  coverBuffer: Buffer | null
+  clearCoverImage: boolean
+}
 
 interface ListUpdateWrite {
   existingRow: ListRowWithOwner
@@ -141,8 +154,11 @@ export async function listListItemsByListId(
 export async function updateListById(
   adminId: string,
   id: string,
-  input: AdminListsUpdateRequestParsed,
+  input: UpdateListInput,
 ): Promise<ServiceResult<{ list: AdminListDetail }>> {
+  if (input.coverBuffer && input.clearCoverImage)
+    return serviceError(ErrorCode.IMAGE_AND_CLEAR_CONFLICT)
+
   const existingRow = await findAdminListByIdWithOwner(id)
   if (!existingRow) return serviceError(ErrorCode.NOT_FOUND)
 
@@ -151,8 +167,9 @@ export async function updateListById(
     ...pickDefined({ isInspiration: input.isInspiration, language: input.language }),
   }
   const { tags } = input
+  const hasCoverChange = input.coverBuffer !== null || input.clearCoverImage
 
-  if (Object.keys(fieldPatch).length === 0 && tags === undefined) {
+  if (Object.keys(fieldPatch).length === 0 && tags === undefined && !hasCoverChange) {
     return serviceError(ErrorCode.NO_FIELDS_TO_UPDATE)
   }
 
@@ -162,14 +179,28 @@ export async function updateListById(
     if (tagSlugs === null) return serviceError(ErrorCode.TAG_INVALID_NAME)
   }
 
-  const write: ListUpdateWrite = { existingRow, fieldPatch, tagSlugs }
-  const outcome = await runWrite(() => db.transaction((tx) => writeListUpdate(write, tx)), {
-    foreignKeyErrorCode: ErrorCode.UNPROCESSABLE_ENTITY,
-  })
-  if ('errorCode' in outcome) return serviceError(outcome.errorCode)
-  if ('refusal' in outcome.row) return serviceError(outcome.row.refusal)
+  const imageOutcome = await processOptionalImage(input.coverBuffer, adminId)
+  if ('errorCode' in imageOutcome) return serviceError(imageOutcome.errorCode)
+  const newImageId = imageOutcome.image?.id ?? null
+  const patch = hasCoverChange ? { ...fieldPatch, coverImageId: newImageId } : fieldPatch
 
-  logChanges(adminId, id, existingRow, fieldPatch)
+  const write: ListUpdateWrite = { existingRow, fieldPatch: patch, tagSlugs }
+  const outcome = await runWrite(
+    () =>
+      runWithImageRollback(newImageId, ADMIN_LIST_UPDATE_CONTEXT, () =>
+        db.transaction((tx) => writeListUpdate(write, tx)),
+      ),
+    { foreignKeyErrorCode: ErrorCode.UNPROCESSABLE_ENTITY },
+  )
+  if ('errorCode' in outcome) return serviceError(outcome.errorCode)
+  if ('refusal' in outcome.row) {
+    await rollbackImage(newImageId, ADMIN_LIST_UPDATE_CONTEXT)
+    return serviceError(outcome.row.refusal)
+  }
+  const { coverImageId } = outcome.row.list
+  await cleanupReplacedImage(existingRow.coverImageId, coverImageId, ADMIN_LIST_UPDATE_CONTEXT)
+
+  logChanges(adminId, id, existingRow, patch)
 
   const aggregates = await buildAggregateMap([id], DEFAULT_DISPLAY_CURRENCY)
 
@@ -178,6 +209,7 @@ export async function updateListById(
       ...outcome.row.list,
       listUsers: existingRow.listUsers,
       listTags: existingRow.listTags,
+      coverImage: resolveCurrentImage(coverImageId, imageOutcome.image, existingRow.coverImage),
     }
     return {
       data: { list: toAdminListDetail(updatedRow, DEFAULT_DISPLAY_CURRENCY, aggregates.get(id)) },
