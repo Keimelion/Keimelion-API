@@ -27,6 +27,16 @@ jobs:
     uses: Keimelion/Keimelion-Infra/.github/workflows/release.yml@v0.8.0
     secrets: inherit
 
+  # Production image, pulled by the deploy that starts once this workflow is green.
+  image:
+    needs: release
+    permissions:
+      contents: read
+      packages: write
+    uses: Keimelion/Keimelion-Infra/.github/workflows/docker-publish.yml@v0.9.0
+    with:
+      version: ${{ needs.release.outputs.version }}
+
   npm-publish:
     needs: release
     if: needs.release.outputs.published == 'true'
