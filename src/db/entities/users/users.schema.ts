@@ -59,6 +59,9 @@ export const users = pgTable(
     passwordResetTokenExpiresAt: timestamp('password_reset_token_expires_at', {
       withTimezone: true,
     }),
+    pendingEmail: emailVarchar('pending_email'),
+    emailChangeTokenHash: text('email_change_token_hash'),
+    emailChangeTokenExpiresAt: timestamp('email_change_token_expires_at', { withTimezone: true }),
     lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
     activatedAt: timestamp('activated_at', { withTimezone: true }),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -71,6 +74,10 @@ export const users = pgTable(
     index('users_email_idx').on(table.email),
     index('users_avatar_image_id_idx').on(table.avatarImageId),
     uniqueIndex('users_password_reset_token_hash_idx').on(table.passwordResetTokenHash),
+    uniqueIndex('users_pending_email_lower_unique')
+      .on(sql`lower(${table.pendingEmail})`)
+      .where(sql`${table.pendingEmail} IS NOT NULL`),
+    uniqueIndex('users_email_change_token_hash_idx').on(table.emailChangeTokenHash),
     index('users_user_status_idx').on(table.userStatus),
   ],
 )

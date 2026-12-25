@@ -382,6 +382,24 @@ export const USER_FACING_CASES: EndpointCase[] = [
     body: { currentPassword: 'old-password', newPassword: 'new-password' },
   },
   {
+    id: 'POST /v1/users/me/request-email-change',
+    call: (client) =>
+      client.users.requestEmailChange({
+        newEmail: 'new@example.com',
+        currentPassword: 'old-password',
+      }),
+    wire: MESSAGE_WIRE,
+    schema: messageResponseSchema,
+    body: { newEmail: 'new@example.com', currentPassword: 'old-password' },
+  },
+  {
+    id: 'POST /v1/users/me/confirm-email-change',
+    call: (client) => client.users.confirmEmailChange({ token: 'a'.repeat(64) }),
+    wire: MESSAGE_WIRE,
+    schema: messageResponseSchema,
+    body: { token: 'a'.repeat(64) },
+  },
+  {
     id: 'GET /v1/users/me/reservations',
     call: (client) => client.users.listReservations({ sort: 'createdAt:desc' }),
     wire: {

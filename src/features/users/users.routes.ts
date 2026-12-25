@@ -3,6 +3,8 @@ import { mountGetProfile } from './endpoints/get-profile.js'
 import { mountUpdateProfile } from './endpoints/update-profile.js'
 import { mountDeleteAccount } from './endpoints/delete-account.js'
 import { mountChangePassword } from './endpoints/change-password.js'
+import { mountRequestEmailChange } from './endpoints/request-email-change.js'
+import { mountConfirmEmailChange } from './endpoints/confirm-email-change.js'
 import { mountExportData } from './endpoints/export-data.js'
 import { mountGetMyReservations } from './endpoints/get-my-reservations.js'
 import { viewedListsRouter } from './viewed-lists/viewed-lists.routes.js'
@@ -12,6 +14,8 @@ mountGetProfile(usersRouter)
 mountUpdateProfile(usersRouter)
 mountDeleteAccount(usersRouter)
 mountChangePassword(usersRouter)
+mountRequestEmailChange(usersRouter)
+mountConfirmEmailChange(usersRouter)
 mountExportData(usersRouter)
 mountGetMyReservations(usersRouter)
 usersRouter.route('/me/viewed-lists', viewedListsRouter)

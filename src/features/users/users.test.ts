@@ -48,6 +48,9 @@ const SAFE_USER = {
   emailVerifiedAt: new Date('2024-01-02'),
   passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
+  pendingEmail: null,
+  emailChangeTokenHash: null,
+  emailChangeTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
   userStatus: 'active' as const,
@@ -646,6 +649,8 @@ describe('DELETE /v1/users/me', () => {
     expect(setArgs.passwordHash).toBeNull()
     expect(setArgs.emailVerifyTokenHash).toBeNull()
     expect(setArgs.emailVerifyTokenExpiresAt).toBeNull()
+    expect(setArgs.pendingEmail).toBeNull()
+    expect(setArgs.emailChangeTokenHash).toBeNull()
     expect(setArgs.deletedAt).toBeInstanceOf(Date)
     expect(setArgs.userStatus).toBe('pending_deletion')
 

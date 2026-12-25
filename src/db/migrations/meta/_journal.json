@@ -232,6 +232,13 @@
       "when": 1798032094447,
       "tag": "0032_list-cover-image",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798209057921,
+      "tag": "0033_email-change",
+      "breakpoints": true
     }
   ]
 }
