@@ -62,6 +62,9 @@ const applyDbMockDefaults = (db: Record<string, unknown>): void => {
       onConflictDoNothing: vi.fn(() => ({
         returning: vi.fn(),
       })),
+      onConflictDoUpdate: vi.fn(() => ({
+        returning: vi.fn(() => Promise.resolve([])),
+      })),
     })),
   }))
   vi.mocked(db.update as ReturnType<typeof vi.fn>).mockImplementation(() => ({
@@ -120,6 +123,9 @@ vi.mock('../../db/client.js', () => {
         findFirst: vi.fn(),
       },
       emailChangeRequests: {
+        findFirst: vi.fn(),
+      },
+      userTokens: {
         findFirst: vi.fn(),
       },
       occasionTypes: {

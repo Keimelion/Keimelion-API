@@ -51,8 +51,6 @@ export function buildUserDetailWire(): UserDetailInput {
     id: '2b0f4f0e-4a59-4a8e-8a51-0f0d6f7b3a11',
     email: 'jane@example.com',
     username: 'jane',
-    firstName: null,
-    lastName: null,
     authProvider: 'email',
     role: 'user',
     avatarImageId: null,

@@ -35,6 +35,7 @@ import {
   findUserByIdWithAvatar,
   softDeleteUser,
 } from '../../../db/entities/users/users.repository.js'
+import { deleteUserTokensOfEveryType } from '../../../db/entities/user-tokens/user-tokens.repository.js'
 import { cancelEmailChangeRequest } from '../../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { revokeAllUserSessions } from '../../../shared/db/user-sessions.js'
 import { unpublishListsOwnedBy } from '../../../db/entities/lists/lists.repository.js'
@@ -59,7 +60,7 @@ const INVITATION_EMAIL_FAILED_EVENT = 'admin_invitation_email_failed'
 
 interface InvitationToken {
   rawToken: string
-  hashedToken: string
+  tokenHash: string
   expiresAt: Date
 }
 
@@ -88,8 +89,7 @@ export async function createUser(
         username: input.username,
         passwordHash,
         role: input.role,
-        passwordResetTokenHash: invitationToken.hashedToken,
-        passwordResetTokenExpiresAt: invitationToken.expiresAt,
+        invitationToken,
       }),
     { fallbackErrorCode: ErrorCode.USER_CREATION_FAILED },
   )
@@ -116,12 +116,9 @@ export async function resendInvitation(
   if (!targetUser) return serviceError(ErrorCode.NOT_FOUND)
 
   const invitationToken = generateInvitationToken()
-  const renewedUser = await renewInvitationToken(targetUserId, {
-    passwordResetTokenHash: invitationToken.hashedToken,
-    passwordResetTokenExpiresAt: invitationToken.expiresAt,
-  })
+  const isRenewed = await renewInvitationToken(targetUserId, invitationToken)
 
-  if (!renewedUser) return serviceError(ErrorCode.STAFF_INVITATION_NOT_PENDING)
+  if (!isRenewed) return serviceError(ErrorCode.STAFF_INVITATION_NOT_PENDING)
 
   logger.warn({
     adminId,
@@ -129,10 +126,10 @@ export async function resendInvitation(
     action: AdminAction.RESEND_INVITATION,
     role: targetUser.role,
   })
-  sendInvitationEmail({ email: renewedUser.email, role: targetUser.role }, invitationToken.rawToken)
+  sendInvitationEmail(targetUser, invitationToken.rawToken)
 
   // An invited account never signed in: it holds no reservation
-  const user = toAdminUser({ ...renewedUser, avatarImage: targetUser.avatarImage }, 0)
+  const user = toAdminUser(targetUser, 0)
 
   return {
     data: { user, ...exposeTokenOutsideProduction(invitationToken.rawToken) },
@@ -262,8 +259,12 @@ export async function deleteUser(
     return serviceError(ErrorCode.NOT_FOUND)
   }
 
-  await cancelEmailChangeRequest(targetUserId)
-  const deletedUser = await softDeleteUser(targetUserId)
+  const deletedUser = await db.transaction(async (tx) => {
+    await cancelEmailChangeRequest(targetUserId, tx)
+    const softDeletedUser = await softDeleteUser(targetUserId, tx)
+    await deleteUserTokensOfEveryType(targetUserId, tx)
+    return softDeletedUser
+  })
 
   if (!deletedUser) {
     return serviceError(ErrorCode.ACCOUNT_DELETION_FAILED)
@@ -288,7 +289,7 @@ function generateInvitationToken(): InvitationToken {
   const rawToken = randomBytes(PASSWORD_RESET_TOKEN_BYTE_LENGTH).toString('hex')
   return {
     rawToken,
-    hashedToken: hashSha256Hex(rawToken),
+    tokenHash: hashSha256Hex(rawToken),
     expiresAt: new Date(Date.now() + INVITATION_VALIDITY_HOURS * ONE_HOUR_MS),
   }
 }

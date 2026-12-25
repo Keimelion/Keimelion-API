@@ -5,7 +5,7 @@ import { cleanupExpiredAccessTokens } from './jobs/cleanup-expired-access-tokens
 import { cleanupExpiredRefreshTokens } from './jobs/cleanup-expired-refresh-tokens.js'
 import { cleanupExpiredExtensionCodes } from './jobs/cleanup-expired-extension-codes.js'
 import { purgeResolvedListInvites } from './jobs/purge-resolved-list-invites.js'
-import { cleanupExpiredEmailVerifyTokens } from './jobs/cleanup-expired-email-verify-tokens.js'
+import { cleanupExpiredUserTokens } from './jobs/cleanup-expired-user-tokens.js'
 import { cleanupExpiredEmailChanges } from './jobs/cleanup-expired-email-changes.js'
 import { cleanupOrphanImages } from './jobs/cleanup-orphan-images.js'
 import { fxRatesRefresh } from './jobs/fx-rates-refresh.js'
@@ -21,7 +21,7 @@ const jobs: CronJob[] = [
   cleanupExpiredRefreshTokens,
   cleanupExpiredExtensionCodes,
   purgeResolvedListInvites,
-  cleanupExpiredEmailVerifyTokens,
+  cleanupExpiredUserTokens,
   cleanupExpiredEmailChanges,
   hardDeleteInactiveUsers,
   markInactiveUsersJob,

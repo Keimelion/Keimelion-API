@@ -239,6 +239,13 @@
       "when": 1798210751627,
       "tag": "0033_email-change-requests",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798212186735,
+      "tag": "0034_user-tokens",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,7 @@ import {
   isEmailRequestedByAnotherUser,
   saveEmailChangeRequest,
 } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
+import { deleteUserTokensOfEveryType } from '../../db/entities/user-tokens/user-tokens.repository.js'
 import { findUserById } from '../../db/entities/users/users.repository.js'
 import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
@@ -104,6 +105,8 @@ function applyEmailChangeAndSignOut(tokenHash: string): Promise<boolean> {
     const request = await consumeEmailChangeRequest(tokenHash, now, tx)
     if (request === null) return false
     if (!(await replaceEmail(request.userId, request.newEmail, now, tx))) return false
+    // The reset and verification links sent to the previous address die with it
+    await deleteUserTokensOfEveryType(request.userId, tx)
     await revokeAllUserSessions(request.userId, tx)
     return true
   })

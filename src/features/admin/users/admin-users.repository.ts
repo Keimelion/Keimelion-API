@@ -1,4 +1,6 @@
-import { CLEARED_EMAIL_VERIFY_TOKEN } from '../../../db/entities/users/users.email-verification.js'
+import { lockUser } from '../../../db/entities/users/users.repository.js'
+import { saveUserToken } from '../../../db/entities/user-tokens/user-tokens.repository.js'
+import { UserTokenTypes } from '../../../shared/enums/user-token-type.js'
 import type { DbTransaction } from '../../../db/client.js'
 import { db } from '../../../db/client.js'
 import { users } from '../../../db/entities/users/users.schema.js'
@@ -12,6 +14,7 @@ import type { UserRole } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { defineEntity, buildSoftDeleteDefault } from '../../../shared/db/entity-descriptor.js'
 import type { User } from '../../../db/entities/users/users.schema.js'
+import type { UserToken } from '../../../db/entities/user-tokens/user-tokens.schema.js'
 import {
   buildStatusOnAction,
   computeInactivityThreshold,
@@ -51,18 +54,14 @@ export interface ListUsersFilters {
   genericFilters?: FilterInput[] | undefined
 }
 
-interface InvitationTokenFields {
-  passwordResetTokenHash: string
-  passwordResetTokenExpiresAt: Date
-}
+type InvitationTokenFields = Pick<UserToken, 'tokenHash' | 'expiresAt'>
 
 interface AdminInsertUserFields {
   email: string
   username: string | null
   passwordHash: string
   role: UserRole
-  passwordResetTokenHash: string
-  passwordResetTokenExpiresAt: Date
+  invitationToken: InvitationTokenFields
 }
 
 type AdminUpdateUserFields = Partial<
@@ -107,40 +106,46 @@ export async function adminUpdateUser(
   return user
 }
 
+// The account and its invitation commit together: the invitation is the only way to sign in.
 export async function adminInsertUser(fields: AdminInsertUserFields): Promise<User | undefined> {
-  const [user] = await db
-    .insert(users)
-    .values({
-      email: fields.email,
-      username: fields.username,
-      passwordHash: fields.passwordHash,
-      role: fields.role,
-      authProvider: 'email',
-      cgvAcceptedAt: null,
-      isMarketingOptedIn: false,
-      emailVerifiedAt: new Date(),
-      ...CLEARED_EMAIL_VERIFY_TOKEN,
-      passwordResetTokenHash: fields.passwordResetTokenHash,
-      passwordResetTokenExpiresAt: fields.passwordResetTokenExpiresAt,
-      activatedAt: null,
-      userStatus: UserStatuses.INVITED,
-    })
-    .returning()
+  return db.transaction(async (tx) => {
+    const [user] = await tx
+      .insert(users)
+      .values({
+        email: fields.email,
+        username: fields.username,
+        passwordHash: fields.passwordHash,
+        role: fields.role,
+        authProvider: 'email',
+        cgvAcceptedAt: null,
+        isMarketingOptedIn: false,
+        emailVerifiedAt: new Date(),
+        activatedAt: null,
+        userStatus: UserStatuses.INVITED,
+      })
+      .returning()
+    if (!user) return undefined
 
-  return user
+    await saveInvitationToken(user.id, fields.invitationToken, tx)
+    return user
+  })
 }
 
+// Resolves false once the invitation is no longer pending. The account stays locked meanwhile: a link
+// used at the same moment never leaves a new one behind.
 export async function renewInvitationToken(
   id: string,
-  fields: InvitationTokenFields,
-): Promise<User | undefined> {
-  const [user] = await db
-    .update(users)
-    .set(fields)
-    .where(and(eq(users.id, id), eq(users.userStatus, UserStatuses.INVITED)))
-    .returning()
-
-  return user
+  invitationToken: InvitationTokenFields,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const invitedUserId = await lockUser(
+      and(eq(users.id, id), eq(users.userStatus, UserStatuses.INVITED)),
+      tx,
+    )
+    if (invitedUserId === null) return false
+    await saveInvitationToken(invitedUserId, invitationToken, tx)
+    return true
+  })
 }
 
 // The verify token is kept until it expires, like the self-service verification (idempotent link)
@@ -159,4 +164,13 @@ export async function adminMarkEmailAsVerified(id: string): Promise<User | undef
     .returning()
 
   return user
+}
+
+// An invitation is a password reset link: the invited person sets a first password with it.
+function saveInvitationToken(
+  userId: string,
+  { tokenHash, expiresAt }: InvitationTokenFields,
+  tx: DbTransaction,
+): Promise<void> {
+  return saveUserToken({ userId, type: UserTokenTypes.PASSWORD_RESET, tokenHash, expiresAt }, tx)
 }

@@ -8,6 +8,7 @@ import type {
   UsersExportQueryParsed,
   UsersListReservationsQueryParsed,
 } from '@keimelion/sdk/schemas'
+import { UserTokenTypes } from '../../shared/enums/user-token-type.js'
 import { serviceError } from '../../shared/utils/response.js'
 import { pickDefined } from '../../shared/utils/partial-update.js'
 import { hashPassword, verifyPassword } from '../../shared/utils/hash.js'
@@ -18,6 +19,10 @@ import {
   updatePasswordHash,
   insertDeletionAudit,
 } from '../../db/entities/users/users.repository.js'
+import {
+  deleteUserToken,
+  deleteUserTokensOfEveryType,
+} from '../../db/entities/user-tokens/user-tokens.repository.js'
 import { cancelEmailChangeRequest } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
 import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
@@ -202,6 +207,7 @@ export async function deleteAccount(
   await db.transaction(async (tx) => {
     await cancelEmailChangeRequest(userId, tx)
     await anonymizeUser(tx, userId, anonymizedEmail)
+    await deleteUserTokensOfEveryType(userId, tx)
     await insertDeletionAudit(tx, {
       userId,
       email: originalEmail,
@@ -240,6 +246,7 @@ export async function changePassword(
     // A new password is how the owner stops an email change they did not ask for
     await cancelEmailChangeRequest(userId, tx)
     await updatePasswordHash(userId, newPasswordHash, tx)
+    await deleteUserToken(userId, UserTokenTypes.PASSWORD_RESET, tx)
     await revokeAllUserSessions(userId, tx)
   })
 

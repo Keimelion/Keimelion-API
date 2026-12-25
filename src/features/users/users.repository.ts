@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, count, eq, isNull, ne, sql } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { users } from '../../db/entities/users/users.schema.js'
@@ -14,28 +14,24 @@ import type { Locale } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
 import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
-import { CLEARED_EMAIL_VERIFY_TOKEN } from '../../db/entities/users/users.email-verification.js'
+import { lockUser } from '../../db/entities/users/users.repository.js'
+import {
+  saveUserToken,
+  saveUserTokenIfStale,
+} from '../../db/entities/user-tokens/user-tokens.repository.js'
+import type { NewUserToken } from '../../db/entities/user-tokens/user-tokens.repository.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { UserRowWithAvatar } from '../../shared/types/user.js'
+import { UserTokenTypes } from '../../shared/enums/user-token-type.js'
 import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import type { RegisterRequestParsed } from '@keimelion/sdk/schemas'
 import type { ReservationProfileRow } from '../reservations/reservations.types.js'
 import { buildStatusOnAction } from '../../db/entities/users/users.status.js'
 
-type SetPasswordResetTokenFields = Partial<
-  Pick<typeof users.$inferInsert, 'passwordResetTokenHash' | 'passwordResetTokenExpiresAt'>
->
-type ResetPasswordFields = Pick<
-  typeof users.$inferInsert,
-  'passwordHash' | 'passwordResetTokenHash' | 'passwordResetTokenExpiresAt'
->
-
 export type UpdateUserProfileFields = Partial<
   Pick<
     typeof users.$inferInsert,
     | 'username'
-    | 'firstName'
-    | 'lastName'
     | 'avatarImageId'
     | 'isMarketingOptedIn'
     | 'isGiftReservedEmailOptedIn'
@@ -48,10 +44,6 @@ export function findUserByEmail(email: string): Promise<UserRowWithAvatar | unde
   return db.query.users.findFirst({ where: eq(users.email, email), with: { avatarImage: true } })
 }
 
-export function findUserByEmailVerifyToken(token: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.emailVerifyTokenHash, hashSha256Hex(token)) })
-}
-
 export interface NewUserInput extends RegisterRequestParsed {
   locale: Locale
 }
@@ -59,12 +51,12 @@ export interface NewUserInput extends RegisterRequestParsed {
 export async function insertUser(
   input: NewUserInput,
   emailVerifyToken: string,
-  tx?: DbTransaction,
+  tx: DbTransaction,
 ): Promise<User | undefined> {
   const passwordHash = await hashPassword(input.password)
   const now = new Date()
 
-  const [user] = await (tx ?? db)
+  const [user] = await tx
     .insert(users)
     .values({
       email: input.email,
@@ -75,49 +67,45 @@ export async function insertUser(
       isMarketingOptedIn: input.isMarketingOptedIn,
       locale: input.locale,
       ...(input.defaultCurrency !== undefined && { defaultCurrencyCode: input.defaultCurrency }),
-      emailVerifyTokenHash: hashSha256Hex(emailVerifyToken),
-      emailVerifyTokenExpiresAt: computeEmailVerifyTokenExpiresAt(now),
       activatedAt: now,
       userStatus: UserStatuses.UNVERIFIED,
     })
     .returning()
+  if (!user) return undefined
 
+  await saveUserToken(buildEmailVerifyToken(user.id, emailVerifyToken, now), tx)
   return user
 }
 
-// One atomic statement: only an active, unverified account whose current token was issued before
-// `lastIssuedBefore` gets the new token, which invalidates the previous link. The issue date is
-// derived from the expiry (expiresAt - TTL), so no extra column tracks it.
+// Only an active, unverified account whose current token was issued before `lastIssuedBefore` gets the
+// new token, which invalidates the previous link. The issue date is derived from the expiry
+// (expiresAt - TTL). Concurrent requests queue on the account row: only the first one is served.
 export async function renewEmailVerifyToken(
   email: string,
   emailVerifyToken: string,
   lastIssuedBefore: Date,
 ): Promise<boolean> {
-  const now = new Date()
-  const renewedRows = await db
-    .update(users)
-    .set({
-      emailVerifyTokenHash: hashSha256Hex(emailVerifyToken),
-      emailVerifyTokenExpiresAt: computeEmailVerifyTokenExpiresAt(now),
-    })
-    .where(
+  return db.transaction(async (tx) => {
+    const userId = await lockUser(
       and(
         eq(users.email, email),
         isNull(users.emailVerifiedAt),
         isNull(users.deletedAt),
         isNull(users.bannedAt),
-        or(
-          isNull(users.emailVerifyTokenExpiresAt),
-          lt(users.emailVerifyTokenExpiresAt, computeEmailVerifyTokenExpiresAt(lastIssuedBefore)),
-        ),
       ),
+      tx,
     )
-    .returning({ id: users.id })
-  return renewedRows.length > 0
+    if (userId === null) return false
+    return saveUserTokenIfStale(
+      buildEmailVerifyToken(userId, emailVerifyToken, new Date()),
+      computeEmailVerifyTokenExpiresAt(lastIssuedBefore),
+      tx,
+    )
+  })
 }
 
 // The token is kept until it expires so a used link keeps answering (idempotent verify-email): any
-// write that clears emailVerifiedAt must spread CLEARED_EMAIL_VERIFY_TOKEN, or the kept link re-verifies.
+// write that clears emailVerifiedAt must also delete the token, or the kept link re-verifies.
 // Guarded on an unverified account: a concurrent use of the same link changes nothing.
 // Resolves whether this call verified the email.
 export async function markEmailAsVerified(userId: string): Promise<boolean> {
@@ -151,17 +139,6 @@ export async function updateUserProfile(
   return user
 }
 
-export function findUserByPasswordResetToken(tokenHash: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.passwordResetTokenHash, tokenHash) })
-}
-
-export async function setPasswordResetToken(
-  userId: string,
-  input: SetPasswordResetTokenFields,
-): Promise<void> {
-  await db.update(users).set(input).where(eq(users.id, userId))
-}
-
 export async function isEmailUsedByAnotherUser(email: string, userId: string): Promise<boolean> {
   const holder = await db.query.users.findFirst({
     where: and(ne(users.id, userId), eq(sql`lower(${users.email})`, email)),
@@ -169,8 +146,7 @@ export async function isEmailUsedByAnotherUser(email: string, userId: string): P
   return holder !== undefined
 }
 
-// Resolves false for a banned or deleted account, which keeps its email. The reset and verification
-// links sent to the previous address die with it.
+// Resolves false for a banned or deleted account, which keeps its email.
 export async function replaceEmail(
   userId: string,
   newEmail: string,
@@ -184,9 +160,6 @@ export async function replaceEmail(
       emailVerifiedAt: now,
       lastActiveAt: now,
       userStatus: buildStatusOnAction({ verifiesEmail: true }),
-      passwordResetTokenHash: null,
-      passwordResetTokenExpiresAt: null,
-      ...CLEARED_EMAIL_VERIFY_TOKEN,
     })
     .where(and(eq(users.id, userId), isNull(users.deletedAt), isNull(users.bannedAt)))
     .returning({ id: users.id })
@@ -197,14 +170,14 @@ export async function replaceEmail(
 // keeps its first activation date.
 export async function resetUserPassword(
   userId: string,
-  input: ResetPasswordFields,
+  passwordHash: string,
   tx: DbTransaction,
 ): Promise<void> {
   const now = new Date()
   await tx
     .update(users)
     .set({
-      ...input,
+      passwordHash,
       activatedAt: sql`COALESCE(${users.activatedAt}, ${now.toISOString()}::timestamptz)`,
       lastActiveAt: now,
       userStatus: buildStatusOnAction({ activatesAccount: true }),
@@ -257,6 +230,15 @@ export async function countMyReservations(userId: string): Promise<number> {
     .from(reservations)
     .where(eq(reservations.userId, userId))
   return row?.count ?? 0
+}
+
+function buildEmailVerifyToken(userId: string, rawToken: string, issuedAt: Date): NewUserToken {
+  return {
+    userId,
+    type: UserTokenTypes.EMAIL_VERIFICATION,
+    tokenHash: hashSha256Hex(rawToken),
+    expiresAt: computeEmailVerifyTokenExpiresAt(issuedAt),
+  }
 }
 
 function computeEmailVerifyTokenExpiresAt(issuedAt: Date): Date {
