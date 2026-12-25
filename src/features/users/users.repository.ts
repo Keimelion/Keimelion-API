@@ -1,4 +1,4 @@
-import { and, count, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm'
+import { and, count, eq, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { users } from '../../db/entities/users/users.schema.js'
@@ -14,7 +14,6 @@ import type { Locale } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
 import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
-import { CLEARED_EMAIL_CHANGE } from '../../db/entities/users/users.email-change.js'
 import { CLEARED_EMAIL_VERIFY_TOKEN } from '../../db/entities/users/users.email-verification.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { UserRowWithAvatar } from '../../shared/types/user.js'
@@ -163,86 +162,39 @@ export async function setPasswordResetToken(
   await db.update(users).set(input).where(eq(users.id, userId))
 }
 
-interface PendingEmailChange {
-  pendingEmail: string
-  emailChangeTokenHash: string
-  emailChangeTokenExpiresAt: Date
-}
-
-// Taken: the email of another account, or the address another account is confirming right now.
-export async function isEmailTakenByAnotherUser(
-  email: string,
-  userId: string,
-  now: Date,
-): Promise<boolean> {
+export async function isEmailUsedByAnotherUser(email: string, userId: string): Promise<boolean> {
   const holder = await db.query.users.findFirst({
-    where: and(
-      ne(users.id, userId),
-      or(
-        eq(sql`lower(${users.email})`, email),
-        and(eq(sql`lower(${users.pendingEmail})`, email), gt(users.emailChangeTokenExpiresAt, now)),
-      ),
-    ),
+    where: and(ne(users.id, userId), eq(sql`lower(${users.email})`, email)),
   })
   return holder !== undefined
 }
 
-// The unique index on the pending address ignores expiry: an expired request of another account is
-// cleared first, so it never blocks the address.
-export async function storePendingEmailChange(
+// Resolves false for a banned or deleted account, which keeps its email. The reset and verification
+// links sent to the previous address die with it.
+export async function replaceEmail(
   userId: string,
-  input: PendingEmailChange,
-  now: Date,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx
-      .update(users)
-      .set(CLEARED_EMAIL_CHANGE)
-      .where(
-        and(
-          ne(users.id, userId),
-          eq(sql`lower(${users.pendingEmail})`, input.pendingEmail),
-          lt(users.emailChangeTokenExpiresAt, now),
-        ),
-      )
-    await tx.update(users).set(input).where(eq(users.id, userId))
-  })
-}
-
-// One atomic statement decides whether the link is usable: a second use, a newer request, a new
-// password, a ban or a deletion all leave no matching row. The reset link sent to the previous address
-// dies with it. Resolves the id of the account, null when the link is not usable.
-export async function applyEmailChange(
-  tokenHash: string,
+  newEmail: string,
   now: Date,
   tx: DbTransaction,
-): Promise<string | null> {
-  const [user] = await tx
+): Promise<boolean> {
+  const updatedRows = await tx
     .update(users)
     .set({
-      email: sql`${users.pendingEmail}`,
+      email: newEmail,
       emailVerifiedAt: now,
       lastActiveAt: now,
       userStatus: buildStatusOnAction({ verifiesEmail: true }),
       passwordResetTokenHash: null,
       passwordResetTokenExpiresAt: null,
       ...CLEARED_EMAIL_VERIFY_TOKEN,
-      ...CLEARED_EMAIL_CHANGE,
     })
-    .where(
-      and(
-        eq(users.emailChangeTokenHash, tokenHash),
-        gt(users.emailChangeTokenExpiresAt, now),
-        isNull(users.deletedAt),
-        isNull(users.bannedAt),
-      ),
-    )
+    .where(and(eq(users.id, userId), isNull(users.deletedAt), isNull(users.bannedAt)))
     .returning({ id: users.id })
-  return user?.id ?? null
+  return updatedRows.length > 0
 }
 
 // Setting a password through a reset link activates a pending staff account; an activated account
-// keeps its first activation date. Like any new password, it cancels a pending email change.
+// keeps its first activation date.
 export async function resetUserPassword(
   userId: string,
   input: ResetPasswordFields,
@@ -253,7 +205,6 @@ export async function resetUserPassword(
     .update(users)
     .set({
       ...input,
-      ...CLEARED_EMAIL_CHANGE,
       activatedAt: sql`COALESCE(${users.activatedAt}, ${now.toISOString()}::timestamptz)`,
       lastActiveAt: now,
       userStatus: buildStatusOnAction({ activatesAccount: true }),

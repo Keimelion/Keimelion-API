@@ -32,6 +32,7 @@ import { logger } from '../../shared/utils/logger.js'
 import { ONE_DAY_MS, ONE_HOUR_MS, ONE_MINUTE_MS, ONE_SECOND_MS } from '../../shared/utils/time.js'
 import { accessTokens } from '../../db/entities/access-tokens/access-tokens.schema.js'
 import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
+import { emailChangeRequests } from '../../db/entities/email-change-requests/email-change-requests.schema.js'
 import { refreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 
@@ -59,9 +60,6 @@ const VALID_USER = {
   emailVerifiedAt: new Date('2024-01-02'),
   passwordResetTokenHash: null,
   passwordResetTokenExpiresAt: null,
-  pendingEmail: null,
-  emailChangeTokenHash: null,
-  emailChangeTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
   userStatus: 'active' as const,
@@ -1549,7 +1547,7 @@ describe('POST /v1/auth/reset-password', () => {
     })
   }
 
-  it('signs the user out everywhere, in the transaction that stores the password', async () => {
+  it('cancels a pending email change and signs the user out everywhere, in the transaction that stores the password', async () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
       ...VALID_USER,
       passwordResetTokenHash: 'some-hash',
@@ -1565,7 +1563,8 @@ describe('POST /v1/auth/reset-password', () => {
 
     expect(response.status).toBe(200)
     expect(tx.update).toHaveBeenCalledOnce()
-    expect(tx.delete).toHaveBeenCalledTimes(3)
+    expect(tx.delete).toHaveBeenCalledTimes(4)
+    expect(tx.delete).toHaveBeenCalledWith(emailChangeRequests)
     expect(tx.delete).toHaveBeenCalledWith(accessTokens)
     expect(tx.delete).toHaveBeenCalledWith(refreshTokens)
     expect(tx.delete).toHaveBeenCalledWith(extensionCodes)

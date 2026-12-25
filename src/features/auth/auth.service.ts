@@ -37,6 +37,7 @@ import {
   revokeTokenAndUpdateActivity,
   rotateRefreshTokenAndIssueAccessToken,
 } from './auth.repository.js'
+import { cancelEmailChangeRequest } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { findRefreshTokenByHash } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
 import { findUserById, findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
 import {
@@ -367,6 +368,8 @@ export async function resetPassword(
   const newPasswordHash = await hashPassword(input.password)
 
   await db.transaction(async (tx) => {
+    // A new password is how the owner stops an email change they did not ask for
+    await cancelEmailChangeRequest(user.id, tx)
     await resetUserPassword(
       user.id,
       {

@@ -9,7 +9,6 @@ import { UserStatuses } from '@keimelion/sdk/enums'
 import type { DeletionReason, UserStatus } from '@keimelion/sdk/enums'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
 import { buildStatusAfterActivity } from './users.status.js'
-import { CLEARED_EMAIL_CHANGE } from './users.email-change.js'
 import { CLEARED_EMAIL_VERIFY_TOKEN } from './users.email-verification.js'
 
 const HARD_DELETE_BATCH_SIZE = 100
@@ -70,7 +69,6 @@ export async function anonymizeUser(
       avatarImageId: null,
       passwordHash: null,
       ...CLEARED_EMAIL_VERIFY_TOKEN,
-      ...CLEARED_EMAIL_CHANGE,
       deletedAt: new Date(),
       userStatus: SOFT_DELETED_STATUS,
     })
@@ -82,12 +80,7 @@ export async function anonymizeUser(
 export async function softDeleteUser(userId: string): Promise<User | undefined> {
   const [user] = await db
     .update(users)
-    .set({
-      ...CLEARED_EMAIL_VERIFY_TOKEN,
-      ...CLEARED_EMAIL_CHANGE,
-      deletedAt: new Date(),
-      userStatus: SOFT_DELETED_STATUS,
-    })
+    .set({ ...CLEARED_EMAIL_VERIFY_TOKEN, deletedAt: new Date(), userStatus: SOFT_DELETED_STATUS })
     .where(eq(users.id, userId))
     .returning()
 
@@ -100,16 +93,6 @@ export async function clearExpiredEmailVerifyTokens(now: Date): Promise<number> 
     .update(users)
     .set(CLEARED_EMAIL_VERIFY_TOKEN)
     .where(lt(users.emailVerifyTokenExpiresAt, now))
-    .returning({ id: users.id })
-  return clearedRows.length
-}
-
-// RGPD data minimisation: an address the user never confirmed is not kept past its link
-export async function clearExpiredEmailChanges(now: Date): Promise<number> {
-  const clearedRows = await db
-    .update(users)
-    .set(CLEARED_EMAIL_CHANGE)
-    .where(lt(users.emailChangeTokenExpiresAt, now))
     .returning({ id: users.id })
   return clearedRows.length
 }
@@ -191,15 +174,11 @@ export async function markInactiveUsers(inactiveBefore: Date): Promise<number> {
   return updated.length
 }
 
-// A new password cancels a pending email change: it is how the owner stops a change they did not ask for.
 export async function updatePasswordHash(
   userId: string,
   hash: string,
   tx?: DbTransaction,
 ): Promise<void> {
   const client = tx ?? db
-  await client
-    .update(users)
-    .set({ passwordHash: hash, ...CLEARED_EMAIL_CHANGE })
-    .where(eq(users.id, userId))
+  await client.update(users).set({ passwordHash: hash }).where(eq(users.id, userId))
 }

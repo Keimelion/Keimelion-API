@@ -119,6 +119,9 @@ vi.mock('../../db/client.js', () => {
       refreshTokens: {
         findFirst: vi.fn(),
       },
+      emailChangeRequests: {
+        findFirst: vi.fn(),
+      },
       occasionTypes: {
         findMany: vi.fn(),
         findFirst: vi.fn(),

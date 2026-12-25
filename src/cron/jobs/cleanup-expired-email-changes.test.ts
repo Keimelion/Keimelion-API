@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-vi.mock('../../db/entities/users/users.repository.js', () => ({
-  clearExpiredEmailChanges: vi.fn(),
+vi.mock('../../db/entities/email-change-requests/email-change-requests.repository.js', () => ({
+  deleteExpiredEmailChangeRequests: vi.fn(),
 }))
 
 vi.mock('../../shared/utils/logger.js', () => ({
@@ -11,7 +11,7 @@ vi.mock('../../shared/utils/logger.js', () => ({
   },
 }))
 
-import { clearExpiredEmailChanges } from '../../db/entities/users/users.repository.js'
+import { deleteExpiredEmailChangeRequests } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { logger } from '../../shared/utils/logger.js'
 import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { cleanupExpiredEmailChanges } from './cleanup-expired-email-changes.js'
@@ -34,16 +34,18 @@ describe('cleanup-expired-email-changes cron job', () => {
   it('does not run at startup', () => {
     cleanupExpiredEmailChanges.start()
 
-    expect(vi.mocked(clearExpiredEmailChanges)).not.toHaveBeenCalled()
+    expect(vi.mocked(deleteExpiredEmailChangeRequests)).not.toHaveBeenCalled()
   })
 
-  it('clears the requests expired at run time, hourly at :50 UTC, and logs the cleared count', async () => {
-    vi.mocked(clearExpiredEmailChanges).mockResolvedValueOnce(4)
+  it('deletes the requests expired at run time, hourly at :50 UTC, and logs the deleted count', async () => {
+    vi.mocked(deleteExpiredEmailChangeRequests).mockResolvedValueOnce(4)
 
     cleanupExpiredEmailChanges.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(clearExpiredEmailChanges)).toHaveBeenCalledExactlyOnceWith(FIRST_RUN_AT)
+    expect(vi.mocked(deleteExpiredEmailChangeRequests)).toHaveBeenCalledExactlyOnceWith(
+      FIRST_RUN_AT,
+    )
     expect(vi.mocked(logger.info)).toHaveBeenCalledWith(
       { processedCount: 4 },
       'Expired email change cleanup completed',
@@ -52,8 +54,8 @@ describe('cleanup-expired-email-changes cron job', () => {
 
   it('logs the error and keeps running when the cleanup throws', async () => {
     const error = new Error('DB failure')
-    vi.mocked(clearExpiredEmailChanges).mockRejectedValueOnce(error)
-    vi.mocked(clearExpiredEmailChanges).mockResolvedValueOnce(0)
+    vi.mocked(deleteExpiredEmailChangeRequests).mockRejectedValueOnce(error)
+    vi.mocked(deleteExpiredEmailChangeRequests).mockResolvedValueOnce(0)
 
     cleanupExpiredEmailChanges.start()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
@@ -65,16 +67,16 @@ describe('cleanup-expired-email-changes cron job', () => {
 
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS)
 
-    expect(vi.mocked(clearExpiredEmailChanges)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(deleteExpiredEmailChangeRequests)).toHaveBeenCalledTimes(2)
   })
 
   it('stop cancels scheduled runs', async () => {
-    vi.mocked(clearExpiredEmailChanges).mockResolvedValue(0)
+    vi.mocked(deleteExpiredEmailChangeRequests).mockResolvedValue(0)
 
     cleanupExpiredEmailChanges.start()
     cleanupExpiredEmailChanges.stop()
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS * 3)
 
-    expect(vi.mocked(clearExpiredEmailChanges)).not.toHaveBeenCalled()
+    expect(vi.mocked(deleteExpiredEmailChangeRequests)).not.toHaveBeenCalled()
   })
 })

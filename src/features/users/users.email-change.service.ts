@@ -10,6 +10,11 @@ import type {
 } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
 import { db } from '../../db/client.js'
+import {
+  consumeEmailChangeRequest,
+  isEmailRequestedByAnotherUser,
+  saveEmailChangeRequest,
+} from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { findUserById } from '../../db/entities/users/users.repository.js'
 import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
@@ -21,11 +26,7 @@ import { serviceError } from '../../shared/utils/response.js'
 import { ONE_HOUR_MS } from '../../shared/utils/time.js'
 import { buildEmailChangeConfirmationEmail } from './emails/email-change-confirmation.email.js'
 import { buildEmailChangeWarningEmail } from './emails/email-change-warning.email.js'
-import {
-  applyEmailChange,
-  isEmailTakenByAnotherUser,
-  storePendingEmailChange,
-} from './users.repository.js'
+import { isEmailUsedByAnotherUser, replaceEmail } from './users.repository.js'
 
 const EMAIL_CHANGE_TOKEN_BYTE_LENGTH = 32
 const EMAIL_CHANGE_REQUESTED_MESSAGE = 'A confirmation link has been sent to the new address'
@@ -53,20 +54,18 @@ export async function requestEmailChange(
 
   const now = new Date()
   const isUnchanged = user.email.toLowerCase() === input.newEmail
-  if (isUnchanged || (await isEmailTakenByAnotherUser(input.newEmail, userId, now))) {
+  if (isUnchanged || (await isEmailTaken(input.newEmail, userId, now))) {
     return serviceError(ErrorCode.CONFLICT)
   }
 
   const rawToken = randomBytes(EMAIL_CHANGE_TOKEN_BYTE_LENGTH).toString('hex')
   const storage = await runUserWrite(() =>
-    storePendingEmailChange(
-      userId,
+    saveEmailChangeRequest(
       {
-        pendingEmail: input.newEmail,
-        emailChangeTokenHash: hashSha256Hex(rawToken),
-        emailChangeTokenExpiresAt: new Date(
-          now.getTime() + EMAIL_CHANGE_TOKEN_TTL_HOURS * ONE_HOUR_MS,
-        ),
+        userId,
+        newEmail: input.newEmail,
+        tokenHash: hashSha256Hex(rawToken),
+        expiresAt: new Date(now.getTime() + EMAIL_CHANGE_TOKEN_TTL_HOURS * ONE_HOUR_MS),
       },
       now,
     ),
@@ -101,11 +100,19 @@ export async function confirmEmailChange(
 
 function applyEmailChangeAndSignOut(tokenHash: string): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const userId = await applyEmailChange(tokenHash, new Date(), tx)
-    if (userId === null) return false
-    await revokeAllUserSessions(userId, tx)
+    const now = new Date()
+    const request = await consumeEmailChangeRequest(tokenHash, now, tx)
+    if (request === null) return false
+    if (!(await replaceEmail(request.userId, request.newEmail, now, tx))) return false
+    await revokeAllUserSessions(request.userId, tx)
     return true
   })
+}
+
+// Taken: the email of another account, or the address another account is confirming right now.
+async function isEmailTaken(email: string, userId: string, now: Date): Promise<boolean> {
+  if (await isEmailUsedByAnotherUser(email, userId)) return true
+  return isEmailRequestedByAnotherUser(email, userId, now)
 }
 
 // The unique indexes have the last word on an address claimed since the availability check.

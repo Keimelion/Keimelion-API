@@ -18,6 +18,7 @@ import {
   updatePasswordHash,
   insertDeletionAudit,
 } from '../../db/entities/users/users.repository.js'
+import { cancelEmailChangeRequest } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
 import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
 import {
@@ -199,6 +200,7 @@ export async function deleteAccount(
   const anonymizedEmail = `deleted_${userId}@deleted.keimelion.fr`
 
   await db.transaction(async (tx) => {
+    await cancelEmailChangeRequest(userId, tx)
     await anonymizeUser(tx, userId, anonymizedEmail)
     await insertDeletionAudit(tx, {
       userId,
@@ -235,6 +237,8 @@ export async function changePassword(
   const newPasswordHash = await hashPassword(input.newPassword)
 
   await db.transaction(async (tx) => {
+    // A new password is how the owner stops an email change they did not ask for
+    await cancelEmailChangeRequest(userId, tx)
     await updatePasswordHash(userId, newPasswordHash, tx)
     await revokeAllUserSessions(userId, tx)
   })

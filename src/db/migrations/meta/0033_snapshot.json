@@ -1,5 +1,5 @@
 {
-  "id": "9efb3e46-e176-46f6-8de6-940d686862a4",
+  "id": "8cfa4b1a-e3fb-45c3-a983-e903192649d8",
   "prevId": "bcdcd6f9-5baa-4a70-a523-08d974a8037c",
   "version": "7",
   "dialect": "postgresql",
@@ -510,6 +510,102 @@
           "value": "\"daily_stats\".\"list_items_added\" >= 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.email_change_requests": {
+      "name": "email_change_requests",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "new_email": {
+          "name": "new_email",
+          "type": "varchar(254)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "email_change_requests_expires_at_idx": {
+          "name": "email_change_requests_expires_at_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_change_requests_user_id_users_id_fk": {
+          "name": "email_change_requests_user_id_users_id_fk",
+          "tableFrom": "email_change_requests",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "email_change_requests_new_email_unique": {
+          "name": "email_change_requests_new_email_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "new_email"
+          ]
+        },
+        "email_change_requests_token_hash_unique": {
+          "name": "email_change_requests_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.extension_codes": {
@@ -3797,24 +3893,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "pending_email": {
-          "name": "pending_email",
-          "type": "varchar(254)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_change_token_hash": {
-          "name": "email_change_token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_change_token_expires_at": {
-          "name": "email_change_token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_active_at": {
           "name": "last_active_at",
           "type": "timestamp with time zone",
@@ -3911,37 +3989,6 @@
           "columns": [
             {
               "expression": "password_reset_token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "users_pending_email_lower_unique": {
-          "name": "users_pending_email_lower_unique",
-          "columns": [
-            {
-              "expression": "lower(\"pending_email\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"users\".\"pending_email\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "users_email_change_token_hash_idx": {
-          "name": "users_email_change_token_hash_idx",
-          "columns": [
-            {
-              "expression": "email_change_token_hash",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
