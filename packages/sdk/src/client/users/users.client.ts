@@ -4,6 +4,11 @@ import type { MessageResponseParsed } from '../../schemas/_shared/message-respon
 import { noContentResponseSchema } from '../../schemas/_shared/no-content.js'
 import type { NoContentResponseParsed } from '../../schemas/_shared/no-content.js'
 import type { UsersChangePasswordRequestInput } from '../../schemas/users/change-password.js'
+import { usersConfirmEmailChangeResponseSchema } from '../../schemas/users/confirm-email-change.js'
+import type {
+  UsersConfirmEmailChangeRequestInput,
+  UsersConfirmEmailChangeResponseParsed,
+} from '../../schemas/users/confirm-email-change.js'
 import { usersGetProfileResponseSchema } from '../../schemas/users/get-profile.js'
 import type { UsersGetProfileResponseParsed } from '../../schemas/users/get-profile.js'
 import { usersListReservationsResponseSchema } from '../../schemas/users/list-reservations.js'
@@ -16,6 +21,11 @@ import type {
   UsersListViewedListsQueryInput,
   UsersListViewedListsResponseParsed,
 } from '../../schemas/users/list-viewed-lists.js'
+import { usersRequestEmailChangeResponseSchema } from '../../schemas/users/request-email-change.js'
+import type {
+  UsersRequestEmailChangeRequestInput,
+  UsersRequestEmailChangeResponseParsed,
+} from '../../schemas/users/request-email-change.js'
 import { usersUpdateProfileResponseSchema } from '../../schemas/users/update-profile.js'
 import type {
   UsersUpdateProfileRequestInput,
@@ -34,6 +44,14 @@ export interface UsersClient {
   ): Promise<UsersUpdateProfileResponseParsed>
   deleteAccount(): Promise<MessageResponseParsed>
   changePassword(input: UsersChangePasswordRequestInput): Promise<MessageResponseParsed>
+  // Emails a link to the new address; the current one stays active until the link is confirmed.
+  requestEmailChange(
+    input: UsersRequestEmailChangeRequestInput,
+  ): Promise<UsersRequestEmailChangeResponseParsed>
+  // Public: the token of the link is the only credential. Signs the user out everywhere.
+  confirmEmailChange(
+    input: UsersConfirmEmailChangeRequestInput,
+  ): Promise<UsersConfirmEmailChangeResponseParsed>
   listReservations(
     query?: UsersListReservationsQueryInput,
   ): Promise<UsersListReservationsResponseParsed>
@@ -77,6 +95,20 @@ export function createUsersClient(http: HttpClient): UsersClient {
         path: UsersPaths.CHANGE_PASSWORD,
         body: input,
         responseSchema: messageResponseSchema,
+      }),
+    requestEmailChange: (input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: UsersPaths.REQUEST_EMAIL_CHANGE,
+        body: input,
+        responseSchema: usersRequestEmailChangeResponseSchema,
+      }),
+    confirmEmailChange: (input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: UsersPaths.CONFIRM_EMAIL_CHANGE,
+        body: input,
+        responseSchema: usersConfirmEmailChangeResponseSchema,
       }),
     listReservations: (query = {}) =>
       http.request({

@@ -35,6 +35,7 @@ import {
   findUserByIdWithAvatar,
   softDeleteUser,
 } from '../../../db/entities/users/users.repository.js'
+import { cancelEmailChangeRequest } from '../../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { revokeAllUserSessions } from '../../../shared/db/user-sessions.js'
 import { unpublishListsOwnedBy } from '../../../db/entities/lists/lists.repository.js'
 import { cleanupReplacedImage } from '../../uploads/images.service.js'
@@ -261,6 +262,7 @@ export async function deleteUser(
     return serviceError(ErrorCode.NOT_FOUND)
   }
 
+  await cancelEmailChangeRequest(targetUserId)
   const deletedUser = await softDeleteUser(targetUserId)
 
   if (!deletedUser) {

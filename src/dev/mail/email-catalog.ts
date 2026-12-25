@@ -8,6 +8,8 @@ import { buildListInvitationEmail } from '../../features/lists/emails/list-invit
 import { buildReservationCancellationEmail } from '../../features/reservations/emails/reservation-cancellation.email.js'
 import { buildReservationConfirmationEmail } from '../../features/reservations/emails/reservation-confirmation.email.js'
 import { buildReservationDigestEmail } from '../../features/reservations/emails/reservation-digest.email.js'
+import { buildEmailChangeConfirmationEmail } from '../../features/users/emails/email-change-confirmation.email.js'
+import { buildEmailChangeWarningEmail } from '../../features/users/emails/email-change-warning.email.js'
 import type { RenderedEmail } from '../../shared/mail/shell/email-shell.js'
 
 const SAMPLE_VERIFY_TOKEN = '00000000-0000-4000-8000-000000000176'
@@ -67,6 +69,21 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
         resetToken: SAMPLE_RESET_TOKEN,
         validityHours: SAMPLE_RESET_VALIDITY_HOURS,
       }),
+  },
+  {
+    name: 'email-change-confirmation',
+    description: 'Email change: confirm the new address (web app link)',
+    render: (locale) =>
+      buildEmailChangeConfirmationEmail({
+        locale,
+        emailChangeToken: SAMPLE_RESET_TOKEN,
+        validityHours: SAMPLE_RESET_VALIDITY_HOURS,
+      }),
+  },
+  {
+    name: 'email-change-warning',
+    description: 'Email change: warning sent to the current address',
+    render: (locale) => buildEmailChangeWarningEmail({ locale }),
   },
   {
     name: 'staff-invitation',

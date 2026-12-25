@@ -109,6 +109,10 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.BAD_REQUEST,
     message: 'Invalid or expired password reset token',
   },
+  INVALID_EMAIL_CHANGE_TOKEN: {
+    status: HttpStatus.BAD_REQUEST,
+    message: 'Invalid or expired email change token',
+  },
   INVALID_REFRESH_TOKEN: {
     status: HttpStatus.UNAUTHORIZED,
     message: 'Invalid or expired refresh token',

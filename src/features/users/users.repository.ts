@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, count, eq, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { users } from '../../db/entities/users/users.schema.js'
@@ -14,6 +14,7 @@ import type { Locale } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
 import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
+import { CLEARED_EMAIL_VERIFY_TOKEN } from '../../db/entities/users/users.email-verification.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { UserRowWithAvatar } from '../../shared/types/user.js'
 import { ONE_HOUR_MS } from '../../shared/utils/time.js'
@@ -161,11 +162,46 @@ export async function setPasswordResetToken(
   await db.update(users).set(input).where(eq(users.id, userId))
 }
 
+export async function isEmailUsedByAnotherUser(email: string, userId: string): Promise<boolean> {
+  const holder = await db.query.users.findFirst({
+    where: and(ne(users.id, userId), eq(sql`lower(${users.email})`, email)),
+  })
+  return holder !== undefined
+}
+
+// Resolves false for a banned or deleted account, which keeps its email. The reset and verification
+// links sent to the previous address die with it.
+export async function replaceEmail(
+  userId: string,
+  newEmail: string,
+  now: Date,
+  tx: DbTransaction,
+): Promise<boolean> {
+  const updatedRows = await tx
+    .update(users)
+    .set({
+      email: newEmail,
+      emailVerifiedAt: now,
+      lastActiveAt: now,
+      userStatus: buildStatusOnAction({ verifiesEmail: true }),
+      passwordResetTokenHash: null,
+      passwordResetTokenExpiresAt: null,
+      ...CLEARED_EMAIL_VERIFY_TOKEN,
+    })
+    .where(and(eq(users.id, userId), isNull(users.deletedAt), isNull(users.bannedAt)))
+    .returning({ id: users.id })
+  return updatedRows.length > 0
+}
+
 // Setting a password through a reset link activates a pending staff account; an activated account
 // keeps its first activation date.
-export async function resetUserPassword(userId: string, input: ResetPasswordFields): Promise<void> {
+export async function resetUserPassword(
+  userId: string,
+  input: ResetPasswordFields,
+  tx: DbTransaction,
+): Promise<void> {
   const now = new Date()
-  await db
+  await tx
     .update(users)
     .set({
       ...input,

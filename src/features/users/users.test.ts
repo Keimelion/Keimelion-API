@@ -24,7 +24,10 @@ import {
   usersUpdateProfileResponseSchema,
   USERNAME_TAKEN_MESSAGE,
 } from '@keimelion/sdk/schemas'
+import { accessTokens } from '../../db/entities/access-tokens/access-tokens.schema.js'
 import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
+import { emailChangeRequests } from '../../db/entities/email-change-requests/email-change-requests.schema.js'
+import { refreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.schema.js'
 
 const SAFE_USER = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -476,6 +479,28 @@ describe('POST /v1/users/me/change-password', () => {
     expect(vi.mocked(db.transaction)).toHaveBeenCalledOnce()
   })
 
+  it('cancels a pending email change and signs the user out everywhere: access tokens, refresh tokens and extension codes', async () => {
+    const bcrypt = await import('bcryptjs')
+    const hash = await bcrypt.default.hash('OldPassword1', 4)
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...SAFE_USER, passwordHash: hash })
+    const tx = buildDeletionTx()
+    vi.mocked(db.transaction).mockImplementationOnce((callback) => callback(tx as never))
+
+    await apiRequest('/v1/users/me/change-password', {
+      method: 'POST',
+      token,
+      body: { currentPassword: 'OldPassword1', newPassword: 'NewPassword9' },
+    })
+
+    expect(tx.delete).toHaveBeenCalledTimes(4)
+    expect(tx.delete).toHaveBeenCalledWith(emailChangeRequests)
+    expect(tx.delete).toHaveBeenCalledWith(accessTokens)
+    expect(tx.delete).toHaveBeenCalledWith(refreshTokens)
+    expect(tx.delete).toHaveBeenCalledWith(extensionCodes)
+  })
+
   it('returns 401 when no authorization header is provided', async () => {
     const response = await apiRequest('/v1/users/me/change-password', {
       method: 'POST',
@@ -623,6 +648,7 @@ describe('DELETE /v1/users/me', () => {
     expect(setArgs.passwordHash).toBeNull()
     expect(setArgs.emailVerifyTokenHash).toBeNull()
     expect(setArgs.emailVerifyTokenExpiresAt).toBeNull()
+    expect(tx.delete).toHaveBeenCalledWith(emailChangeRequests)
     expect(setArgs.deletedAt).toBeInstanceOf(Date)
     expect(setArgs.userStatus).toBe('pending_deletion')
 
@@ -647,7 +673,7 @@ describe('DELETE /v1/users/me', () => {
 
     await apiRequest('/v1/users/me', { method: 'DELETE', token })
 
-    expect(tx.delete).toHaveBeenCalledTimes(3)
+    expect(tx.delete).toHaveBeenCalledTimes(4)
     expect(tx.delete).toHaveBeenCalledWith(extensionCodes)
   })
 
