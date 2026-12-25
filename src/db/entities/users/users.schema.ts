@@ -18,7 +18,6 @@ import {
   USER_ROLE_VALUES,
   USER_STATUS_VALUES,
 } from '@keimelion/sdk/enums'
-import { MAX_FIRST_NAME_LENGTH, MAX_LAST_NAME_LENGTH } from '@keimelion/sdk/schemas'
 import { emailVarchar, timestamps, uuidPrimaryKey } from '../../../shared/db/columns.js'
 import { localeEnum } from '../../../shared/db/translations.js'
 import { currencies } from '../currencies/currencies.schema.js'
@@ -34,8 +33,6 @@ export const users = pgTable(
     id: uuidPrimaryKey(),
     email: emailVarchar('email').notNull(),
     username: varchar('username', { length: 100 }).unique(),
-    firstName: varchar('first_name', { length: MAX_FIRST_NAME_LENGTH }),
-    lastName: varchar('last_name', { length: MAX_LAST_NAME_LENGTH }),
     passwordHash: text('password_hash'),
     authProvider: authProviderEnum('auth_provider').notNull(),
     role: userRoleEnum('role').notNull().default('user'),
@@ -52,13 +49,7 @@ export const users = pgTable(
       .notNull()
       .default(SupportedCurrencies.EUR)
       .references(() => currencies.code, { onDelete: 'restrict', onUpdate: 'cascade' }),
-    emailVerifyTokenHash: text('email_verify_token_hash').unique(),
-    emailVerifyTokenExpiresAt: timestamp('email_verify_token_expires_at', { withTimezone: true }),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
-    passwordResetTokenHash: text('password_reset_token_hash'),
-    passwordResetTokenExpiresAt: timestamp('password_reset_token_expires_at', {
-      withTimezone: true,
-    }),
     lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
     activatedAt: timestamp('activated_at', { withTimezone: true }),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -70,7 +61,6 @@ export const users = pgTable(
     uniqueIndex('users_email_lower_unique').on(sql`lower(${table.email})`),
     index('users_email_idx').on(table.email),
     index('users_avatar_image_id_idx').on(table.avatarImageId),
-    uniqueIndex('users_password_reset_token_hash_idx').on(table.passwordResetTokenHash),
     index('users_user_status_idx').on(table.userStatus),
   ],
 )

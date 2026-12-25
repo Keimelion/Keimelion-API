@@ -35,6 +35,14 @@ import { extensionCodes } from '../../db/entities/extension-codes/extension-code
 import { emailChangeRequests } from '../../db/entities/email-change-requests/email-change-requests.schema.js'
 import { refreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
+import { userTokens } from '../../db/entities/user-tokens/user-tokens.schema.js'
+import { renderSql } from '../../shared/test/render-sql.js'
+import {
+  mockUserLock,
+  mockUserTokenLookup,
+  mockUserTokenSave,
+} from '../../shared/test/user-tokens.js'
+import type { UserTokenRowWithUser } from '../../shared/types/user-token.js'
 
 vi.mock('../../shared/mail/mail.sender.js', () => ({ sendMail: vi.fn() }))
 
@@ -44,8 +52,6 @@ const VALID_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'user@example.com',
   username: 'testuser',
-  firstName: null,
-  lastName: null,
   passwordHash: '$2a$04$somevalidhashvalue.thatislong.enoughfortest',
   authProvider: 'email' as const,
   role: 'user' as const,
@@ -55,11 +61,7 @@ const VALID_USER = {
   isGiftReservedEmailOptedIn: false,
   locale: 'fr' as const,
   defaultCurrencyCode: 'EUR',
-  emailVerifyTokenHash: null,
-  emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetTokenHash: null,
-  passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
   userStatus: 'active' as const,
@@ -95,16 +97,6 @@ interface SentMail {
   text: string
 }
 
-interface EmailVerifyTokenFields {
-  emailVerifyTokenHash: string
-  emailVerifyTokenExpiresAt: Date
-}
-
-interface PasswordResetUpdate {
-  passwordResetTokenHash: string
-  passwordResetTokenExpiresAt: Date
-}
-
 async function waitForSentMail(): Promise<SentMail> {
   await vi.waitFor(() => {
     expect(sendMail).toHaveBeenCalledOnce()
@@ -121,12 +113,6 @@ function spyOnAllLogLevels(): () => string {
     vi.spyOn(logger, level).mockImplementation(() => undefined),
   )
   return () => JSON.stringify(spies.map((spy) => spy.mock.calls))
-}
-
-function mockPasswordResetUpdate(): ReturnType<typeof vi.fn> {
-  const setSpy = vi.fn().mockReturnValueOnce({ where: vi.fn().mockResolvedValueOnce(undefined) })
-  vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as never)
-  return setSpy
 }
 
 function postForgotPassword(
@@ -154,10 +140,14 @@ function readEmailedVerifyToken(mail: SentMail): string {
   return /verify-email#token=([0-9a-f-]+)/.exec(mail.text)?.[1] ?? ''
 }
 
-function expectExpiresInVerifyTtl(expiresAt: Date, before: number): void {
-  const verifyTtlMs = env.EMAIL_VERIFY_TOKEN_TTL_HOURS * ONE_HOUR_MS
-  expect(expiresAt.getTime() - before).toBeGreaterThanOrEqual(verifyTtlMs)
-  expect(expiresAt.getTime() - before).toBeLessThan(verifyTtlMs + ONE_MINUTE_MS)
+function expectExpiresIn(ttlMs: number, expiresAt: Date | undefined, before: number): void {
+  const remainingMs = (expiresAt?.getTime() ?? 0) - before
+  expect(remainingMs).toBeGreaterThanOrEqual(ttlMs)
+  expect(remainingMs).toBeLessThan(ttlMs + ONE_MINUTE_MS)
+}
+
+function expectExpiresInVerifyTtl(expiresAt: Date | undefined, before: number): void {
+  expectExpiresIn(env.EMAIL_VERIFY_TOKEN_TTL_HOURS * ONE_HOUR_MS, expiresAt, before)
 }
 
 function computeGracePeriodMs(): number {
@@ -188,8 +178,8 @@ function postRefreshAs(overrides: Partial<User>): Promise<Response> {
   return apiRequest('/v1/auth/refresh', { method: 'POST', body: { refreshToken: 'some-token' } })
 }
 
-function renderUsersLookup(): ReturnType<PgDialect['sqlToQuery']> {
-  const { where } = vi.mocked(db.query.users.findFirst).mock.calls[0]?.[0] as { where: SQL }
+function renderTokenLookup(): ReturnType<PgDialect['sqlToQuery']> {
+  const { where } = vi.mocked(db.query.userTokens.findFirst).mock.calls[0]?.[0] as { where: SQL }
   return new PgDialect().sqlToQuery(where)
 }
 
@@ -199,14 +189,15 @@ describe('POST /v1/auth/register', () => {
     vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
   })
 
-  function mockRegistrationInserts(): ReturnType<typeof vi.fn> {
+  function mockRegistrationInserts() {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
-    const valuesSpy = vi.fn().mockReturnValueOnce({
+    const userValuesSpy = vi.fn().mockReturnValueOnce({
       returning: vi.fn().mockResolvedValueOnce([VALID_USER]),
     })
-    vi.mocked(db.insert).mockReturnValueOnce({ values: valuesSpy } as never)
+    vi.mocked(db.insert).mockReturnValueOnce({ values: userValuesSpy } as never)
+    const { valuesSpy: tokenValuesSpy } = mockUserTokenSave()
     mockInsertNoReturning()
-    return valuesSpy
+    return { userValuesSpy, tokenValuesSpy }
   }
 
   function postRegister(headers: Record<string, string> = {}): Promise<Response> {
@@ -251,11 +242,11 @@ describe('POST /v1/auth/register', () => {
   )
 
   it('activates the account at registration and stores the unverified status', async () => {
-    const valuesSpy = mockRegistrationInserts()
+    const { userValuesSpy } = mockRegistrationInserts()
 
     const response = await postRegister()
 
-    const { activatedAt, userStatus } = valuesSpy.mock.calls[0]?.[0] as {
+    const { activatedAt, userStatus } = userValuesSpy.mock.calls[0]?.[0] as {
       activatedAt: unknown
       userStatus: string
     }
@@ -265,19 +256,16 @@ describe('POST /v1/auth/register', () => {
   })
 
   it('sends a French verification email by default, linking the web app with the stored token', async () => {
-    const valuesSpy = mockRegistrationInserts()
+    const { tokenValuesSpy } = mockRegistrationInserts()
 
     const response = await postRegister()
 
     const mail = await waitForSentMail()
     const emailedToken = readEmailedVerifyToken(mail)
-    const { emailVerifyTokenHash } = valuesSpy.mock.calls[0]?.[0] as {
-      emailVerifyTokenHash: string
-    }
     const verifyUrl = `${WEB_APP_URL}/auth/verify-email#token=${emailedToken}`
     expect(response.status).toBe(201)
     expect(emailedToken).toMatch(UUID_REGEX)
-    expect(emailVerifyTokenHash).toBe(hashSha256Hex(emailedToken))
+    expect(tokenValuesSpy.mock.calls[0]?.[0].tokenHash).toBe(hashSha256Hex(emailedToken))
     expect(mail.to).toBe('user@example.com')
     expect(mail.subject).toBe('Confirmez votre adresse e-mail')
     expect(mail.html).toContain('<html lang="fr">')
@@ -291,15 +279,20 @@ describe('POST /v1/auth/register', () => {
   })
 
   it('stores only the sha256 hash of the emailed token, valid for EMAIL_VERIFY_TOKEN_TTL_HOURS', async () => {
-    const valuesSpy = mockRegistrationInserts()
+    const { tokenValuesSpy } = mockRegistrationInserts()
 
     const before = Date.now()
     await postRegister()
 
     const emailedToken = readEmailedVerifyToken(await waitForSentMail())
-    const stored = valuesSpy.mock.calls[0]?.[0] as EmailVerifyTokenFields
-    expect(stored.emailVerifyTokenHash).toBe(hashSha256Hex(emailedToken))
-    expectExpiresInVerifyTtl(stored.emailVerifyTokenExpiresAt, before)
+    const stored = tokenValuesSpy.mock.calls[0]?.[0]
+    expect(vi.mocked(db.insert).mock.calls[1]?.[0]).toBe(userTokens)
+    expect(stored).toMatchObject({
+      userId: VALID_USER.id,
+      type: 'email_verification',
+      tokenHash: hashSha256Hex(emailedToken),
+    })
+    expectExpiresInVerifyTtl(stored?.expiresAt, before)
   })
 
   it('sends the verification email in the language of the request', async () => {
@@ -321,9 +314,9 @@ describe('POST /v1/auth/register', () => {
   })
 
   it('stores the language of the request as the account locale, French by default', async () => {
-    const englishValuesSpy = mockRegistrationInserts()
+    const { userValuesSpy: englishValuesSpy } = mockRegistrationInserts()
     await postRegister({ 'Accept-Language': 'en-GB,en;q=0.9,fr;q=0.8' })
-    const defaultValuesSpy = mockRegistrationInserts()
+    const { userValuesSpy: defaultValuesSpy } = mockRegistrationInserts()
     await postRegister({ 'Accept-Language': 'de-DE' })
 
     expect(englishValuesSpy.mock.calls[0]?.[0]).toMatchObject({ locale: 'en' })
@@ -361,6 +354,7 @@ describe('POST /v1/auth/register', () => {
   it('returns 201 with user, accessToken and refreshToken when registration is successful', async () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
     mockInsertReturning(VALID_USER)
+    mockUserTokenSave()
     const accessTokenValuesSpy = vi.fn().mockResolvedValueOnce(undefined)
     vi.mocked(db.insert).mockReturnValueOnce({ values: accessTokenValuesSpy } as never)
 
@@ -380,7 +374,7 @@ describe('POST /v1/auth/register', () => {
     }
     expect(response.status).toBe(201)
     expect(body.user.email).toBe('user@example.com')
-    expect(vi.mocked(db.insert).mock.calls[1]?.[0]).toBe(accessTokens)
+    expect(vi.mocked(db.insert).mock.calls[2]?.[0]).toBe(accessTokens)
     expect(storedAccessToken).toMatchObject({
       tokenId: decodeJwt(body.accessToken).jti,
       userId: VALID_USER.id,
@@ -409,6 +403,7 @@ describe('POST /v1/auth/register', () => {
       returning: vi.fn().mockResolvedValueOnce([{ ...VALID_USER, defaultCurrencyCode: 'EUR' }]),
     })
     vi.mocked(db.insert).mockReturnValueOnce({ values: valuesSpy } as never)
+    mockUserTokenSave()
     mockInsertNoReturning()
 
     const response = await apiRequest('/v1/auth/register', {
@@ -433,6 +428,7 @@ describe('POST /v1/auth/register', () => {
       returning: vi.fn().mockResolvedValueOnce([VALID_USER]),
     })
     vi.mocked(db.insert).mockReturnValueOnce({ values: valuesSpy } as never)
+    mockUserTokenSave()
     mockInsertNoReturning()
 
     const response = await apiRequest('/v1/auth/register', {
@@ -523,21 +519,27 @@ describe('POST /v1/auth/register', () => {
 
 describe('POST /v1/auth/verify-email', () => {
   const VERIFY_TOKEN = '00000000-0000-4000-8000-000000000099'
-  const KEPT_TOKEN_FIELDS = {
-    emailVerifyTokenHash: hashSha256Hex(VERIFY_TOKEN),
-    emailVerifyTokenExpiresAt: new Date(Date.now() + ONE_HOUR_MS),
-  }
   const UNVERIFIED_USER = {
     ...VALID_USER,
-    ...KEPT_TOKEN_FIELDS,
     emailVerifiedAt: null,
     userStatus: 'unverified' as const,
   }
-  const VERIFIED_USER = { ...VALID_USER, ...KEPT_TOKEN_FIELDS }
 
   beforeEach(() => {
     vi.clearAllMocks()
   })
+
+  function buildVerifyTokenOf(user: User): UserTokenRowWithUser {
+    return {
+      userId: user.id,
+      type: 'email_verification',
+      tokenHash: hashSha256Hex(VERIFY_TOKEN),
+      expiresAt: new Date(Date.now() + ONE_HOUR_MS),
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+      user,
+    }
+  }
 
   function mockEmailVerification(verifiedRows: unknown[]): {
     setSpy: ReturnType<typeof vi.fn>
@@ -563,7 +565,7 @@ describe('POST /v1/auth/verify-email', () => {
   }
 
   it('verifies the email on the first use of a valid link and returns the account id', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(UNVERIFIED_USER)
+    mockUserTokenLookup(buildVerifyTokenOf(UNVERIFIED_USER))
     mockEmailVerification([{ id: VALID_USER.id }])
 
     const response = await postVerifyEmail()
@@ -578,10 +580,9 @@ describe('POST /v1/auth/verify-email', () => {
   })
 
   it('counts the verification as an activity, keeps the token and derives the status from the row at write time', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
-      ...UNVERIFIED_USER,
-      lastActiveAt: new Date('2020-01-01'),
-    })
+    mockUserTokenLookup(
+      buildVerifyTokenOf({ ...UNVERIFIED_USER, lastActiveAt: new Date('2020-01-01') }),
+    )
     const { setSpy, whereSpy } = mockEmailVerification([{ id: VALID_USER.id }])
 
     await postVerifyEmail()
@@ -592,11 +593,10 @@ describe('POST /v1/auth/verify-email', () => {
       userStatus: SQL
     }
     const status = new PgDialect().sqlToQuery(stored.userStatus)
-    const where = new PgDialect().sqlToQuery(whereSpy.mock.calls[0]?.[0] as SQL)
+    const where = renderSql(whereSpy.mock.calls[0]?.[0])
     expect(stored.emailVerifiedAt).toBeInstanceOf(Date)
     expect(stored.lastActiveAt).toBe(stored.emailVerifiedAt)
-    expect(stored).not.toHaveProperty('emailVerifyTokenHash')
-    expect(stored).not.toHaveProperty('emailVerifyTokenExpiresAt')
+    expect(db.delete).not.toHaveBeenCalled()
     expect(status.sql).toContain('"users"."deleted_at" IS NOT NULL')
     expect(status.params).toEqual(['pending_deletion', 'banned', 'invited', 'active'])
     expect(where.sql).toBe('("users"."id" = $1 and "users"."email_verified_at" is null)')
@@ -604,7 +604,7 @@ describe('POST /v1/auth/verify-email', () => {
   })
 
   it('answers 200 alreadyVerified on a repeat use of an unexpired link, writing nothing', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VERIFIED_USER)
+    mockUserTokenLookup(buildVerifyTokenOf(VALID_USER))
 
     const response = await postVerifyEmail()
 
@@ -619,7 +619,7 @@ describe('POST /v1/auth/verify-email', () => {
   })
 
   it('answers alreadyVerified when a concurrent use of the same link verified the email first', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(UNVERIFIED_USER)
+    mockUserTokenLookup(buildVerifyTokenOf(UNVERIFIED_USER))
     mockEmailVerification([])
 
     const response = await postVerifyEmail()
@@ -633,62 +633,47 @@ describe('POST /v1/auth/verify-email', () => {
     })
   })
 
-  it('looks the account up by the sha256 hash of the submitted token, never the raw token', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+  it('looks an unexpired verification token up by its sha256 hash, never the raw token', async () => {
+    mockUserTokenLookup(undefined)
 
+    const before = Date.now()
     await postVerifyEmail()
 
-    const lookup = renderUsersLookup()
-    expect(lookup.sql).toContain('"users"."email_verify_token_hash" = $1')
-    expect(lookup.params).toEqual([hashSha256Hex(VERIFY_TOKEN)])
+    const lookup = renderTokenLookup()
+    const [type, tokenHash, now] = lookup.params as [string, string, string]
+    expect(lookup.sql).toBe(
+      '("user_tokens"."type" = $1 and "user_tokens"."token_hash" = $2 and "user_tokens"."expires_at" > $3)',
+    )
+    expect(type).toBe('email_verification')
+    expect(tokenHash).toBe(hashSha256Hex(VERIFY_TOKEN))
+    expect(new Date(now).getTime()).toBeGreaterThanOrEqual(before)
   })
 
-  it('returns 400 when the token is unknown or was replaced by a newer resend', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+  it('returns 400 when the token is unknown, expired or was replaced by a newer resend', async () => {
+    mockUserTokenLookup(undefined)
 
     await expectRejectedLink(await postVerifyEmail('00000000-0000-0000-0000-000000000000'))
-  })
-
-  it.each([
-    ['an unverified', UNVERIFIED_USER],
-    ['an already verified', VERIFIED_USER],
-  ])('returns 400 when the token of %s account is expired', async (_case, user) => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
-      ...user,
-      emailVerifyTokenExpiresAt: new Date(Date.now() - ONE_HOUR_MS),
-    })
-
-    await expectRejectedLink(await postVerifyEmail())
-  })
-
-  it('returns 400 when the token has no expiry', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
-      ...UNVERIFIED_USER,
-      emailVerifyTokenExpiresAt: null,
-    })
-
-    await expectRejectedLink(await postVerifyEmail())
   })
 
   it.each([
     [
       'a deleted',
       {
-        ...VERIFIED_USER,
+        ...VALID_USER,
         deletedAt: new Date('2024-02-01'),
         userStatus: 'pending_deletion' as const,
       },
     ],
     [
       'a banned verified',
-      { ...VERIFIED_USER, bannedAt: new Date('2024-02-01'), userStatus: 'banned' as const },
+      { ...VALID_USER, bannedAt: new Date('2024-02-01'), userStatus: 'banned' as const },
     ],
     [
       'a banned unverified',
       { ...UNVERIFIED_USER, bannedAt: new Date('2024-02-01'), userStatus: 'banned' as const },
     ],
   ])('returns 400 for %s account, never exposing its id', async (_case, user) => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(user)
+    mockUserTokenLookup(buildVerifyTokenOf(user))
 
     const response = await postVerifyEmail()
 
@@ -715,16 +700,8 @@ describe('POST /v1/auth/resend-verification', () => {
     vi.mocked(sendMail).mockResolvedValue(MAIL_SENT)
   })
 
-  function mockVerifyTokenRenewal(renewedRows: unknown[]): {
-    setSpy: ReturnType<typeof vi.fn>
-    whereSpy: ReturnType<typeof vi.fn>
-  } {
-    const whereSpy = vi
-      .fn()
-      .mockReturnValueOnce({ returning: vi.fn().mockResolvedValueOnce(renewedRows) })
-    const setSpy = vi.fn().mockReturnValueOnce({ where: whereSpy })
-    vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as never)
-    return { setSpy, whereSpy }
+  function mockVerifyTokenRenewal(isRenewed = true) {
+    return { lockSpy: mockUserLock(VALID_USER.id), ...mockUserTokenSave(isRenewed) }
   }
 
   function postResendVerification(
@@ -735,19 +712,27 @@ describe('POST /v1/auth/resend-verification', () => {
   }
 
   it('stores the hash of a fresh token for the full TTL and emails its link in French by default', async () => {
-    const { setSpy } = mockVerifyTokenRenewal([{ id: VALID_USER.id }])
+    const { valuesSpy, conflictSpy } = mockVerifyTokenRenewal()
 
     const before = Date.now()
     const response = await postResendVerification({ email: 'User@Example.com' })
 
     const body = (await response.json()) as { message: string; emailVerifyToken: string }
     const mail = await waitForSentMail()
-    const stored = setSpy.mock.calls[0]?.[0] as EmailVerifyTokenFields
+    const stored = valuesSpy.mock.calls[0]?.[0]
     expect(response.status).toBe(200)
     expect(resendVerificationResponseSchema.parse(body)).toEqual(GENERIC_BODY)
     expect(body.emailVerifyToken).toMatch(UUID_REGEX)
-    expect(stored.emailVerifyTokenHash).toBe(hashSha256Hex(body.emailVerifyToken))
-    expectExpiresInVerifyTtl(stored.emailVerifyTokenExpiresAt, before)
+    expect(stored).toMatchObject({
+      userId: VALID_USER.id,
+      type: 'email_verification',
+      tokenHash: hashSha256Hex(body.emailVerifyToken),
+    })
+    expectExpiresInVerifyTtl(stored?.expiresAt, before)
+    expect(conflictSpy.mock.calls[0]?.[0].set).toEqual({
+      tokenHash: stored?.tokenHash,
+      expiresAt: stored?.expiresAt,
+    })
     expect(mail.to).toBe('user@example.com')
     expect(mail.subject).toBe('Confirmez votre adresse e-mail')
     expect(mail.html).toContain(
@@ -756,7 +741,7 @@ describe('POST /v1/auth/resend-verification', () => {
   })
 
   it('sends the email in the language of the request', async () => {
-    mockVerifyTokenRenewal([{ id: VALID_USER.id }])
+    mockVerifyTokenRenewal()
 
     await postResendVerification(
       { email: 'user@example.com' },
@@ -768,36 +753,52 @@ describe('POST /v1/auth/resend-verification', () => {
     expect(mail.text).toContain('This link is valid for 24 hours.')
   })
 
-  it('renews in one statement guarded on an active unverified account outside the 60 s cooldown', async () => {
-    const { whereSpy } = mockVerifyTokenRenewal([{ id: VALID_USER.id }])
+  it('locks an active unverified account, then replaces its token only outside the 60 s cooldown', async () => {
+    const { lockSpy, conflictSpy } = mockVerifyTokenRenewal()
 
     const before = Date.now()
     await postResendVerification({ email: 'user@example.com' })
 
-    const where = new PgDialect().sqlToQuery(whereSpy.mock.calls[0]?.[0] as SQL)
-    const [email, issuedBeforeThreshold] = where.params as [string, string]
+    const lock = renderSql(lockSpy.mock.calls[0]?.[0])
+    const conflict = conflictSpy.mock.calls[0]?.[0]
+    const cooldown = renderSql(conflict?.setWhere)
     const verifyTtlMs = env.EMAIL_VERIFY_TOKEN_TTL_HOURS * ONE_HOUR_MS
-    const thresholdOffsetMs = new Date(issuedBeforeThreshold).getTime() - before
-    expect(where.sql).toBe(
+    expect(db.transaction).toHaveBeenCalledOnce()
+    expect(lock.sql).toBe(
       '("users"."email" = $1 and "users"."email_verified_at" is null and "users"."deleted_at" is null ' +
-        'and "users"."banned_at" is null and ("users"."email_verify_token_expires_at" is null ' +
-        'or "users"."email_verify_token_expires_at" < $2))',
+        'and "users"."banned_at" is null)',
     )
-    expect(email).toBe('user@example.com')
-    expect(thresholdOffsetMs).toBeGreaterThanOrEqual(verifyTtlMs - RESEND_COOLDOWN_MS)
-    expect(thresholdOffsetMs).toBeLessThan(verifyTtlMs - RESEND_COOLDOWN_MS + ONE_MINUTE_MS)
+    expect(lock.params).toEqual(['user@example.com'])
+    expect(conflict?.target).toEqual([userTokens.userId, userTokens.type])
+    expect(cooldown.sql).toBe('"user_tokens"."expires_at" < $1')
+    expectExpiresIn(
+      verifyTtlMs - RESEND_COOLDOWN_MS,
+      new Date(cooldown.params[0] as string),
+      before,
+    )
     expect(db.query.users.findFirst).not.toHaveBeenCalled()
   })
 
-  it('answers the same body without token nor email when no account is renewed (unknown, verified, banned, deleted, cooldown)', async () => {
-    mockVerifyTokenRenewal([])
+  it('answers the same body without token nor email when no account awaits verification (unknown, verified, banned, deleted)', async () => {
+    mockUserLock(null)
 
     const response = await postResendVerification({ email: 'unknown@example.com' })
 
     await flushBackgroundWork()
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual(GENERIC_BODY)
-    expect(db.update).toHaveBeenCalledOnce()
+    expect(db.insert).not.toHaveBeenCalled()
+    expect(sendMail).not.toHaveBeenCalled()
+  })
+
+  it('answers the same body without token nor email during the cooldown', async () => {
+    mockVerifyTokenRenewal(false)
+
+    const response = await postResendVerification({ email: 'user@example.com' })
+
+    await flushBackgroundWork()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual(GENERIC_BODY)
     expect(sendMail).not.toHaveBeenCalled()
   })
 
@@ -806,17 +807,17 @@ describe('POST /v1/auth/resend-verification', () => {
     env.NODE_ENV = NodeEnvs.PRODUCTION
     const readLogs = spyOnAllLogLevels()
     try {
-      const { setSpy } = mockVerifyTokenRenewal([{ id: VALID_USER.id }])
+      const { valuesSpy } = mockVerifyTokenRenewal()
       const renewed = await postResendVerification({ email: 'user@example.com' })
-      mockVerifyTokenRenewal([])
+      await waitForSentMail()
+      mockUserLock(null)
       const skipped = await postResendVerification({ email: 'unknown@example.com' })
 
       const emailedToken = readEmailedVerifyToken(await waitForSentMail())
-      const stored = setSpy.mock.calls[0]?.[0] as EmailVerifyTokenFields
       expect(renewed.status).toBe(skipped.status)
       expect(await renewed.json()).toEqual(GENERIC_BODY)
       expect(await skipped.json()).toEqual(GENERIC_BODY)
-      expect(stored.emailVerifyTokenHash).toBe(hashSha256Hex(emailedToken))
+      expect(valuesSpy.mock.calls[0]?.[0].tokenHash).toBe(hashSha256Hex(emailedToken))
       expect(readLogs()).not.toContain(emailedToken)
       expect(readLogs()).not.toContain('user@example.com')
     } finally {
@@ -825,13 +826,7 @@ describe('POST /v1/auth/resend-verification', () => {
   })
 
   it('still answers 200 when storing the token fails, sending no link and logging no detail', async () => {
-    vi.mocked(db.update).mockReturnValueOnce({
-      set: vi.fn().mockReturnValueOnce({
-        where: vi.fn().mockReturnValueOnce({
-          returning: vi.fn().mockRejectedValueOnce(new Error('connection lost')),
-        }),
-      }),
-    } as never)
+    vi.mocked(db.transaction).mockRejectedValueOnce(new Error('connection lost'))
     const readLogs = spyOnAllLogLevels()
 
     const response = await postResendVerification({ email: 'user@example.com' })
@@ -849,22 +844,22 @@ describe('POST /v1/auth/resend-verification', () => {
 
   it('invalidates the previous link: only the token of the latest resend matches the stored hash', async () => {
     const previousToken = '00000000-0000-4000-8000-000000000099'
-    const { setSpy } = mockVerifyTokenRenewal([{ id: VALID_USER.id }])
+    const { valuesSpy } = mockVerifyTokenRenewal()
     const resendBody = (await (
       await postResendVerification({ email: 'user@example.com' })
     ).json()) as { emailVerifyToken: string }
-    const { emailVerifyTokenHash: storedHash } = setSpy.mock.calls[0]?.[0] as EmailVerifyTokenFields
+    const storedHash = valuesSpy.mock.calls[0]?.[0].tokenHash
 
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+    mockUserTokenLookup(undefined)
     const previousAttempt = await apiRequest('/v1/auth/verify-email', {
       method: 'POST',
       body: { token: previousToken },
     })
-    const previousLookup = renderUsersLookup()
+    const previousLookup = renderTokenLookup()
 
     expect(previousAttempt.status).toBe(400)
-    expect(previousLookup.params).toEqual([hashSha256Hex(previousToken)])
-    expect(previousLookup.params).not.toEqual([storedHash])
+    expect(previousLookup.params).toContain(hashSha256Hex(previousToken))
+    expect(previousLookup.params).not.toContain(storedHash)
     expect(hashSha256Hex(resendBody.emailVerifyToken)).toBe(storedHash)
   })
 
@@ -881,7 +876,7 @@ describe('POST /v1/auth/resend-verification', () => {
       expect(response.status).toBe(422)
       expect(errorBody.code).toBe(ErrorCode.UNPROCESSABLE_ENTITY)
       expect(issues.map((issue) => issue.path)).toEqual(['email'])
-      expect(db.update).not.toHaveBeenCalled()
+      expect(db.transaction).not.toHaveBeenCalled()
     },
   )
 })
@@ -1260,7 +1255,7 @@ describe('POST /v1/auth/forgot-password', () => {
 
   it('emails a web app reset link whose token hash is stored for 1 hour', async () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
-    const setSpy = mockPasswordResetUpdate()
+    const { valuesSpy, conflictSpy } = mockUserTokenSave()
 
     const before = Date.now()
     const response = await postForgotPassword('user@example.com')
@@ -1268,25 +1263,28 @@ describe('POST /v1/auth/forgot-password', () => {
     const body = (await response.json()) as { passwordResetToken: string }
     const mail = await waitForSentMail()
     const resetUrl = `${WEB_APP_URL}/auth/reset-password#token=${body.passwordResetToken}`
-    const stored = setSpy.mock.calls[0]?.[0] as PasswordResetUpdate
+    const stored = valuesSpy.mock.calls[0]?.[0]
     expect(mail.to).toBe('user@example.com')
     expect(mail.subject).toBe('Réinitialisez votre mot de passe Keimêlion')
     expect(mail.html).toContain(`href="${resetUrl}"`)
     expect(mail.text).toContain(`Choisir un nouveau mot de passe :\n${resetUrl}`)
     expect(mail.text).toContain("Ce lien est valable 1 heure et ne fonctionne qu'une seule fois.")
     expect(mail.text).toContain('vous pourrez en demander un nouveau avec « Mot de passe oublié »')
-    expect(stored.passwordResetTokenHash).toBe(hashSha256Hex(body.passwordResetToken))
-    expect(stored.passwordResetTokenExpiresAt.getTime() - before).toBeGreaterThanOrEqual(
-      ONE_HOUR_MS,
-    )
-    expect(stored.passwordResetTokenExpiresAt.getTime() - before).toBeLessThan(
-      ONE_HOUR_MS + ONE_MINUTE_MS,
-    )
+    expect(stored).toMatchObject({
+      userId: VALID_USER.id,
+      type: 'password_reset',
+      tokenHash: hashSha256Hex(body.passwordResetToken),
+    })
+    expectExpiresIn(ONE_HOUR_MS, stored?.expiresAt, before)
+    expect(conflictSpy.mock.calls[0]?.[0]).toEqual({
+      target: [userTokens.userId, userTokens.type],
+      set: { tokenHash: stored?.tokenHash, expiresAt: stored?.expiresAt },
+    })
   })
 
   it('sends the reset email in the language of the request', async () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
-    mockPasswordResetUpdate()
+    mockUserTokenSave()
 
     await postForgotPassword('user@example.com', { 'Accept-Language': 'en' })
 
@@ -1299,7 +1297,7 @@ describe('POST /v1/auth/forgot-password', () => {
     'links a %s to the Backoffice reset-password page',
     async (role) => {
       vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...VALID_USER, role })
-      mockPasswordResetUpdate()
+      mockUserTokenSave()
 
       const response = await postForgotPassword('user@example.com')
 
@@ -1322,7 +1320,7 @@ describe('POST /v1/auth/forgot-password', () => {
       message: 'If this email is registered, a reset link has been sent',
     })
     expect(sendMail).not.toHaveBeenCalled()
-    expect(db.update).not.toHaveBeenCalled()
+    expect(db.insert).not.toHaveBeenCalled()
   })
 
   it('answers the same in production whether or not the account exists', async () => {
@@ -1330,7 +1328,7 @@ describe('POST /v1/auth/forgot-password', () => {
     env.NODE_ENV = NodeEnvs.PRODUCTION
     try {
       vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
-      mockPasswordResetUpdate()
+      mockUserTokenSave()
       const known = await postForgotPassword('user@example.com')
       vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
       const unknown = await postForgotPassword('unknown@example.com')
@@ -1349,7 +1347,7 @@ describe('POST /v1/auth/forgot-password', () => {
     const readLogs = spyOnAllLogLevels()
     try {
       vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
-      const setSpy = mockPasswordResetUpdate()
+      const { valuesSpy } = mockUserTokenSave()
       vi.mocked(sendMail).mockResolvedValueOnce({ isSuccess: false, reason: 'provider_error' })
 
       const response = await postForgotPassword('user@example.com')
@@ -1361,9 +1359,8 @@ describe('POST /v1/auth/forgot-password', () => {
           reason: 'provider_error',
         })
       })
-      const stored = setSpy.mock.calls[0]?.[0] as PasswordResetUpdate
       expect(response.status).toBe(200)
-      expect(stored.passwordResetTokenHash).toBe(hashSha256Hex(emailedToken))
+      expect(valuesSpy.mock.calls[0]?.[0].tokenHash).toBe(hashSha256Hex(emailedToken))
       expect(readLogs()).not.toContain(emailedToken)
       expect(readLogs()).not.toContain('user@example.com')
     } finally {
@@ -1373,11 +1370,9 @@ describe('POST /v1/auth/forgot-password', () => {
 
   it('still answers 200 when storing the token fails, and sends no link', async () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
-    vi.mocked(db.update).mockReturnValueOnce({
-      set: vi.fn().mockReturnValueOnce({
-        where: vi.fn().mockRejectedValueOnce(new Error('connection lost')),
-      }),
-    } as never)
+    vi.mocked(db.insert).mockImplementationOnce(() => {
+      throw new Error('connection lost')
+    })
     const readLogs = spyOnAllLogLevels()
 
     const response = await postForgotPassword('user@example.com')
@@ -1395,11 +1390,7 @@ describe('POST /v1/auth/forgot-password', () => {
 
   it('returns 200 with generic message for a registered email user', async () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
-    vi.mocked(db.update).mockReturnValueOnce({
-      set: vi.fn().mockReturnValueOnce({
-        where: vi.fn().mockResolvedValueOnce(undefined),
-      }),
-    } as never)
+    mockUserTokenSave()
 
     const response = await apiRequest('/v1/auth/forgot-password', {
       method: 'POST',
@@ -1431,11 +1422,7 @@ describe('POST /v1/auth/forgot-password', () => {
     const originalEnv = env.NODE_ENV
     env.NODE_ENV = NodeEnvs.PRODUCTION
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(VALID_USER)
-    vi.mocked(db.update).mockReturnValueOnce({
-      set: vi.fn().mockReturnValueOnce({
-        where: vi.fn().mockResolvedValueOnce(undefined),
-      }),
-    } as never)
+    mockUserTokenSave()
 
     try {
       const response = await apiRequest('/v1/auth/forgot-password', {
@@ -1474,7 +1461,7 @@ describe('POST /v1/auth/forgot-password', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+    expect(db.insert).not.toHaveBeenCalled()
   })
 
   it('returns 422 when email is malformed', async () => {
@@ -1497,117 +1484,122 @@ describe('POST /v1/auth/forgot-password', () => {
 })
 
 describe('POST /v1/auth/reset-password', () => {
+  const RAW_RESET_TOKEN = 'valid-raw-token-64-chars-long-at-least-to-pass'
+  const RESET_TOKEN_HASH = hashSha256Hex(RAW_RESET_TOKEN)
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('returns 200 and resets password when token is valid', async () => {
-    const userWithResetToken = {
-      ...VALID_USER,
-      passwordResetTokenHash: 'some-hash',
-      passwordResetTokenExpiresAt: new Date(Date.now() + 30 * 60 * 1000),
-    }
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(userWithResetToken)
-    vi.mocked(db.update).mockReturnValue({
-      set: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue(undefined),
-      }),
-    } as never)
-    vi.mocked(db.delete).mockReturnValue({
-      where: vi.fn().mockResolvedValue(undefined),
-    } as never)
-
-    const response = await apiRequest('/v1/auth/reset-password', {
-      method: 'POST',
-      body: {
-        passwordResetToken: 'valid-raw-token-64-chars-long-at-least-to-pass',
-        password: 'newpassword123',
-      },
+  function mockResetTokenOf(user: User): void {
+    mockUserTokenLookup({
+      userId: user.id,
+      type: 'password_reset',
+      tokenHash: RESET_TOKEN_HASH,
+      expiresAt: new Date(Date.now() + ONE_HOUR_MS),
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+      user,
     })
+  }
 
-    const body = resetPasswordResponseSchema.parse(await response.json())
-    expect(response.status).toBe(200)
-    expect(body.message).toBe('Password reset successfully')
-  })
-
-  function mockResetPasswordWrites(): ReturnType<typeof vi.fn> {
-    const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) })
+  // isConsumed false: another request used, replaced or cancelled the link since the lookup
+  function mockResetPasswordWrites(isConsumed = true) {
+    const setSpy = vi.fn((_fields: object) => ({ where: () => Promise.resolve() }))
     vi.mocked(db.update).mockReturnValue({ set: setSpy } as never)
-    vi.mocked(db.delete).mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) } as never)
-    return setSpy
+    const deletedRows = isConsumed ? [{ userId: VALID_USER.id }] : []
+    const deleteWhereSpy = vi.fn((_condition: SQL) => ({
+      returning: () => Promise.resolve(deletedRows),
+    }))
+    vi.mocked(db.delete).mockReturnValue({ where: deleteWhereSpy } as never)
+    const lockSpy = mockUserLock(VALID_USER.id)
+    return { setSpy, deleteWhereSpy, lockSpy }
   }
 
   function postResetPassword(): Promise<Response> {
     return apiRequest('/v1/auth/reset-password', {
       method: 'POST',
-      body: {
-        passwordResetToken: 'valid-raw-token-64-chars-long-at-least-to-pass',
-        password: 'newpassword123',
-      },
+      body: { passwordResetToken: RAW_RESET_TOKEN, password: 'newpassword123' },
     })
   }
 
-  it('cancels a pending email change and signs the user out everywhere, in the transaction that stores the password', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
-      ...VALID_USER,
-      passwordResetTokenHash: 'some-hash',
-      passwordResetTokenExpiresAt: new Date(Date.now() + 30 * 60 * 1000),
-    })
-    const tx = {
-      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })) })),
-      delete: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })),
-    }
-    vi.mocked(db.transaction).mockImplementationOnce((callback) => callback(tx as never))
+  async function expectInvalidResetToken(response: Response): Promise<void> {
+    expect(response.status).toBe(400)
+    expect(apiErrorBodySchema.parse(await response.json()).code).toBe(ErrorCode.INVALID_RESET_TOKEN)
+    expect(db.update).not.toHaveBeenCalled()
+  }
+
+  it('returns 200 and resets password when token is valid', async () => {
+    mockResetTokenOf(VALID_USER)
+    mockResetPasswordWrites()
 
     const response = await postResetPassword()
 
+    const body = resetPasswordResponseSchema.parse(await response.json())
+    const lookup = renderTokenLookup()
     expect(response.status).toBe(200)
-    expect(tx.update).toHaveBeenCalledOnce()
-    expect(tx.delete).toHaveBeenCalledTimes(4)
-    expect(tx.delete).toHaveBeenCalledWith(emailChangeRequests)
-    expect(tx.delete).toHaveBeenCalledWith(accessTokens)
-    expect(tx.delete).toHaveBeenCalledWith(refreshTokens)
-    expect(tx.delete).toHaveBeenCalledWith(extensionCodes)
+    expect(body.message).toBe('Password reset successfully')
+    expect(lookup.sql).toContain('"user_tokens"."expires_at" > $3')
+    expect(lookup.params.slice(0, 2)).toEqual(['password_reset', RESET_TOKEN_HASH])
+  })
+
+  it('cancels a pending email change, uses the token up and signs the user out everywhere, in one transaction', async () => {
+    mockResetTokenOf(VALID_USER)
+    const { deleteWhereSpy, lockSpy } = mockResetPasswordWrites()
+
+    const response = await postResetPassword()
+
+    const consumed = renderSql(deleteWhereSpy.mock.calls[1]?.[0])
+    expect(response.status).toBe(200)
+    expect(db.transaction).toHaveBeenCalledOnce()
+    expect(lockSpy).toHaveBeenCalledOnce()
+    expect(db.update).toHaveBeenCalledOnce()
+    expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([
+      emailChangeRequests,
+      userTokens,
+      accessTokens,
+      refreshTokens,
+      extensionCodes,
+    ])
+    expect(consumed.sql).toBe(
+      '("user_tokens"."user_id" = $1 and "user_tokens"."type" = $2 and "user_tokens"."token_hash" = $3 ' +
+        'and "user_tokens"."expires_at" > $4)',
+    )
+    expect(consumed.params.slice(0, 3)).toEqual([VALID_USER.id, 'password_reset', RESET_TOKEN_HASH])
+  })
+
+  it('returns 400 and keeps the password when a concurrent request used or replaced the link first', async () => {
+    mockResetTokenOf(VALID_USER)
+    mockResetPasswordWrites(false)
+
+    await expectInvalidResetToken(await postResetPassword())
+
+    expect(db.delete).not.toHaveBeenCalledWith(refreshTokens)
   })
 
   it('activates a pending staff account on its first password, as an activity, keeping a concurrent ban', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+    mockResetTokenOf({
       ...VALID_USER,
-      role: 'moderator' as const,
+      role: 'moderator',
       activatedAt: null,
-      userStatus: 'invited' as const,
-      lastActiveAt: null,
+      userStatus: 'invited',
       createdAt: new Date(),
-      passwordResetTokenHash: 'some-hash',
-      passwordResetTokenExpiresAt: new Date(Date.now() + 30 * 60 * 1000),
     })
-    const setSpy = mockResetPasswordWrites()
+    const { setSpy } = mockResetPasswordWrites()
 
     const response = await postResetPassword()
 
-    const stored = setSpy.mock.calls[0]?.[0] as {
-      activatedAt: SQL
-      lastActiveAt: Date
-      userStatus: SQL
-      passwordResetTokenHash: string | null
-    }
-    const dialect = new PgDialect()
-    const status = dialect.sqlToQuery(stored.userStatus)
+    const stored = setSpy.mock.calls[0]?.[0] as { lastActiveAt: Date; userStatus: SQL }
+    const status = new PgDialect().sqlToQuery(stored.userStatus)
     expect(response.status).toBe(200)
-    expect(stored.passwordResetTokenHash).toBeNull()
     expect(stored.lastActiveAt).toBeInstanceOf(Date)
     expect(status.sql).toContain('"users"."banned_at" IS NOT NULL')
     expect(status.params).toEqual(['pending_deletion', 'banned', 'unverified', 'active'])
   })
 
   it('keeps the first activation date of an already activated account', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
-      ...VALID_USER,
-      activatedAt: new Date('2024-01-01'),
-      passwordResetTokenHash: 'some-hash',
-      passwordResetTokenExpiresAt: new Date(Date.now() + 30 * 60 * 1000),
-    })
-    const setSpy = mockResetPasswordWrites()
+    mockResetTokenOf(VALID_USER)
+    const { setSpy } = mockResetPasswordWrites()
 
     await postResetPassword()
 
@@ -1617,47 +1609,12 @@ describe('POST /v1/auth/reset-password', () => {
     )
   })
 
-  it('returns 400 when token does not match any user', async () => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+  it('returns 400 when the token is unknown, expired, used or replaced', async () => {
+    mockUserTokenLookup(undefined)
 
-    const response = await apiRequest('/v1/auth/reset-password', {
-      method: 'POST',
-      body: { passwordResetToken: 'invalid-token', password: 'newpassword123' },
-    })
+    await expectInvalidResetToken(await postResetPassword())
 
-    expect(response.status).toBe(400)
-  })
-
-  it('returns 400 when token is expired', async () => {
-    const userWithExpiredToken = {
-      ...VALID_USER,
-      passwordResetTokenHash: 'some-hash',
-      passwordResetTokenExpiresAt: new Date(Date.now() - 60 * 60 * 1000),
-    }
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(userWithExpiredToken)
-
-    const response = await apiRequest('/v1/auth/reset-password', {
-      method: 'POST',
-      body: { passwordResetToken: 'expired-token', password: 'newpassword123' },
-    })
-
-    expect(response.status).toBe(400)
-  })
-
-  it('returns 400 when user has no reset token set', async () => {
-    const userWithNoToken = {
-      ...VALID_USER,
-      passwordResetTokenHash: null,
-      passwordResetTokenExpiresAt: null,
-    }
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(userWithNoToken)
-
-    const response = await apiRequest('/v1/auth/reset-password', {
-      method: 'POST',
-      body: { passwordResetToken: 'some-token', password: 'newpassword123' },
-    })
-
-    expect(response.status).toBe(400)
+    expect(db.transaction).not.toHaveBeenCalled()
   })
 
   it('returns 422 when password is too short', async () => {

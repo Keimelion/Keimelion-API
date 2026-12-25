@@ -1,5 +1,4 @@
 import type { SQL } from 'drizzle-orm'
-import { PgDialect } from 'drizzle-orm/pg-core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorCode } from '@keimelion/sdk/enums'
 import {
@@ -13,12 +12,14 @@ import { accessTokens } from '../../db/entities/access-tokens/access-tokens.sche
 import { emailChangeRequests } from '../../db/entities/email-change-requests/email-change-requests.schema.js'
 import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
 import { refreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.schema.js'
+import { userTokens } from '../../db/entities/user-tokens/user-tokens.schema.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
 import { sendMail } from '../../shared/mail/mail.sender.js'
 import type { SendMailInput } from '../../shared/mail/mail.sender.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
+import { renderSql } from '../../shared/test/render-sql.js'
 import { makeAdminUser } from '../../shared/test/fixtures/users.js'
 import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
 import { ONE_HOUR_MS, ONE_MINUTE_MS } from '../../shared/utils/time.js'
@@ -47,10 +48,6 @@ interface ConfirmTxRows {
 
 function buildUniqueViolation(constraint: string): Error {
   return Object.assign(new Error('duplicate key'), { code: '23505', constraint_name: constraint })
-}
-
-function renderSql(expression: unknown): ReturnType<PgDialect['sqlToQuery']> {
-  return new PgDialect().sqlToQuery(expression as SQL)
 }
 
 describe('POST /v1/users/me/request-email-change', () => {
@@ -284,15 +281,16 @@ describe('POST /v1/users/me/confirm-email-change', () => {
     expect(fields?.emailVerifiedAt).toBeInstanceOf(Date)
     expect(fields).toMatchObject({
       email: NEW_EMAIL,
-      passwordResetTokenHash: null,
-      passwordResetTokenExpiresAt: null,
-      emailVerifyTokenHash: null,
     })
     expect(renderSql(whereSpy.mock.calls[0]?.[0]).sql).toBe(
       '("users"."id" = $1 and "users"."deleted_at" is null and "users"."banned_at" is null)',
     )
+    const deletedLinks = renderSql(consumeSpy.mock.calls[1]?.[0])
+    expect(deletedLinks.sql).toBe('"user_tokens"."user_id" = $1')
+    expect(deletedLinks.params).toEqual([USER.id])
     expect(deleteSpy.mock.calls.map(([table]) => table)).toEqual([
       emailChangeRequests,
+      userTokens,
       accessTokens,
       refreshTokens,
       extensionCodes,

@@ -5,6 +5,7 @@ import type { DbTransaction } from '../../db/client.js'
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
+import { UserTokenTypes } from '../../shared/enums/user-token-type.js'
 import { sendMailInBackground } from '../../shared/mail/mail.background.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
 import { serviceError } from '../../shared/utils/response.js'
@@ -18,25 +19,28 @@ import { signJwt } from './jwt.service.js'
 import type { JwtPayload } from './jwt.service.js'
 import {
   findUserByEmail,
-  findUserByEmailVerifyToken,
-  findUserByPasswordResetToken,
   insertUser,
   markEmailAsVerified,
   renewEmailVerifyToken,
-  setPasswordResetToken,
   resetUserPassword,
   setUserLocaleIfUnset,
   updateUserProfile,
 } from '../users/users.repository.js'
 import { processOptionalImage, runWithImageRollback } from '../uploads/images.service.js'
-import { toUserDetail } from '../../shared/types/user.js'
+import { isActiveAccount, toUserDetail } from '../../shared/types/user.js'
 import type { User } from '../../db/entities/users/users.schema.js'
+import type { UserToken } from '../../db/entities/user-tokens/user-tokens.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import {
   storeSessionAndUpdateActivity,
   revokeTokenAndUpdateActivity,
   rotateRefreshTokenAndIssueAccessToken,
 } from './auth.repository.js'
+import {
+  consumeUserToken,
+  findLiveUserTokenWithUser,
+  saveUserToken,
+} from '../../db/entities/user-tokens/user-tokens.repository.js'
 import { cancelEmailChangeRequest } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { findRefreshTokenByHash } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
 import { findUserById, findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
@@ -161,12 +165,17 @@ async function maybeAttachAvatar(
 export async function verifyEmail(
   input: VerifyEmailRequestParsed,
 ): Promise<ServiceResult<VerifyEmailResponseParsed>> {
-  const user = await findUserByEmailVerifyToken(input.token)
+  const token = await findLiveUserTokenWithUser(
+    UserTokenTypes.EMAIL_VERIFICATION,
+    hashSha256Hex(input.token),
+    new Date(),
+  )
 
-  if (!user || !isEmailVerifyLinkUsable(user, new Date())) {
+  if (!token || !isActiveAccount(token.user)) {
     return serviceError(ErrorCode.BAD_REQUEST)
   }
 
+  const { user } = token
   const isNewlyVerified = user.emailVerifiedAt === null && (await markEmailAsVerified(user.id))
 
   return {
@@ -359,40 +368,35 @@ export async function resetPassword(
   input: ResetPasswordRequestParsed,
 ): Promise<ServiceResult<ResetPasswordResponseParsed>> {
   const tokenHash = hashSha256Hex(input.passwordResetToken)
-  const user = await findUserByPasswordResetToken(tokenHash)
+  const token = await findLiveUserTokenWithUser(
+    UserTokenTypes.PASSWORD_RESET,
+    tokenHash,
+    new Date(),
+  )
+  if (!token) return serviceError(ErrorCode.INVALID_RESET_TOKEN)
 
-  if (!user?.passwordResetTokenExpiresAt || user.passwordResetTokenExpiresAt < new Date()) {
-    return serviceError(ErrorCode.INVALID_RESET_TOKEN)
-  }
-
-  const newPasswordHash = await hashPassword(input.password)
-
-  await db.transaction(async (tx) => {
-    // A new password is how the owner stops an email change they did not ask for
-    await cancelEmailChangeRequest(user.id, tx)
-    await resetUserPassword(
-      user.id,
-      {
-        passwordHash: newPasswordHash,
-        passwordResetTokenHash: null,
-        passwordResetTokenExpiresAt: null,
-      },
-      tx,
-    )
-    await revokeAllUserSessions(user.id, tx)
-  })
+  const passwordHash = await hashPassword(input.password)
+  const isReset = await applyPasswordResetAndSignOut(token, passwordHash)
+  if (!isReset) return serviceError(ErrorCode.INVALID_RESET_TOKEN)
 
   return { data: { message: 'Password reset successfully' }, httpStatus: HttpStatus.OK }
 }
 
-async function isEmailAlreadyTaken(email: string): Promise<boolean> {
-  return (await findUserByEmail(email)) !== undefined
+// The link may have been used, replaced or cancelled while the password was hashed: only the request
+// that consumes the token stores its password.
+function applyPasswordResetAndSignOut(token: UserToken, passwordHash: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // A new password is how the owner stops an email change they did not ask for
+    await cancelEmailChangeRequest(token.userId, tx)
+    if (!(await consumeUserToken(token, new Date(), tx))) return false
+    await resetUserPassword(token.userId, passwordHash, tx)
+    await revokeAllUserSessions(token.userId, tx)
+    return true
+  })
 }
 
-// The token survives the verification until it expires; a deleted or banned account never answers.
-function isEmailVerifyLinkUsable(user: User, now: Date): boolean {
-  if (user.deletedAt || user.bannedAt || !user.emailVerifyTokenExpiresAt) return false
-  return user.emailVerifyTokenExpiresAt >= now
+async function isEmailAlreadyTaken(email: string): Promise<boolean> {
+  return (await findUserByEmail(email)) !== undefined
 }
 
 async function isPasswordInvalid(password: string, hash: string | null): Promise<boolean> {
@@ -440,11 +444,11 @@ function resolveSessionDenial(user: User): ErrorCode | null {
 // fast as an unknown address.
 async function issuePasswordReset(user: User, rawToken: string, locale: Locale): Promise<void> {
   try {
-    await setPasswordResetToken(user.id, {
-      passwordResetTokenHash: hashSha256Hex(rawToken),
-      passwordResetTokenExpiresAt: new Date(
-        Date.now() + PASSWORD_RESET_TOKEN_TTL_HOURS * ONE_HOUR_MS,
-      ),
+    await saveUserToken({
+      userId: user.id,
+      type: UserTokenTypes.PASSWORD_RESET,
+      tokenHash: hashSha256Hex(rawToken),
+      expiresAt: new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_HOURS * ONE_HOUR_MS),
     })
     sendMailInBackground(PASSWORD_RESET_EMAIL_FAILED_EVENT, () => ({
       to: user.email,

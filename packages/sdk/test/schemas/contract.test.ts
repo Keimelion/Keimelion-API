@@ -1419,51 +1419,14 @@ describe('user requests', () => {
     expect(schemas.usersUpdateProfileRequestSchema.parse({ username: null }).username).toBeNull()
   })
 
-  it('trims firstName and lastName', () => {
+  it('strips firstName and lastName, removed from the profile', () => {
     const parsed = schemas.usersUpdateProfileRequestSchema.parse({
-      firstName: '  Jane ',
-      lastName: ' Doe  ',
+      username: 'jane',
+      firstName: 'Jane',
+      lastName: 'Doe',
     })
 
-    expect(parsed).toEqual({ firstName: 'Jane', lastName: 'Doe' })
-  })
-
-  it('clears firstName and lastName with null or a blank string', () => {
-    const parsed = schemas.usersUpdateProfileRequestSchema.parse({
-      firstName: null,
-      lastName: '   ',
-    })
-
-    expect(parsed).toEqual({ firstName: null, lastName: null })
-  })
-
-  it('leaves firstName and lastName out when they are omitted', () => {
-    const parsed = schemas.usersUpdateProfileRequestSchema.parse({ username: 'jane' })
-
-    expect(parsed).not.toHaveProperty('firstName')
-    expect(parsed).not.toHaveProperty('lastName')
-  })
-
-  it('accepts a firstName and a lastName at their max length once trimmed', () => {
-    const parsed = schemas.usersUpdateProfileRequestSchema.parse({
-      firstName: ` ${'a'.repeat(schemas.MAX_FIRST_NAME_LENGTH)} `,
-      lastName: 'b'.repeat(schemas.MAX_LAST_NAME_LENGTH),
-    })
-
-    expect(parsed.firstName).toHaveLength(schemas.MAX_FIRST_NAME_LENGTH)
-    expect(parsed.lastName).toHaveLength(schemas.MAX_LAST_NAME_LENGTH)
-  })
-
-  it.each([
-    ['firstName', schemas.MAX_FIRST_NAME_LENGTH],
-    ['lastName', schemas.MAX_LAST_NAME_LENGTH],
-  ])('rejects a %s over its max length', (field, maxLength) => {
-    const result = schemas.usersUpdateProfileRequestSchema.safeParse({
-      [field]: 'a'.repeat(maxLength + 1),
-    })
-
-    expect(result.success).toBe(false)
-    expect(result.error?.issues[0]?.path).toEqual([field])
+    expect(parsed).toEqual({ username: 'jane' })
   })
 
   it('accepts a partial emailPreferences patch', () => {

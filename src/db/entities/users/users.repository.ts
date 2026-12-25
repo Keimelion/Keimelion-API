@@ -1,5 +1,5 @@
 import type { DbTransaction } from '../../client.js'
-import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import { db } from '../../../db/client.js'
 import { users } from './users.schema.js'
@@ -9,7 +9,6 @@ import { UserStatuses } from '@keimelion/sdk/enums'
 import type { DeletionReason, UserStatus } from '@keimelion/sdk/enums'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
 import { buildStatusAfterActivity } from './users.status.js'
-import { CLEARED_EMAIL_VERIFY_TOKEN } from './users.email-verification.js'
 
 const HARD_DELETE_BATCH_SIZE = 100
 
@@ -54,6 +53,17 @@ export function findUserByIdWithAvatar(id: string): Promise<UserRowWithAvatar | 
   })
 }
 
+// Locks the account matching the condition until the transaction ends and resolves its id, or null.
+// The condition is checked on the locked row, so it still holds for the writes that follow. NO KEY
+// UPDATE: the FK checks of rows inserted under the account (KEY SHARE) are not blocked.
+export async function lockUser(
+  condition: SQL | undefined,
+  tx: DbTransaction,
+): Promise<string | null> {
+  const [user] = await tx.select({ id: users.id }).from(users).where(condition).for('no key update')
+  return user?.id ?? null
+}
+
 export async function anonymizeUser(
   tx: DbTransaction,
   userId: string,
@@ -64,11 +74,8 @@ export async function anonymizeUser(
     .set({
       email: anonymizedEmail,
       username: null,
-      firstName: null,
-      lastName: null,
       avatarImageId: null,
       passwordHash: null,
-      ...CLEARED_EMAIL_VERIFY_TOKEN,
       deletedAt: new Date(),
       userStatus: SOFT_DELETED_STATUS,
     })
@@ -77,24 +84,14 @@ export async function anonymizeUser(
   return user
 }
 
-export async function softDeleteUser(userId: string): Promise<User | undefined> {
-  const [user] = await db
+export async function softDeleteUser(userId: string, tx: DbTransaction): Promise<User | undefined> {
+  const [user] = await tx
     .update(users)
-    .set({ ...CLEARED_EMAIL_VERIFY_TOKEN, deletedAt: new Date(), userStatus: SOFT_DELETED_STATUS })
+    .set({ deletedAt: new Date(), userStatus: SOFT_DELETED_STATUS })
     .where(eq(users.id, userId))
     .returning()
 
   return user
-}
-
-// RGPD data minimisation: an expired verify-email token is dead, whether the account verified or not
-export async function clearExpiredEmailVerifyTokens(now: Date): Promise<number> {
-  const clearedRows = await db
-    .update(users)
-    .set(CLEARED_EMAIL_VERIFY_TOKEN)
-    .where(lt(users.emailVerifyTokenExpiresAt, now))
-    .returning({ id: users.id })
-  return clearedRows.length
 }
 
 export async function findUsersEligibleForHardDelete(graceDays: number): Promise<EligibleUser[]> {
