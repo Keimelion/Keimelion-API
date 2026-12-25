@@ -25,6 +25,7 @@ import {
   listsSetVisibilityResponseSchema,
   listsUpdateResponseSchema,
   MAX_CUSTOM_NAME_LENGTH,
+  MAX_LIST_DESCRIPTION_LENGTH,
   MAX_SOURCE_URL_LENGTH,
 } from '@keimelion/sdk/schemas'
 import { ListUserRoles } from '@keimelion/sdk/enums'
@@ -846,6 +847,10 @@ describe('PATCH /v1/lists/:id', () => {
 
   it.each([
     { case: 'a personal note over 240 characters', body: { personalNote: 'a'.repeat(241) } },
+    {
+      case: 'a description over the maximum',
+      body: { description: 'a'.repeat(MAX_LIST_DESCRIPTION_LENGTH + 1) },
+    },
     { case: 'isInspiration (admin only)', body: { isInspiration: true } },
     { case: 'a language (admin only)', body: { language: 'en' } },
     { case: 'a language with another field', body: { title: 'Renamed', language: 'fr' } },

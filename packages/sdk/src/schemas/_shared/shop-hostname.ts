@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const MAX_SHOP_HOSTNAME_LENGTH = 253
+export const MAX_SHOP_HOSTNAME_LENGTH = 253
 const ASCII_HOSTNAME_REGEX =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/
 

@@ -2,9 +2,9 @@ import { z } from 'zod'
 import { shopHostnameSchema } from '../../_shared/shop-hostname.js'
 import { httpsUrlSchema } from '../../_shared/url.js'
 
-const MIN_SHOP_NAME_LENGTH = 1
-const MAX_SHOP_NAME_LENGTH = 120
-const MAX_SHOP_LOGO_URL_LENGTH = 2048
+export const MIN_SHOP_NAME_LENGTH = 1
+export const MAX_SHOP_NAME_LENGTH = 120
+export const MAX_SHOP_LOGO_URL_LENGTH = 2048
 
 export const shopNameSchema = z.string().trim().min(MIN_SHOP_NAME_LENGTH).max(MAX_SHOP_NAME_LENGTH)
 

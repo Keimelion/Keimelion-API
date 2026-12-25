@@ -1,8 +1,8 @@
 import type { z } from 'zod'
 import { createSlugSchema } from './slug.js'
 
-const MIN_CATALOG_SLUG_LENGTH = 2
-const MAX_CATALOG_SLUG_LENGTH = 60
+export const MIN_CATALOG_SLUG_LENGTH = 2
+export const MAX_CATALOG_SLUG_LENGTH = 60
 
 // Slug rule shared by the admin-managed catalog resources (shops, categories).
 export const catalogSlugSchema = createSlugSchema({

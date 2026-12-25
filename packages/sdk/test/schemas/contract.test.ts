@@ -346,6 +346,40 @@ describe('list requests', () => {
     )
   })
 
+  it('caps the trimmed list description on every write', () => {
+    const maxLength = schemas.MAX_LIST_DESCRIPTION_LENGTH
+    const atMax = `  ${'a'.repeat(maxLength)}  `
+    const tooLong = 'a'.repeat(maxLength + 1)
+
+    expect(maxLength).toBe(5000)
+    for (const schema of [
+      schemas.listsCreateRequestSchema,
+      schemas.listsUpdateRequestSchema,
+      schemas.adminListsUpdateRequestSchema,
+    ]) {
+      expect(schema.safeParse({ title: 'My list', description: atMax }).success).toBe(true)
+      const result = schema.safeParse({ title: 'My list', description: tooLong })
+      expect(result.error?.issues[0]?.message).toBe(
+        `description must contain at most ${String(maxLength)} characters`,
+      )
+    }
+  })
+
+  it('exports the catalog field limits its schemas enforce', () => {
+    expect(schemas).toMatchObject({
+      MIN_CATALOG_SLUG_LENGTH: 2,
+      MAX_CATALOG_SLUG_LENGTH: 60,
+      MIN_SHOP_NAME_LENGTH: 1,
+      MAX_SHOP_NAME_LENGTH: 120,
+      MAX_SHOP_HOSTNAME_LENGTH: 253,
+      MAX_SHOP_LOGO_URL_LENGTH: 2048,
+      MAX_SOURCE_URL_LENGTH: 2048,
+      MIN_OCCASION_TYPE_SLUG_LENGTH: 2,
+      MAX_OCCASION_TYPE_SLUG_LENGTH: 60,
+      MAX_OCCASION_TYPE_EMOJI_LENGTH: 10,
+    })
+  })
+
   it('accepts isInspiration on the admin update only', () => {
     expect(schemas.adminListsUpdateRequestSchema.parse({ isInspiration: true })).toEqual({
       isInspiration: true,
