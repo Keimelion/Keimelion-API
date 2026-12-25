@@ -8,6 +8,7 @@ import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.
 import { makeAdminUser } from '../../shared/test/fixtures/users.js'
 import { buildListShareCode } from '../../shared/utils/slug.js'
 import {
+  ITEM_PRICE_RANGE_REVERSED_MESSAGE,
   itemsGetResponseSchema,
   itemsListResponseSchema,
   itemsListTagsResponseSchema,
@@ -136,6 +137,112 @@ describe('GET /v1/items tag filter', () => {
       path: 'tag',
       message: 'tag must be a tag id or a tag slug',
     })
+    expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /v1/items budget and shop filters', () => {
+  const CHEAPEST_PRICE =
+    'round(min("item_sources"."price" * "budget_currencies"."usd_rate" / "source_currencies"."usd_rate"), 2)'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('bounds the cheapest converted source of each item, on the list and the total', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([ITEM_ROW] as never)
+    const countWhere = mockCountChain(1)
+
+    const response = await apiRequest('/v1/items?minPrice=10&maxPrice=49.99&currency=USD')
+
+    expect(response.status).toBe(200)
+    expect(itemsListResponseSchema.parse(await response.json()).items).toHaveLength(1)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toContain(
+      `group by "item_sources"."item_id" having (${CHEAPEST_PRICE} >= $2::numeric and ${CHEAPEST_PRICE} <= $3::numeric)`,
+    )
+    expect(params).toEqual(['USD', '10', '49.99'])
+    expect(dialect.sqlToQuery(countWhere.mock.calls[0]?.[0] as SQL)).toMatchObject({ params })
+  })
+
+  it.each([
+    ['minPrice=10', '>= $2::numeric)', ['EUR', '10']],
+    ['maxPrice=10', '<= $2::numeric)', ['EUR', '10']],
+  ])('applies a single bound, in EUR by default (%s)', async (search, condition, expected) => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest(`/v1/items?${search}`)
+
+    expect(response.status).toBe(200)
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toContain(`having ${CHEAPEST_PRICE} ${condition}`)
+    expect(params).toEqual(expected)
+  })
+
+  it('does not filter on a currency without a bound', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?currency=USD')
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.query.items.findMany).mock.calls[0]?.[0]?.where).toBeUndefined()
+  })
+
+  it('filters by the normalized shop domain and answers an empty page when none matches', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest('/v1/items?shop=WWW.Unknown-Shop.com')
+
+    expect(response.status).toBe(200)
+    expect(itemsListResponseSchema.parse(await response.json())).toMatchObject({
+      items: [],
+      pagination: { total: 0 },
+    })
+    const { sql, params } = renderFindManyWhere()
+    expect(sql).toBe(
+      '"items"."id" in (select "item_sources"."item_id" from "item_sources" inner join "shops" on "shops"."id" = "item_sources"."shop_id" where "shops"."domain" = $1)',
+    )
+    expect(params).toEqual(['unknown-shop.com'])
+  })
+
+  it('combines with the query, category and tag filters', async () => {
+    vi.mocked(db.query.items.findMany).mockResolvedValueOnce([] as never)
+    mockCountChain(0)
+
+    const response = await apiRequest(
+      '/v1/items?query=lego&category=toys&tag=gaming&shop=fnac.com&maxPrice=50',
+    )
+
+    expect(response.status).toBe(200)
+    expect(renderFindManyWhere().params).toEqual([
+      ...Array.from({ length: 4 }, () => '%lego%'),
+      'toys',
+      'toys',
+      'gaming',
+      'gaming',
+      'fnac.com',
+      'EUR',
+      '50',
+    ])
+  })
+
+  it.each<[string, string, unknown]>([
+    ['minPrice=20&maxPrice=10', 'minPrice', ITEM_PRICE_RANGE_REVERSED_MESSAGE],
+    ['minPrice=-1', 'minPrice', expect.stringContaining('price must be a decimal')],
+    ['maxPrice=', 'maxPrice', expect.stringContaining('price must be a decimal')],
+    ['maxPrice=10&currency=XYZ', 'currency', expect.stringContaining('currency must be one of')],
+    ['shop=not%20a%20domain', 'shop', expect.stringContaining('valid hostname')],
+  ])('returns 422 for %s', async (search, path, message) => {
+    const response = await apiRequest(`/v1/items?${search}`)
+
+    const body = (await response.json()) as {
+      metadata: { issues: { path: string; message: string }[] }
+    }
+    expect(response.status).toBe(422)
+    expect(body.metadata.issues).toEqual([expect.objectContaining({ path, message })])
     expect(vi.mocked(db.query.items.findMany)).not.toHaveBeenCalled()
   })
 })

@@ -862,7 +862,11 @@ describe('items catalog query', () => {
 
   it('trims the search query and treats a blank one as no filter', () => {
     expect(schemas.itemsListQuerySchema.parse({ query: '  headphones ' }).query).toBe('headphones')
-    expect(schemas.itemsListQuerySchema.parse({ query: '   ' })).toEqual({ page: 1, limit: 20 })
+    expect(schemas.itemsListQuerySchema.parse({ query: '   ' })).toEqual({
+      page: 1,
+      limit: 20,
+      currency: 'EUR',
+    })
   })
 
   it('names the maximum length in the overlong query error', () => {
@@ -930,6 +934,7 @@ describe('items catalog trending sort', () => {
       query: 'lego',
       category: 'toys',
       tag: 'gaming',
+      currency: 'EUR',
       sort: { field: 'trending', direction: 'desc' },
     })
   })
@@ -950,6 +955,7 @@ describe('items catalog tag filter', () => {
       limit: 20,
       category: 'audio',
       tag: 'gaming',
+      currency: 'EUR',
     })
   })
 
@@ -967,6 +973,68 @@ describe('items catalog tag filter', () => {
 
     expect(result.error?.issues[0]?.message).toBe('tag must be a tag id or a tag slug')
   })
+})
+
+describe('items catalog budget filter', () => {
+  it('keeps the bounds as decimal strings, in EUR unless a currency is given', () => {
+    expect(schemas.itemsListQuerySchema.parse({ minPrice: '0', maxPrice: '49.99' })).toMatchObject({
+      minPrice: '0',
+      maxPrice: '49.99',
+      currency: schemas.DEFAULT_SOURCE_CURRENCY,
+    })
+    expect(schemas.itemsListQuerySchema.parse({ maxPrice: '50', currency: 'JPY' }).currency).toBe(
+      'JPY',
+    )
+  })
+
+  it.each(['', ' ', '-1', 'abc', '1e3', '10,50', '1.999', '123456789', 'Infinity'])(
+    'rejects the bound %j',
+    (bound) => {
+      expect(schemas.itemsListQuerySchema.safeParse({ minPrice: bound }).success).toBe(false)
+      expect(schemas.itemsListQuerySchema.safeParse({ maxPrice: bound }).success).toBe(false)
+    },
+  )
+
+  it('rejects an unsupported currency', () => {
+    expect(schemas.itemsListQuerySchema.safeParse({ currency: 'XYZ' }).success).toBe(false)
+    expect(schemas.itemsListQuerySchema.safeParse({ currency: '' }).success).toBe(false)
+  })
+
+  it('compares the bounds as numbers and accepts an exact price', () => {
+    expect(schemas.itemsListQuerySchema.safeParse({ minPrice: '9', maxPrice: '10' }).success).toBe(
+      true,
+    )
+    expect(
+      schemas.itemsListQuerySchema.safeParse({ minPrice: '10', maxPrice: '10.00' }).success,
+    ).toBe(true)
+  })
+
+  it('rejects a minimum above the maximum', () => {
+    const result = schemas.itemsListQuerySchema.safeParse({ minPrice: '10', maxPrice: '9.99' })
+
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['minPrice'],
+        message: schemas.ITEM_PRICE_RANGE_REVERSED_MESSAGE,
+      }),
+    ])
+  })
+})
+
+describe('items catalog shop filter', () => {
+  it.each(['fnac.com', 'FNAC.com', 'www.fnac.com', ' https://www.Fnac.com/p/1 '])(
+    'reads %j as the stored shop domain',
+    (shop) => {
+      expect(schemas.itemsListQuerySchema.parse({ shop }).shop).toBe('fnac.com')
+    },
+  )
+
+  it.each(['', 'not a domain', 'fnac_.com', `${'a'.repeat(250)}.com`])(
+    'rejects the shop %j',
+    (shop) => {
+      expect(schemas.itemsListQuerySchema.safeParse({ shop }).success).toBe(false)
+    },
+  )
 })
 
 describe('catalog items contract', () => {
