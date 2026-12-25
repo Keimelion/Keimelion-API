@@ -14,6 +14,8 @@ export const IMAGE_URL_WITH_IMAGE_FILE_MESSAGE =
 export const ADD_ITEM_TARGET_MESSAGE =
   'Send either an itemId or a product with a name, with valid field types.'
 
+export const ITEM_PRICE_RANGE_REVERSED_MESSAGE = 'minPrice must be lower than or equal to maxPrice'
+
 export const SLUG_GENERATION_EXHAUSTED_MESSAGE =
   'Could not generate a unique slug, please retry with a different title.'
 
