@@ -18,7 +18,6 @@ import {
   updatePasswordHash,
   insertDeletionAudit,
 } from '../../db/entities/users/users.repository.js'
-import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
 import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
 import {
@@ -237,7 +236,7 @@ export async function changePassword(
 
   await db.transaction(async (tx) => {
     await updatePasswordHash(userId, newPasswordHash, tx)
-    await deleteAllUserTokens(userId, tx)
+    await revokeAllUserSessions(userId, tx)
   })
 
   return { data: { message: 'Password changed successfully' }, httpStatus: HttpStatus.OK }

@@ -163,9 +163,13 @@ export async function setPasswordResetToken(
 
 // Setting a password through a reset link activates a pending staff account; an activated account
 // keeps its first activation date.
-export async function resetUserPassword(userId: string, input: ResetPasswordFields): Promise<void> {
+export async function resetUserPassword(
+  userId: string,
+  input: ResetPasswordFields,
+  tx: DbTransaction,
+): Promise<void> {
   const now = new Date()
-  await db
+  await tx
     .update(users)
     .set({
       ...input,

@@ -24,7 +24,9 @@ import {
   usersUpdateProfileResponseSchema,
   USERNAME_TAKEN_MESSAGE,
 } from '@keimelion/sdk/schemas'
+import { accessTokens } from '../../db/entities/access-tokens/access-tokens.schema.js'
 import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
+import { refreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.schema.js'
 
 const SAFE_USER = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -474,6 +476,27 @@ describe('POST /v1/users/me/change-password', () => {
     expect(response.status).toBe(200)
     expect(body.message).toBe('Password changed successfully')
     expect(vi.mocked(db.transaction)).toHaveBeenCalledOnce()
+  })
+
+  it('signs the user out everywhere: access tokens, refresh tokens and extension codes', async () => {
+    const bcrypt = await import('bcryptjs')
+    const hash = await bcrypt.default.hash('OldPassword1', 4)
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...SAFE_USER, passwordHash: hash })
+    const tx = buildDeletionTx()
+    vi.mocked(db.transaction).mockImplementationOnce((callback) => callback(tx as never))
+
+    await apiRequest('/v1/users/me/change-password', {
+      method: 'POST',
+      token,
+      body: { currentPassword: 'OldPassword1', newPassword: 'NewPassword9' },
+    })
+
+    expect(tx.delete).toHaveBeenCalledTimes(3)
+    expect(tx.delete).toHaveBeenCalledWith(accessTokens)
+    expect(tx.delete).toHaveBeenCalledWith(refreshTokens)
+    expect(tx.delete).toHaveBeenCalledWith(extensionCodes)
   })
 
   it('returns 401 when no authorization header is provided', async () => {

@@ -6,6 +6,7 @@ import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
 import { NodeEnvs } from '../../shared/enums/node-env.js'
 import { sendMailInBackground } from '../../shared/mail/mail.background.js'
+import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
 import { serviceError } from '../../shared/utils/response.js'
 import { readErrorName } from '../../shared/utils/error.js'
 import { hashPassword, verifyPassword, hashSha256Hex } from '../../shared/utils/hash.js'
@@ -36,7 +37,6 @@ import {
   revokeTokenAndUpdateActivity,
   rotateRefreshTokenAndIssueAccessToken,
 } from './auth.repository.js'
-import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
 import { findRefreshTokenByHash } from '../../db/entities/refresh-tokens/refresh-tokens.repository.js'
 import { findUserById, findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
 import {
@@ -366,13 +366,18 @@ export async function resetPassword(
 
   const newPasswordHash = await hashPassword(input.password)
 
-  await resetUserPassword(user.id, {
-    passwordHash: newPasswordHash,
-    passwordResetTokenHash: null,
-    passwordResetTokenExpiresAt: null,
+  await db.transaction(async (tx) => {
+    await resetUserPassword(
+      user.id,
+      {
+        passwordHash: newPasswordHash,
+        passwordResetTokenHash: null,
+        passwordResetTokenExpiresAt: null,
+      },
+      tx,
+    )
+    await revokeAllUserSessions(user.id, tx)
   })
-
-  await deleteAllUserTokens(user.id)
 
   return { data: { message: 'Password reset successfully' }, httpStatus: HttpStatus.OK }
 }
