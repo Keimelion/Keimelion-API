@@ -3,6 +3,7 @@ import { LOCALES } from '../../enums/locale.js'
 import { isoDateSchema } from './timestamp.js'
 
 export const MAX_LIST_TITLE_LENGTH = 200
+export const MAX_LIST_DESCRIPTION_LENGTH = 5000
 export const MAX_LIST_PERSONAL_NOTE_LENGTH = 240
 
 export const MIN_LIST_EVENT_DATE = '2000-01-01'
@@ -18,6 +19,10 @@ export type ListTitleParsed = z.output<typeof listTitleSchema>
 export const listDescriptionSchema = z
   .string()
   .trim()
+  .max(
+    MAX_LIST_DESCRIPTION_LENGTH,
+    `description must contain at most ${String(MAX_LIST_DESCRIPTION_LENGTH)} characters`,
+  )
   .nullable()
   .transform((value) => (value === '' ? null : value))
 

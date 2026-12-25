@@ -10,11 +10,15 @@ import {
   occasionTypeLocaleSchema,
 } from './occasion-type-fields.js'
 
-const MIN_SLUG_LENGTH = 2
-const MAX_SLUG_LENGTH = 60
+export const MIN_OCCASION_TYPE_SLUG_LENGTH = 2
+export const MAX_OCCASION_TYPE_SLUG_LENGTH = 60
 
 export const adminOccasionTypesCreateRequestSchema = z.strictObject({
-  slug: createSlugSchema({ min: MIN_SLUG_LENGTH, max: MAX_SLUG_LENGTH, example: 'my-slug' }),
+  slug: createSlugSchema({
+    min: MIN_OCCASION_TYPE_SLUG_LENGTH,
+    max: MAX_OCCASION_TYPE_SLUG_LENGTH,
+    example: 'my-slug',
+  }),
   emoji: occasionTypeEmojiSchema.nullish().transform((value) => value ?? null),
   sortOrder: sortOrderSchema.default(0),
   isActive: z.boolean().default(true),
