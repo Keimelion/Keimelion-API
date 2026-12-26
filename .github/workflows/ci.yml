@@ -16,11 +16,20 @@ permissions:
 
 jobs:
   ci:
-    uses: Keimelion/Keimelion-Infra/.github/workflows/node-ci.yml@v0.6.4
+    uses: Keimelion/Keimelion-Infra/.github/workflows/node-ci.yml@v0.6.5
+
+  # Pre-prod image, pulled by the deploy that starts once this workflow is green.
+  image:
+    needs: ci
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    uses: Keimelion/Keimelion-Infra/.github/workflows/docker-publish.yml@v0.9.0
 
   pr-title:
     if: github.event_name == 'pull_request'
-    uses: Keimelion/Keimelion-Infra/.github/workflows/pr-title.yml@v0.6.4
+    uses: Keimelion/Keimelion-Infra/.github/workflows/pr-title.yml@v0.6.5
 
   # Patch/minor Dependabot bumps merge themselves once ci and pr-title are green.
   dependabot-automerge:
@@ -29,4 +38,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Keimelion/Keimelion-Infra/.github/workflows/dependabot-automerge.yml@v0.6.4
+    uses: Keimelion/Keimelion-Infra/.github/workflows/dependabot-automerge.yml@v0.6.5

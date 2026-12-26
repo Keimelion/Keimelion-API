@@ -26,15 +26,22 @@ import { insertListUser } from '../../db/entities/list-users/list-users.reposito
 import { findUserByIdWithAvatar } from '../../db/entities/users/users.repository.js'
 import { upsertTagsBySlugs } from '../../db/entities/tags/tags.repository.js'
 import { replaceListTags } from '../../db/entities/list-tags/list-tags.repository.js'
-import { toListDetail } from '../../shared/types/list.js'
+import { isListOwner, toListDetail } from '../../shared/types/list.js'
 import { findListsAccessibleBy, countListsAccessibleBy } from './lists.repository.js'
 import { buildCollaboratorsByListId, buildCollaboratorsForList } from './collaborators.mapper.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { InsertList } from '../../db/entities/lists/lists.repository.js'
 import type { ListDetail, ListRowWithOwner } from '../../shared/types/list.js'
+import {
+  cleanupReplacedImage,
+  processOptionalImage,
+  resolveCurrentImage,
+  runWithImageRollback,
+} from '../uploads/images.service.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 
 const MAX_SLUG_RETRIES = 3
+const LIST_UPDATE_CONTEXT = 'list.update'
 
 export async function createUserList(
   user: User,
@@ -90,14 +97,26 @@ export async function getUserListById(
   }
 }
 
+export interface UpdateUserListInput extends Omit<ListsUpdateRequestParsed, 'clearCoverImage'> {
+  coverBuffer: Buffer | null
+  clearCoverImage: boolean
+}
+
 export async function updateUserList(
   existing: ListRowWithOwner,
   userId: string,
-  input: ListsUpdateRequestParsed,
+  input: UpdateUserListInput,
 ): Promise<ServiceResult<{ list: ListDetail }>> {
+  const hasCoverChange = input.coverBuffer !== null || input.clearCoverImage
+  const hasOwnerOnlyChange = input.personalNote !== undefined || hasCoverChange
+  if (hasOwnerOnlyChange && !isListOwner(existing.listUsers, userId))
+    return serviceError(ErrorCode.FORBIDDEN)
+  if (input.coverBuffer && input.clearCoverImage)
+    return serviceError(ErrorCode.IMAGE_AND_CLEAR_CONFLICT)
+
   const fieldPatch = buildListUpdatePatch(input)
   const { tags } = input
-  if (Object.keys(fieldPatch).length === 0 && tags === undefined) {
+  if (Object.keys(fieldPatch).length === 0 && tags === undefined && !hasCoverChange) {
     return serviceError(ErrorCode.NO_FIELDS_TO_UPDATE)
   }
 
@@ -107,28 +126,36 @@ export async function updateUserList(
     if (tagSlugs === null) return serviceError(ErrorCode.TAG_INVALID_NAME)
   }
 
+  const imageOutcome = await processOptionalImage(input.coverBuffer, userId)
+  if ('errorCode' in imageOutcome) return serviceError(imageOutcome.errorCode)
+  const newImageId = imageOutcome.image?.id ?? null
+  const patch = hasCoverChange ? { ...fieldPatch, coverImageId: newImageId } : fieldPatch
+
   const writeOutcome = await runWrite(
     () =>
-      db.transaction(async (tx) => {
-        const updated =
-          Object.keys(fieldPatch).length > 0
-            ? await updateList(existing.id, fieldPatch, tx)
-            : existing
-        if (tagSlugs !== null) {
-          const tagIds = await upsertTagsBySlugs(tagSlugs, userId, tx)
-          await replaceListTags(existing.id, tagIds, tx)
-        }
-        return updated
-      }),
+      runWithImageRollback(newImageId, LIST_UPDATE_CONTEXT, () =>
+        db.transaction(async (tx) => {
+          const updated =
+            Object.keys(patch).length > 0 ? await updateList(existing.id, patch, tx) : existing
+          if (tagSlugs !== null) {
+            const tagIds = await upsertTagsBySlugs(tagSlugs, userId, tx)
+            await replaceListTags(existing.id, tagIds, tx)
+          }
+          return updated
+        }),
+      ),
     { foreignKeyErrorCode: ErrorCode.UNPROCESSABLE_ENTITY },
   )
   if ('errorCode' in writeOutcome) return serviceError(writeOutcome.errorCode)
+  const { coverImageId } = writeOutcome.row
+  await cleanupReplacedImage(existing.coverImageId, coverImageId, LIST_UPDATE_CONTEXT)
 
   if (tagSlugs === null) {
     const refreshed: ListRowWithOwner = {
       ...writeOutcome.row,
       listUsers: existing.listUsers,
       listTags: existing.listTags,
+      coverImage: resolveCurrentImage(coverImageId, imageOutcome.image, existing.coverImage),
     }
     return {
       data: { list: toListDetail(refreshed, await buildCollaboratorsForList(refreshed)) },
@@ -152,7 +179,7 @@ export async function setUserListVisibility(
 
   const updated = await updateList(existing.id, { visibility: input.visibility })
   if (!updated) return serviceError(ErrorCode.NOT_FOUND)
-  return getUserListById({ ...updated, listUsers: existing.listUsers, listTags: existing.listTags })
+  return getUserListById({ ...existing, ...updated })
 }
 
 export async function deleteUserList(id: string): Promise<ServiceResult<null>> {
@@ -209,6 +236,7 @@ async function tryInsertList(
       ...created.list,
       listUsers: [{ ...created.ownerMembership, user: owner }],
       listTags: [],
+      coverImage: null,
     }
     return { row }
   } catch (error) {

@@ -218,6 +218,34 @@
       "when": 1797606099660,
       "tag": "0030_extension-codes",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797893056269,
+      "tag": "0031_creator-role-inspiration-lists",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798032094447,
+      "tag": "0032_list-cover-image",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798210751627,
+      "tag": "0033_email-change-requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798212186735,
+      "tag": "0034_user-tokens",
+      "breakpoints": true
     }
   ]
 }

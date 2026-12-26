@@ -29,6 +29,7 @@ See `.claude/coding-standards.md` for the full coding standards (early return, n
 
 ### Project structure
 
+- npm workspace: the API is the root package, `@keimelion/sdk` lives in `packages/sdk` (published on npm for the web app, the back-office and the extension)
 - Code is organized by feature: `src/features/<feature>/`
 - Each endpoint lives in its own file under `src/features/<feature>/endpoints/`. **Contract schemas live in `@keimelion/sdk`**: endpoint files import their request schema from `@keimelion/sdk/schemas` and services use the SDK `XParsed` types. Only API-internal, non-contract validation (path params, multipart transport coercion) may stay local in the endpoint file
 - Types used only within one endpoint are defined inline; types shared across multiple files within a feature go in the mapper or service file, not in a standalone `types.ts`
@@ -49,15 +50,15 @@ See `.claude/coding-standards.md` for the full coding standards (early return, n
 ### Error handling
 
 - Specific error messages belong in `errorMap` under a dedicated `ErrorCode` entry (see `src/shared/utils/response.ts`), not inline via `serviceError(code, { message })`. The inline form keeps the generic message at the response top-level `message` and buries the custom one under `metadata.message` — leaky, and forces every caller to repeat the string. A dedicated code puts the specific message at `message` and lets clients branch on the specific `code`.
-- `ErrorCode` and the refine / error message constants live in `@keimelion/sdk` (`@keimelion/sdk/enums`, `@keimelion/sdk/schemas`); `errorMap` (code → HTTP status + message) stays in the API (`src/shared/utils/response.ts`) and imports them. A new error code or message is added to the SDK first.
+- `ErrorCode` and the refine / error message constants live in `@keimelion/sdk` (`@keimelion/sdk/enums`, `@keimelion/sdk/schemas`); `errorMap` (code → HTTP status + message) stays in the API (`src/shared/utils/response.ts`) and imports them. A new error code or message is added to the SDK (`packages/sdk`) in the same PR.
 
 ### API contract — `@keimelion/sdk`
 
 - `@keimelion/sdk` is the **single source of truth for the API contract** (request/response schemas, enums, `ErrorCode`, messages). Rules and workflow: `.claude/coding-standards.md` → "API contract — `@keimelion/sdk`"
-- **Any API change to a request/response shape requires a paired SDK PR, released first**; the API PR then bumps the `@keimelion/sdk` dependency
+- **Any API change to a request/response shape changes `packages/sdk` in the same PR.** There is no SDK version to bump in the API: both share the version of the root `package.json`
 - Changing an SDK enum requires a paired DB migration in the API (the `pgEnum`s derive from the SDK value arrays)
 - Mappers are typed on SDK output types; auth tests assert each happy-path body with `schema.parse(...)`
-- Local dev against an unreleased SDK: `npx yalc link @keimelion/sdk` (never `yalc add`); `.yalc/` and `yalc.lock` are gitignored and rejected by the `pre-commit` hook
+- The API reads the **compiled** SDK (`packages/sdk/dist`): `npm install`, `dev`, `build`, `lint`, `typecheck` and `test` compile it first. While editing the SDK next to `npm run dev`, also run `npm run sdk:watch`
 
 ## Data model rules
 
@@ -82,6 +83,7 @@ npm run dev          # Start dev server
 npm test             # Run tests (add -- --run for single pass)
 npm run lint         # ESLint
 npm run format       # Prettier
+npm run sdk:watch    # Recompile packages/sdk on change
 npm run db:generate  # Generate Drizzle migrations
 npm run db:migrate   # Apply migrations
 ```

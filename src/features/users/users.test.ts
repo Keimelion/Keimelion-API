@@ -3,7 +3,8 @@ import { db } from '../../db/client.js'
 import { env } from '../../config/env.js'
 import { apiMultipartRequest, apiRequest } from '../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../shared/test/auth.js'
-import { ONE_DAY_MS, ONE_HOUR_MS } from '../../shared/utils/time.js'
+import { renderSql } from '../../shared/test/render-sql.js'
+import { ONE_DAY_MS } from '../../shared/utils/time.js'
 import { EXPORT_ENTITY_REGISTRY } from './export/export-entities.js'
 import type { ExportEntityDescriptor } from './export/export-entities.js'
 import { createEntityStringifier } from './export/csv-archive-writer.js'
@@ -16,22 +17,22 @@ import { reservedTotalExtras } from '../../db/entities/list-items/list-items.rep
 import { ItemStatuses } from '@keimelion/sdk/enums'
 import type { SQL } from 'drizzle-orm'
 import {
-  MAX_FIRST_NAME_LENGTH,
-  MAX_LAST_NAME_LENGTH,
   messageResponseSchema,
   usersGetProfileResponseSchema,
   usersListReservationsResponseSchema,
   usersUpdateProfileResponseSchema,
   USERNAME_TAKEN_MESSAGE,
 } from '@keimelion/sdk/schemas'
+import { accessTokens } from '../../db/entities/access-tokens/access-tokens.schema.js'
 import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
+import { emailChangeRequests } from '../../db/entities/email-change-requests/email-change-requests.schema.js'
+import { refreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.schema.js'
+import { userTokens } from '../../db/entities/user-tokens/user-tokens.schema.js'
 
 const SAFE_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'user@example.com',
   username: 'testuser',
-  firstName: null,
-  lastName: null,
   passwordHash: 'hashed',
   authProvider: 'email' as const,
   role: 'user' as const,
@@ -41,11 +42,7 @@ const SAFE_USER = {
   isGiftReservedEmailOptedIn: false,
   locale: 'fr' as const,
   defaultCurrencyCode: 'USD',
-  emailVerifyTokenHash: null,
-  emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetTokenHash: null,
-  passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
   userStatus: 'active' as const,
@@ -476,6 +473,33 @@ describe('POST /v1/users/me/change-password', () => {
     expect(vi.mocked(db.transaction)).toHaveBeenCalledOnce()
   })
 
+  it('cancels a pending email change and reset link, and signs the user out everywhere: access tokens, refresh tokens and extension codes', async () => {
+    const bcrypt = await import('bcryptjs')
+    const hash = await bcrypt.default.hash('OldPassword1', 4)
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({ ...SAFE_USER, passwordHash: hash })
+    const tx = buildDeletionTx()
+    vi.mocked(db.transaction).mockImplementationOnce((callback) => callback(tx as never))
+
+    await apiRequest('/v1/users/me/change-password', {
+      method: 'POST',
+      token,
+      body: { currentPassword: 'OldPassword1', newPassword: 'NewPassword9' },
+    })
+
+    expect(tx.delete.mock.calls.map(([table]) => table)).toEqual([
+      emailChangeRequests,
+      userTokens,
+      accessTokens,
+      refreshTokens,
+      extensionCodes,
+    ])
+    const deletedLink = renderSql(tx.deleteWhere.mock.calls[1]?.[0])
+    expect(deletedLink.sql).toBe('("user_tokens"."user_id" = $1 and "user_tokens"."type" = $2)')
+    expect(deletedLink.params).toEqual([SAFE_USER.id, 'password_reset'])
+  })
+
   it('returns 401 when no authorization header is provided', async () => {
     const response = await apiRequest('/v1/users/me/change-password', {
       method: 'POST',
@@ -564,7 +588,9 @@ describe('POST /v1/users/me/change-password', () => {
 })
 
 function buildDeletionTx() {
+  const deleteWhere = vi.fn((_condition: SQL) => Promise.resolve([]))
   return {
+    deleteWhere,
     insert: vi.fn(() => ({ values: vi.fn(() => Promise.resolve([])) })),
     update: vi.fn(() => ({
       set: vi.fn(() => ({
@@ -573,7 +599,7 @@ function buildDeletionTx() {
         })),
       })),
     })),
-    delete: vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) })),
+    delete: vi.fn((_table: unknown) => ({ where: deleteWhere })),
   }
 }
 
@@ -617,12 +643,9 @@ describe('DELETE /v1/users/me', () => {
 
     expect(setArgs.email).toMatch(/^deleted_.*@deleted\.keimelion\.fr$/)
     expect(setArgs.username).toBeNull()
-    expect(setArgs.firstName).toBeNull()
-    expect(setArgs.lastName).toBeNull()
     expect(setArgs.avatarImageId).toBeNull()
     expect(setArgs.passwordHash).toBeNull()
-    expect(setArgs.emailVerifyTokenHash).toBeNull()
-    expect(setArgs.emailVerifyTokenExpiresAt).toBeNull()
+    expect(tx.delete).toHaveBeenCalledWith(emailChangeRequests)
     expect(setArgs.deletedAt).toBeInstanceOf(Date)
     expect(setArgs.userStatus).toBe('pending_deletion')
 
@@ -637,7 +660,7 @@ describe('DELETE /v1/users/me', () => {
     expect(auditArgs).not.toHaveProperty('hardDeletedAt')
   })
 
-  it('revokes all access tokens, refresh tokens and extension codes within the transaction', async () => {
+  it('deletes the email links of every type and revokes every session within the transaction', async () => {
     const token = await generateTestToken(SAFE_USER.id)
 
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
@@ -647,8 +670,16 @@ describe('DELETE /v1/users/me', () => {
 
     await apiRequest('/v1/users/me', { method: 'DELETE', token })
 
-    expect(tx.delete).toHaveBeenCalledTimes(3)
-    expect(tx.delete).toHaveBeenCalledWith(extensionCodes)
+    expect(tx.delete.mock.calls.map(([table]) => table)).toEqual([
+      emailChangeRequests,
+      userTokens,
+      accessTokens,
+      refreshTokens,
+      extensionCodes,
+    ])
+    const deletedLinks = renderSql(tx.deleteWhere.mock.calls[1]?.[0])
+    expect(deletedLinks.sql).toBe('"user_tokens"."user_id" = $1')
+    expect(deletedLinks.params).toEqual([SAFE_USER.id])
   })
 
   it('returns 401 when not authenticated', async () => {
@@ -844,29 +875,20 @@ describe('GET /v1/users/me/export', () => {
     expect(body.profile).not.toHaveProperty('passwordHash')
   })
 
-  it('never exports the email verification token hash kept after verification', async () => {
-    const keptTokenHash = 'f'.repeat(64)
-    const verifiedUserWithKeptToken = {
-      ...SAFE_USER,
-      emailVerifyTokenHash: keptTokenHash,
-      emailVerifyTokenExpiresAt: new Date(Date.now() + ONE_HOUR_MS),
-    }
+  it('never reads the email link tokens for the export, in JSON or in CSV', async () => {
     const token = await generateTestToken(SAFE_USER.id)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(verifiedUserWithKeptToken)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(verifiedUserWithKeptToken)
-    const profileDescriptor = EXPORT_ENTITY_REGISTRY.find(
-      (descriptor) => descriptor.filename === 'profile.csv',
-    )
+    vi.mocked(db.query.users.findFirst).mockResolvedValue(SAFE_USER)
 
-    const response = await apiRequest('/v1/users/me/export?format=json', { token })
+    const jsonResponse = await apiRequest('/v1/users/me/export?format=json', { token })
+    const csvResponse = await apiRequest('/v1/users/me/export?format=csv', { token })
+    await csvResponse.arrayBuffer()
 
-    const rawBody = await response.text()
-    expect(response.status).toBe(200)
-    expect(rawBody).toContain(SAFE_USER.email)
-    expect(rawBody).not.toContain(keptTokenHash)
-    expect(rawBody).not.toContain('emailVerifyToken')
-    expect(profileDescriptor?.columns).not.toContain('emailVerifyTokenHash')
-    expect(profileDescriptor?.columns).not.toContain('emailVerifyTokenExpiresAt')
+    const exportedColumns = EXPORT_ENTITY_REGISTRY.flatMap((descriptor) => descriptor.columns)
+    expect(jsonResponse.status).toBe(200)
+    expect(csvResponse.status).toBe(200)
+    expect(await jsonResponse.text()).not.toMatch(/token/i)
+    expect(exportedColumns.filter((column) => /token/i.test(column))).toEqual([])
+    expect(db.query.userTokens.findFirst).not.toHaveBeenCalled()
   })
 
   it('includes items and list-items in CSV ZIP archive', async () => {
@@ -972,6 +994,10 @@ describe('GET /v1/users/me/export', () => {
       'visibility',
       'occasionTypeId',
       'eventDate',
+      'personalNote',
+      'isInspiration',
+      'language',
+      'coverImageId',
       'createdAt',
       'updatedAt',
     ])
@@ -989,6 +1015,10 @@ describe('GET /v1/users/me/export', () => {
       slug: 'owned-a1',
       description: null,
       visibility: 'public' as const,
+      isInspiration: true,
+      personalNote: 'My picks',
+      language: 'en' as const,
+      coverImageId: '00000000-0000-0000-0000-0000000000b1',
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1003,9 +1033,20 @@ describe('GET /v1/users/me/export', () => {
       listsDescriptor as { fetchRows: (userId: string) => Promise<object[]> }
     ).fetchRows(SAFE_USER.id)
     expect(rows).toHaveLength(1)
-    const [row] = rows as { eventDate: string | null; visibility: string }[]
+    const [row] = rows as {
+      eventDate: string | null
+      visibility: string
+      personalNote: string | null
+      isInspiration: boolean
+      language: string | null
+      coverImageId: string | null
+    }[]
     expect(row?.eventDate).toBe('2026-12-25')
     expect(row?.visibility).toBe('public')
+    expect(row?.personalNote).toBe('My picks')
+    expect(row?.isInspiration).toBe(true)
+    expect(row?.language).toBe('en')
+    expect(row?.coverImageId).toBe(ownedList.coverImageId)
     expect(row).not.toHaveProperty('listStatus')
     expect(row).not.toHaveProperty('deletedAt')
   })
@@ -1079,6 +1120,8 @@ describe('GET /v1/users/me/export', () => {
       slug: 'christmas-a3',
       description: null,
       visibility: 'public' as const,
+      isInspiration: false,
+      personalNote: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
     }
@@ -1101,6 +1144,52 @@ describe('GET /v1/users/me/export', () => {
       expect(list).not.toHaveProperty('listStatus')
       expect(list).not.toHaveProperty('deletedAt')
     }
+  })
+
+  it('includes personalNote, isInspiration and language on each list of the JSON export payload', async () => {
+    const token = await generateTestToken(SAFE_USER.id)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+    const creatorList = {
+      id: '00000000-0000-0000-0000-0000000000a5',
+      occasionTypeId: null,
+      eventDate: null,
+      title: 'My picks',
+      slug: 'my-picks-a5',
+      description: null,
+      visibility: 'public' as const,
+      isInspiration: true,
+      personalNote: 'Gifts I would buy for myself',
+      language: 'fr' as const,
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-01'),
+    }
+    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+      creatorList,
+      {
+        ...creatorList,
+        id: '00000000-0000-0000-0000-0000000000a6',
+        slug: 'plain-a6',
+        isInspiration: false,
+        personalNote: null,
+        language: null,
+      },
+    ] as never)
+
+    const response = await apiRequest('/v1/users/me/export?format=json', { token })
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      lists: { personalNote: string | null; isInspiration: boolean; language: string | null }[]
+    }
+    expect(body.lists).toEqual([
+      expect.objectContaining({
+        personalNote: 'Gifts I would buy for myself',
+        isInspiration: true,
+        language: 'fr',
+      }),
+      expect.objectContaining({ personalNote: null, isInspiration: false, language: null }),
+    ])
   })
 
   it('excludes catalog items (createdByUserId=null) from JSON export — findItemsByCreator scopes by userId', async () => {
@@ -2096,6 +2185,8 @@ const RESERVATION_PROFILE_ROW = {
       slug: 'birthday',
       description: null,
       visibility: 'public' as const,
+      isInspiration: false,
+      personalNote: null,
       createdAt: new Date('2024-01-01'),
       updatedAt: new Date('2024-01-01'),
       listUsers: [
@@ -2915,6 +3006,15 @@ describe('email preferences and account locale (KEI-200)', () => {
     expect(body.user.locale).toBe('en')
   })
 
+  it('PATCH of the account locale writes the user row only, never the language of their lists', async () => {
+    mockProfileUpdate({ ...SAFE_USER, locale: 'en' })
+
+    const response = await patchProfile({ locale: 'en' })
+
+    expect(response.status).toBe(200)
+    expect(vi.mocked(db.update)).toHaveBeenCalledExactlyOnceWith(users)
+  })
+
   it('PATCH returns 422 when an email preference is not a boolean', async () => {
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
 
@@ -3026,143 +3126,66 @@ describe('email preferences and account locale (KEI-200)', () => {
   })
 })
 
-describe('first name and last name (KEI-232)', () => {
-  const NAMED_USER = { ...SAFE_USER, firstName: 'Jane', lastName: 'Doe' }
+describe('first name and last name removed (KEI-299)', () => {
+  const NAMES = { firstName: 'Jane', lastName: 'Doe' }
 
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
   })
 
-  function mockProfileUpdate(updatedUser: object): ReturnType<typeof vi.fn> {
+  it('PATCH /v1/users/me ignores the names next to a known field, and never returns them', async () => {
     const setMock = vi.fn().mockReturnValueOnce({
       where: vi.fn().mockReturnValueOnce({
-        returning: vi.fn().mockResolvedValueOnce([updatedUser]),
+        returning: vi.fn().mockResolvedValueOnce([SAFE_USER]),
       }),
     })
     vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
     vi.mocked(db.update).mockReturnValueOnce({ set: setMock } as never)
-    return setMock
-  }
 
-  async function patchProfile(body: Record<string, unknown>): Promise<Response> {
-    const token = await generateTestToken(SAFE_USER.id)
-    return apiRequest('/v1/users/me', { method: 'PATCH', token, body })
-  }
-
-  it('GET /v1/users/me returns null names by default', async () => {
-    const token = await generateTestToken(SAFE_USER.id)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
-
-    const response = await apiRequest('/v1/users/me', { token })
-
-    const body = usersGetProfileResponseSchema.parse(await response.json())
-    expect(response.status).toBe(200)
-    expect(body.user).toMatchObject({ firstName: null, lastName: null })
-  })
-
-  it('GET /v1/users/me returns the stored names', async () => {
-    const token = await generateTestToken(SAFE_USER.id)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
-
-    const response = await apiRequest('/v1/users/me', { token })
-
-    const body = usersGetProfileResponseSchema.parse(await response.json())
-    expect(body.user).toMatchObject({ firstName: 'Jane', lastName: 'Doe' })
-  })
-
-  it('PATCH trims and saves the names on their own, without NO_FIELDS_TO_UPDATE', async () => {
-    const setMock = mockProfileUpdate(NAMED_USER)
-
-    const response = await patchProfile({ firstName: '  Jane ', lastName: ' Doe  ' })
-
-    const body = usersUpdateProfileResponseSchema.parse(await response.json())
-    expect(response.status).toBe(200)
-    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: 'Jane', lastName: 'Doe' })
-    expect(body.user).toMatchObject({ firstName: 'Jane', lastName: 'Doe' })
-  })
-
-  it('PATCH saves only the first name when the last name is omitted', async () => {
-    const setMock = mockProfileUpdate({ ...SAFE_USER, firstName: 'Jane' })
-
-    const response = await patchProfile({ firstName: 'Jane' })
-
-    expect(response.status).toBe(200)
-    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: 'Jane' })
-  })
-
-  it('PATCH clears a name sent as null or as a blank string', async () => {
-    const setMock = mockProfileUpdate(SAFE_USER)
-
-    const response = await patchProfile({ firstName: null, lastName: '   ' })
-
-    const body = usersUpdateProfileResponseSchema.parse(await response.json())
-    expect(response.status).toBe(200)
-    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: null, lastName: null })
-    expect(body.user).toMatchObject({ firstName: null, lastName: null })
-  })
-
-  it('PATCH multipart clears a name sent as an empty field', async () => {
-    const setMock = mockProfileUpdate(SAFE_USER)
-    const token = await generateTestToken(SAFE_USER.id)
-
-    const response = await apiMultipartRequest('/v1/users/me', {
+    const response = await apiRequest('/v1/users/me', {
       method: 'PATCH',
-      token,
-      fields: { firstName: '', lastName: 'Doe' },
+      token: await generateTestToken(SAFE_USER.id),
+      body: { ...NAMES, username: 'jane' },
     })
 
+    const rawBody = await response.text()
+    usersUpdateProfileResponseSchema.parse(JSON.parse(rawBody))
     expect(response.status).toBe(200)
-    expect(setMock).toHaveBeenCalledExactlyOnceWith({ firstName: null, lastName: 'Doe' })
+    expect(setMock).toHaveBeenCalledExactlyOnceWith({ username: 'jane' })
+    expect(rawBody).not.toMatch(/firstName|lastName/)
   })
 
-  it.each([
-    ['firstName', MAX_FIRST_NAME_LENGTH],
-    ['lastName', MAX_LAST_NAME_LENGTH],
-  ])('PATCH returns 422 on %s over its max length', async (field, maxLength) => {
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(SAFE_USER)
+  it('PATCH /v1/users/me with only the names has nothing to update', async () => {
+    vi.mocked(db.query.users.findFirst).mockResolvedValue(SAFE_USER)
 
-    const response = await patchProfile({ [field]: 'a'.repeat(maxLength + 1) })
+    const response = await apiRequest('/v1/users/me', {
+      method: 'PATCH',
+      token: await generateTestToken(SAFE_USER.id),
+      body: NAMES,
+    })
 
-    const body = (await response.json()) as { metadata: { issues: { path: string }[] } }
+    const body = (await response.json()) as { code: string }
     expect(response.status).toBe(422)
-    expect(body.metadata.issues[0]?.path).toBe(field)
-    expect(vi.mocked(db.update)).not.toHaveBeenCalled()
+    expect(body.code).toBe('NO_FIELDS_TO_UPDATE')
+    expect(db.update).not.toHaveBeenCalled()
   })
 
-  it('exports the names in the JSON profile', async () => {
+  it('leaves the names out of the profile and of both export formats', async () => {
     const token = await generateTestToken(SAFE_USER.id)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
+    vi.mocked(db.query.users.findFirst).mockResolvedValue(SAFE_USER)
 
-    const response = await apiRequest('/v1/users/me/export?format=json', { token })
+    const profileResponse = await apiRequest('/v1/users/me', { token })
+    const exportResponse = await apiRequest('/v1/users/me/export?format=json', { token })
 
-    const body = (await response.json()) as {
-      profile: { firstName: string | null; lastName: string | null }
-    }
-    expect(body.profile).toMatchObject({ firstName: 'Jane', lastName: 'Doe' })
-  })
-
-  it('writes the names into profile.csv columns', async () => {
-    const { Stringifier } = await import('csv-stringify')
-    const descriptor = EXPORT_ENTITY_REGISTRY.find((entry) => entry.filename === 'profile.csv')
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(NAMED_USER)
-
-    const rows = await (
-      descriptor as { fetchRows: (userId: string) => Promise<object[]> }
-    ).fetchRows(SAFE_USER.id)
-    const columns = ['firstName', 'lastName']
-    const stringifier = new Stringifier({ header: true, columns })
-    const chunks: string[] = []
-    stringifier.on('data', (chunk: Buffer | string) => chunks.push(chunk.toString()))
-    rows.forEach((row) => stringifier.write(row))
-    stringifier.end()
-    await new Promise<void>((resolve) => stringifier.on('end', resolve))
-
-    expect(descriptor?.columns).toEqual(expect.arrayContaining(columns))
-    expect(chunks.join('')).toBe('firstName,lastName\nJane,Doe\n')
+    const profileText = await profileResponse.text()
+    usersGetProfileResponseSchema.parse(JSON.parse(profileText))
+    const profileCsv = EXPORT_ENTITY_REGISTRY.find((entry) => entry.filename === 'profile.csv')
+    expect(profileText).not.toMatch(/firstName|lastName/)
+    expect(await exportResponse.text()).not.toMatch(/firstName|lastName/)
+    expect(profileCsv?.columns).toContain('username')
+    expect(profileCsv?.columns).not.toEqual(expect.arrayContaining(['firstName']))
+    expect(profileCsv?.columns).not.toEqual(expect.arrayContaining(['lastName']))
   })
 })
 

@@ -1,0 +1,75 @@
+{
+  "name": "@keimelion/sdk",
+  "version": "0.0.0",
+  "description": "Official TypeScript SDK for the Keimelion API: contract schemas, enums and HTTP client",
+  "license": "MIT",
+  "author": "Keimelion",
+  "homepage": "https://github.com/Keimelion/Keimelion-API/tree/main/packages/sdk#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Keimelion/Keimelion-API.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/Keimelion/Keimelion-API/issues"
+  },
+  "keywords": [
+    "keimelion",
+    "sdk",
+    "zod",
+    "api-client"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./schemas": {
+      "types": "./dist/schemas/index.d.ts",
+      "default": "./dist/schemas/index.js"
+    },
+    "./enums": {
+      "types": "./dist/enums/index.d.ts",
+      "default": "./dist/enums/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "compile": "tsup",
+    "build": "tsup && npm run check:package",
+    "check:package": "node scripts/check-dist.mjs && publint --strict && attw --pack . --profile esm-only",
+    "dev": "tsup --watch --onSuccess \"yalc push --sig\"",
+    "lint": "eslint . && node scripts/check-schema-types.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:pack": "node scripts/pack-smoke.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  "peerDependencies": {
+    "zod": "^4.5.0"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "publint": "^0.3.25",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2",
+    "yalc": "^1.0.0-pre.53",
+    "zod": "^4.6.7"
+  }
+}

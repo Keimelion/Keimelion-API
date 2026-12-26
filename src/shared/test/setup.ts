@@ -35,7 +35,6 @@ vi.mock('../../config/env.js', () => ({
     IMAGE_ORPHAN_GRACE_HOURS: 24,
     GUEST_RESERVATION_RETENTION_MONTHS: 6,
     AMAZON_ASSOCIATE_TAG: 'keimelion-21',
-    INSPIRATION_OWNER_USER_ID: null,
   },
 }))
 
@@ -62,6 +61,9 @@ const applyDbMockDefaults = (db: Record<string, unknown>): void => {
       returning: vi.fn(),
       onConflictDoNothing: vi.fn(() => ({
         returning: vi.fn(),
+      })),
+      onConflictDoUpdate: vi.fn(() => ({
+        returning: vi.fn(() => Promise.resolve([])),
       })),
     })),
   }))
@@ -118,6 +120,12 @@ vi.mock('../../db/client.js', () => {
         findFirst: vi.fn(),
       },
       refreshTokens: {
+        findFirst: vi.fn(),
+      },
+      emailChangeRequests: {
+        findFirst: vi.fn(),
+      },
+      userTokens: {
         findFirst: vi.fn(),
       },
       occasionTypes: {

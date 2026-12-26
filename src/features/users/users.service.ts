@@ -8,6 +8,7 @@ import type {
   UsersExportQueryParsed,
   UsersListReservationsQueryParsed,
 } from '@keimelion/sdk/schemas'
+import { UserTokenTypes } from '../../shared/enums/user-token-type.js'
 import { serviceError } from '../../shared/utils/response.js'
 import { pickDefined } from '../../shared/utils/partial-update.js'
 import { hashPassword, verifyPassword } from '../../shared/utils/hash.js'
@@ -18,12 +19,17 @@ import {
   updatePasswordHash,
   insertDeletionAudit,
 } from '../../db/entities/users/users.repository.js'
-import { deleteAllUserTokens } from '../../db/entities/access-tokens/access-tokens.repository.js'
+import {
+  deleteUserToken,
+  deleteUserTokensOfEveryType,
+} from '../../db/entities/user-tokens/user-tokens.repository.js'
+import { cancelEmailChangeRequest } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
 import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
 import {
   cleanupReplacedImage,
   processOptionalImage,
+  resolveCurrentImage,
   runWithImageRollback,
 } from '../uploads/images.service.js'
 import {
@@ -69,9 +75,8 @@ import {
 } from './export/export-entities.js'
 import { toReservationProfileEntry } from '../reservations/reservations.types.js'
 import type { ReservationProfileEntry } from '../reservations/reservations.types.js'
-import type { UserDetail, UserRowWithAvatar, UserWrite } from '../../shared/types/user.js'
+import type { UserDetail, UserWrite } from '../../shared/types/user.js'
 import type { User } from '../../db/entities/users/users.schema.js'
-import type { Image } from '../../db/entities/images/images.schema.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type { PartialWrite } from '../../shared/types/api.js'
 
@@ -150,7 +155,11 @@ export async function updateProfile(
     data: {
       user: toUserDetail({
         ...updatedUser,
-        avatarImage: resolveAvatarImage(updatedUser, imageOutcome.image, previous),
+        avatarImage: resolveCurrentImage(
+          updatedUser.avatarImageId,
+          imageOutcome.image,
+          previous?.avatarImage ?? null,
+        ),
       }),
     },
     httpStatus: HttpStatus.OK,
@@ -175,17 +184,6 @@ async function updateProfileRow(
   }
 }
 
-// The avatar image row is only loaded for the previous state; reuse it when the avatar did not change.
-function resolveAvatarImage(
-  updatedUser: User,
-  uploadedImage: Image | null,
-  previous: UserRowWithAvatar | undefined,
-): Image | null {
-  if (uploadedImage) return uploadedImage
-  if (updatedUser.avatarImageId === null) return null
-  return previous?.avatarImage ?? null
-}
-
 function buildAvatarPatch(
   fieldPatch: Partial<UserWrite>,
   newImageId: string | null,
@@ -207,7 +205,9 @@ export async function deleteAccount(
   const anonymizedEmail = `deleted_${userId}@deleted.keimelion.fr`
 
   await db.transaction(async (tx) => {
+    await cancelEmailChangeRequest(userId, tx)
     await anonymizeUser(tx, userId, anonymizedEmail)
+    await deleteUserTokensOfEveryType(userId, tx)
     await insertDeletionAudit(tx, {
       userId,
       email: originalEmail,
@@ -243,8 +243,11 @@ export async function changePassword(
   const newPasswordHash = await hashPassword(input.newPassword)
 
   await db.transaction(async (tx) => {
+    // A new password is how the owner stops an email change they did not ask for
+    await cancelEmailChangeRequest(userId, tx)
     await updatePasswordHash(userId, newPasswordHash, tx)
-    await deleteAllUserTokens(userId, tx)
+    await deleteUserToken(userId, UserTokenTypes.PASSWORD_RESET, tx)
+    await revokeAllUserSessions(userId, tx)
   })
 
   return { data: { message: 'Password changed successfully' }, httpStatus: HttpStatus.OK }

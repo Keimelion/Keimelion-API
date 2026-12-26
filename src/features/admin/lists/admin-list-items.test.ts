@@ -25,6 +25,11 @@ const LIST_ROW = {
   slug: 'birthday-wishlist',
   description: null,
   visibility: 'public' as const,
+  isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
+  personalNote: null,
+  language: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }

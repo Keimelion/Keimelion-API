@@ -1,24 +1,27 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { env } from '../../config/env.js'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../db/client.js'
 import { apiRequest } from '../../shared/test/api-request.js'
 import { makeAdminUser } from '../../shared/test/fixtures/users.js'
 import { inspirationListsListResponseSchema } from '@keimelion/sdk/schemas'
 import type { Image } from '../../db/entities/images/images.schema.js'
-import type { InspirationListRow } from '../../shared/types/list.js'
+import type { InspirationListRow, InspirationOwnerRow } from '../../shared/types/list.js'
+import type { User } from '../../db/entities/users/users.schema.js'
 
-const INSPIRATION_OWNER_ID = '00000000-0000-0000-0000-0000000000a1'
+const KEIMELION_ID = '00000000-0000-0000-0000-0000000000a1'
 const LIST_ID = '00000000-0000-0000-0000-000000000010'
 const OCCASION_TYPE_ID = '00000000-0000-0000-0000-000000000060'
 const IMAGE_ID = '00000000-0000-0000-0000-000000000070'
+const CREATOR_ID = '00000000-0000-0000-0000-0000000000c1'
+const CREATOR_LIST_ID = '00000000-0000-0000-0000-000000000011'
 const ENDPOINT = '/v1/public/inspiration-lists'
-const MAX_INSPIRATION_LISTS = 24
 
-const INSPIRATION_OWNER = makeAdminUser({
-  id: INSPIRATION_OWNER_ID,
-  role: 'user',
+const KEIMELION_ACCOUNT = makeAdminUser({
+  id: KEIMELION_ID,
+  role: 'creator',
   username: 'keimelion',
 })
+
+const CREATOR = makeAdminUser({ id: CREATOR_ID, role: 'creator', username: 'jane' })
 
 const COVER_IMAGE: Image = {
   id: IMAGE_ID,
@@ -28,7 +31,7 @@ const COVER_IMAGE: Image = {
   sizeBytes: 2048,
   width: 800,
   height: 600,
-  uploadedBy: INSPIRATION_OWNER_ID,
+  uploadedBy: KEIMELION_ID,
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
 }
@@ -66,73 +69,145 @@ const INSPIRATION_LIST_ROW: InspirationListRow = {
   slug: 'birthday-ideas-abc123',
   description: 'Gifts that always land',
   visibility: 'public',
+  isInspiration: true,
+  coverImageId: IMAGE_ID,
+  coverImage: COVER_IMAGE,
+  personalNote: null,
+  language: 'fr',
   eventDate: null,
   createdAt: new Date('2026-02-01'),
   updatedAt: new Date('2026-02-02'),
   occasionType: OCCASION_TYPE,
+  listUsers: [{ userId: KEIMELION_ID, role: 'owner', user: toOwnerRow(KEIMELION_ACCOUNT) }],
   listItems: [
     {
       id: '00000000-0000-0000-0000-000000000031',
-      item: { id: '00000000-0000-0000-0000-000000000021', image: null },
     },
     {
       id: '00000000-0000-0000-0000-000000000032',
-      item: { id: '00000000-0000-0000-0000-000000000022', image: COVER_IMAGE },
     },
     {
       id: '00000000-0000-0000-0000-000000000033',
-      item: { id: '00000000-0000-0000-0000-000000000023', image: null },
     },
   ],
 }
 
-function mockInspirationOwner(owner: typeof INSPIRATION_OWNER | undefined): void {
-  vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(owner)
+const CREATOR_LIST_ROW: InspirationListRow = {
+  ...INSPIRATION_LIST_ROW,
+  id: CREATOR_LIST_ID,
+  slug: 'my-picks-def456',
+  title: 'My picks',
+  isInspiration: true,
+  personalNote: 'Gifts I would buy for myself',
+  language: 'en',
+  createdAt: new Date('2026-03-01'),
+  listUsers: [
+    {
+      userId: CREATOR_ID,
+      role: 'owner',
+      user: { ...toOwnerRow(CREATOR), avatarImage: COVER_IMAGE },
+    },
+  ],
+}
+
+function toOwnerRow(user: User): InspirationOwnerRow {
+  return {
+    id: user.id,
+    username: user.username,
+    deletedAt: user.deletedAt,
+    bannedAt: user.bannedAt,
+    avatarImage: null,
+  }
+}
+
+function mockInspirationLists(rows: InspirationListRow[]): void {
+  vi.mocked(db.query.lists.findMany).mockResolvedValueOnce(rows)
 }
 
 describe('GET /v1/public/inspiration-lists', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    env.INSPIRATION_OWNER_USER_ID = INSPIRATION_OWNER_ID
   })
 
-  afterEach(() => {
-    env.INSPIRATION_OWNER_USER_ID = null
-  })
-
-  it('returns the published lists of the inspiration account as summaries', async () => {
-    mockInspirationOwner(INSPIRATION_OWNER)
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([INSPIRATION_LIST_ROW] as never)
+  it('returns the published lists as summaries, the Keimelion account as a creator like the others', async () => {
+    mockInspirationLists([CREATOR_LIST_ROW, INSPIRATION_LIST_ROW])
 
     const response = await apiRequest(ENDPOINT)
     const body = inspirationListsListResponseSchema.parse(await response.json())
 
     expect(response.status).toBe(200)
-    expect(body.lists).toHaveLength(1)
-    expect(body.lists[0]).toMatchObject({
+    expect(body.lists.map((list) => list.id)).toEqual([CREATOR_LIST_ID, LIST_ID])
+    expect(body.lists[1]).toMatchObject({
       id: LIST_ID,
       slug: 'birthday-ideas-abc123',
       title: 'Birthday ideas',
       description: 'Gifts that always land',
+      personalNote: null,
+      language: 'fr',
+      creator: { id: KEIMELION_ID, username: 'keimelion', avatar: null },
       occasionType: { id: OCCASION_TYPE_ID, slug: 'birthday', label: 'Birthday', emoji: null },
       itemCount: 3,
     })
-    expect(body.lists[0]?.cover?.id).toBe(IMAGE_ID)
+    expect(body.lists[1]?.cover?.id).toBe(IMAGE_ID)
   })
 
-  it('asks for at most 24 lists', async () => {
-    mockInspirationOwner(INSPIRATION_OWNER)
+  it('returns a null cover when the list has none, without reading its gifts', async () => {
+    mockInspirationLists([{ ...INSPIRATION_LIST_ROW, coverImageId: null, coverImage: null }])
 
+    const response = await apiRequest(ENDPOINT)
+    const body = inspirationListsListResponseSchema.parse(await response.json())
+
+    expect(body.lists[0]).toMatchObject({ cover: null, itemCount: 3 })
+    const query = vi.mocked(db.query.lists.findMany).mock.calls[0]?.[0]
+    expect(query?.with?.listItems).toEqual({ columns: { id: true } })
+  })
+
+  it('exposes the creator and the personal note of a creator list', async () => {
+    mockInspirationLists([CREATOR_LIST_ROW])
+
+    const response = await apiRequest(ENDPOINT)
+    const body = inspirationListsListResponseSchema.parse(await response.json())
+
+    expect(body.lists[0]).toMatchObject({
+      personalNote: 'Gifts I would buy for myself',
+      creator: { id: CREATOR_ID, username: 'jane', avatar: { id: IMAGE_ID } },
+    })
+  })
+
+  it('gives every summary its stored language, never null', async () => {
+    mockInspirationLists([CREATOR_LIST_ROW, INSPIRATION_LIST_ROW])
+
+    const response = await apiRequest(ENDPOINT)
+    const body = inspirationListsListResponseSchema.parse(await response.json())
+
+    expect(body.lists.map((list) => list.language)).toEqual(['en', 'fr'])
+  })
+
+  it('returns every inspiration list, newest first, without a cap', async () => {
     await apiRequest(ENDPOINT)
 
-    expect(vi.mocked(db.query.lists.findMany)).toHaveBeenCalledWith(
-      expect.objectContaining({ limit: MAX_INSPIRATION_LISTS }),
-    )
+    const query = vi.mocked(db.query.lists.findMany).mock.calls[0]?.[0]
+    expect(query).not.toHaveProperty('limit')
+    expect(query).toHaveProperty('orderBy')
+  })
+
+  it('loads the owner in one query, without any credential or contact column', async () => {
+    await apiRequest(ENDPOINT)
+
+    const query = vi.mocked(db.query.lists.findMany).mock.calls[0]?.[0]
+    expect(vi.mocked(db.query.lists.findMany)).toHaveBeenCalledTimes(1)
+    expect(query?.with?.listUsers).toMatchObject({
+      columns: { userId: true, role: true },
+      with: {
+        user: {
+          columns: { id: true, username: true, deletedAt: true, bannedAt: true },
+        },
+      },
+    })
   })
 
   it('labels the occasion in the request language', async () => {
-    mockInspirationOwner(INSPIRATION_OWNER)
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([INSPIRATION_LIST_ROW] as never)
+    mockInspirationLists([INSPIRATION_LIST_ROW])
 
     const response = await apiRequest(ENDPOINT, { headers: { 'Accept-Language': 'fr-FR' } })
     const body = inspirationListsListResponseSchema.parse(await response.json())
@@ -140,59 +215,41 @@ describe('GET /v1/public/inspiration-lists', () => {
     expect(body.lists[0]?.occasionType?.label).toBe('Anniversaire')
   })
 
-  it('returns a null occasion and cover when the list has neither', async () => {
-    mockInspirationOwner(INSPIRATION_OWNER)
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([
+  it('returns a null occasion and no item when the list has neither', async () => {
+    mockInspirationLists([
       { ...INSPIRATION_LIST_ROW, occasionTypeId: null, occasionType: null, listItems: [] },
-    ] as never)
+    ])
 
     const response = await apiRequest(ENDPOINT)
     const body = inspirationListsListResponseSchema.parse(await response.json())
 
-    expect(body.lists[0]).toMatchObject({ occasionType: null, cover: null, itemCount: 0 })
+    expect(body.lists[0]).toMatchObject({ occasionType: null, itemCount: 0 })
   })
 
-  it('returns an empty array without querying when INSPIRATION_OWNER_USER_ID is unset', async () => {
-    env.INSPIRATION_OWNER_USER_ID = null
-
+  it('returns an empty array when there is no inspiration list', async () => {
     const response = await apiRequest(ENDPOINT)
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ lists: [] })
-    expect(vi.mocked(db.query.users.findFirst)).not.toHaveBeenCalled()
-    expect(vi.mocked(db.query.lists.findMany)).not.toHaveBeenCalled()
   })
 
-  it.each([
-    { case: 'missing', owner: undefined },
-    { case: 'banned', owner: { ...INSPIRATION_OWNER, bannedAt: new Date('2026-03-01') } },
-    { case: 'deleted', owner: { ...INSPIRATION_OWNER, deletedAt: new Date('2026-03-01') } },
-  ])('returns an empty array when the inspiration account is $case', async ({ owner }) => {
-    mockInspirationOwner(owner)
-
-    const response = await apiRequest(ENDPOINT)
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ lists: [] })
-    expect(vi.mocked(db.query.lists.findMany)).not.toHaveBeenCalled()
-  })
-
-  it('never exposes the list visibility, its owner or its items', async () => {
-    mockInspirationOwner(INSPIRATION_OWNER)
-    vi.mocked(db.query.lists.findMany).mockResolvedValueOnce([INSPIRATION_LIST_ROW] as never)
+  it('never exposes the list visibility, its owner, its flag or its items', async () => {
+    mockInspirationLists([CREATOR_LIST_ROW])
 
     const response = await apiRequest(ENDPOINT)
     const body = (await response.json()) as { lists: Record<string, unknown>[] }
 
     expect(body.lists[0]).not.toHaveProperty('visibility')
     expect(body.lists[0]).not.toHaveProperty('owner')
+    expect(body.lists[0]).not.toHaveProperty('isInspiration')
+    expect(body.lists[0]).not.toHaveProperty('listUsers')
     expect(body.lists[0]).not.toHaveProperty('listItems')
+    expect(body.lists[0]?.creator).not.toHaveProperty('role')
+    expect(body.lists[0]?.creator).not.toHaveProperty('bannedAt')
     expect(body.lists[0]?.cover).not.toHaveProperty('uploadedBy')
   })
 
   it('is reachable without an Authorization header', async () => {
-    mockInspirationOwner(INSPIRATION_OWNER)
-
     const response = await apiRequest(ENDPOINT)
 
     expect(response.status).toBe(200)

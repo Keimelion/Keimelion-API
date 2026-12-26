@@ -91,6 +91,13 @@ export async function deleteListEditor(
   return row
 }
 
+export function selectListIdsOwnedBy(userId: string): SQLWrapper {
+  return db
+    .select({ listId: listUsers.listId })
+    .from(listUsers)
+    .where(and(eq(listUsers.userId, userId), eq(listUsers.role, ListUserRoles.OWNER)))
+}
+
 export function selectListIdsWithActiveOwner(): SQLWrapper {
   return db
     .select({ listId: listUsers.listId })

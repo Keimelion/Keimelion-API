@@ -17,8 +17,6 @@ export function isActiveAccount(user: AccountState | null | undefined): boolean 
 
 export interface UserWrite {
   username: string | null
-  firstName: string | null
-  lastName: string | null
   isMarketingOptedIn: boolean
   isGiftReservedEmailOptedIn: boolean
   locale: Locale
@@ -35,8 +33,6 @@ export function toUserDetail(user: UserRowWithAvatar): UserDetailParsed {
     id: user.id,
     email: user.email,
     username: user.username ?? null,
-    firstName: user.firstName ?? null,
-    lastName: user.lastName ?? null,
     authProvider: user.authProvider,
     role: user.role,
     avatarImageId: user.avatarImageId ?? null,

@@ -1,10 +1,11 @@
-import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { alias, QueryBuilder } from 'drizzle-orm/pg-core'
 import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { ItemsListQueryParsed, TagSummaryParsed } from '@keimelion/sdk/schemas'
 import { db } from '../../db/client.js'
 import { categories } from '../../db/entities/categories/categories.schema.js'
+import { currencies } from '../../db/entities/currencies/currencies.schema.js'
 import { itemCategories } from '../../db/entities/item-categories/item-categories.schema.js'
 import { itemSources } from '../../db/entities/item-sources/item-sources.schema.js'
 import { itemTags } from '../../db/entities/item-tags/item-tags.schema.js'
@@ -27,6 +28,8 @@ const subqueryBuilder = new QueryBuilder()
 const categoryTree = sql.identifier('category_tree')
 const CHILD_CATEGORIES_ALIAS = 'child_categories'
 const childCategories = alias(categories, CHILD_CATEGORIES_ALIAS)
+const sourceCurrencies = alias(currencies, 'source_currencies')
+const budgetCurrencies = alias(currencies, 'budget_currencies')
 
 export interface CatalogItemRow extends ItemRowWithSources {
   trendingScore: number
@@ -102,11 +105,19 @@ function buildCatalogOrder(
   return [byScore(trendingScoreOf(item.id)), desc(item.createdAt), asc(item.id)]
 }
 
-function buildCatalogWhere({ query, category, tag }: ItemsListQueryParsed): SQL | undefined {
+function buildCatalogWhere({
+  query,
+  category,
+  tag,
+  shop,
+  ...budget
+}: ItemsListQueryParsed): SQL | undefined {
   return and(
     query === undefined ? undefined : matchesSearchQuery(query),
     category === undefined ? undefined : isInCategoryTree(category),
     tag === undefined ? undefined : hasTag(tag),
+    shop === undefined ? undefined : isSoldBy(shop),
+    isWithinBudget(budget),
   )
 }
 
@@ -171,4 +182,38 @@ function selectCategoryTreeIds(category: string): SQL {
     )
     select id from ${categoryTree}
   )`
+}
+
+function isSoldBy(shopDomain: string): SQL {
+  const itemIdsSoldByShop = subqueryBuilder
+    .select({ itemId: itemSources.itemId })
+    .from(itemSources)
+    .innerJoin(shops, eq(shops.id, itemSources.shopId))
+    .where(eq(shops.domain, shopDomain))
+  return inArray(items.id, itemIdsSoldByShop)
+}
+
+// Prices are converted through the USD pivot (`usd_rate` = units of the currency per 1 USD) and
+// compared to the cent, as displayed. An item without a priced source has no minimum: it never matches.
+function isWithinBudget({
+  minPrice,
+  maxPrice,
+  currency,
+}: Pick<ItemsListQueryParsed, 'minPrice' | 'maxPrice' | 'currency'>): SQL | undefined {
+  if (minPrice === undefined && maxPrice === undefined) return undefined
+
+  const cheapestPrice = sql`round(min(${itemSources.price} * ${budgetCurrencies.usdRate} / ${sourceCurrencies.usdRate}), 2)`
+  const itemIdsWithinBudget = subqueryBuilder
+    .select({ itemId: itemSources.itemId })
+    .from(itemSources)
+    .innerJoin(sourceCurrencies, eq(sourceCurrencies.code, itemSources.currency))
+    .innerJoin(budgetCurrencies, eq(budgetCurrencies.code, currency))
+    .groupBy(itemSources.itemId)
+    .having(
+      and(
+        minPrice === undefined ? undefined : gte(cheapestPrice, sql`${minPrice}::numeric`),
+        maxPrice === undefined ? undefined : lte(cheapestPrice, sql`${maxPrice}::numeric`),
+      ),
+    )
+  return inArray(items.id, itemIdsWithinBudget)
 }

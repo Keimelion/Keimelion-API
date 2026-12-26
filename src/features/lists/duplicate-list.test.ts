@@ -1,7 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Mock } from 'vitest'
 import { db } from '../../db/client.js'
-import { env } from '../../config/env.js'
 import { lists } from '../../db/entities/lists/lists.schema.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import { listItems } from '../../db/entities/list-items/list-items.schema.js'
@@ -16,8 +15,6 @@ const AUTH_USER = {
   id: '00000000-0000-0000-0000-000000000001',
   email: 'user@example.com',
   username: 'testuser',
-  firstName: null,
-  lastName: null,
   passwordHash: 'hashed',
   authProvider: 'email' as const,
   role: 'user' as const,
@@ -28,11 +25,7 @@ const AUTH_USER = {
   isGiftReservedEmailOptedIn: false,
   locale: 'en' as const,
   defaultCurrencyCode: 'EUR',
-  emailVerifyTokenHash: null,
-  emailVerifyTokenExpiresAt: null,
   emailVerifiedAt: new Date('2024-01-02'),
-  passwordResetTokenHash: null,
-  passwordResetTokenExpiresAt: null,
   lastActiveAt: null,
   activatedAt: new Date('2024-01-01'),
   userStatus: 'active' as const,
@@ -65,6 +58,11 @@ const SOURCE_LIST = {
   slug: 'birthday-abc123',
   description: 'Things I would love',
   visibility: 'public' as const,
+  isInspiration: false,
+  coverImageId: null,
+  coverImage: null,
+  personalNote: null,
+  language: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -316,16 +314,11 @@ describe('POST /v1/lists/:id/duplicate', () => {
   })
 
   describe('from an inspiration list', () => {
-    beforeEach(() => {
-      env.INSPIRATION_OWNER_USER_ID = OTHER_USER.id
-    })
-
-    afterEach(() => {
-      env.INSPIRATION_OWNER_USER_ID = null
-    })
+    const CREATOR = { ...OTHER_USER, role: 'creator' as const }
+    const PUBLISHED = { isInspiration: true, personalNote: 'My picks', language: 'en' as const }
 
     it('copies a public inspiration list under its own title, without the owner notes', async () => {
-      mockSource(sourceRow([membership(OTHER_USER, ListUserRoles.OWNER)]))
+      mockSource(sourceRow([membership(CREATOR as never, ListUserRoles.OWNER)], PUBLISHED))
       vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(SOURCE_ITEMS as never)
       const inserts = mockInserts()
 
@@ -343,31 +336,53 @@ describe('POST /v1/lists/:id/duplicate', () => {
       expect(copiedItems.every((item) => item.addedByUserId === AUTH_USER.id)).toBe(true)
     })
 
-    it('answers 404 for a private inspiration list', async () => {
-      mockSource(
-        sourceRow([membership(OTHER_USER, ListUserRoles.OWNER)], { visibility: 'private' }),
-      )
+    it('copies the items without the owner notes, never the flag, the personal note nor the language', async () => {
+      mockSource(sourceRow([membership(CREATOR as never, ListUserRoles.OWNER)], PUBLISHED))
+      vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(SOURCE_ITEMS as never)
+      const inserts = mockInserts()
+
+      const response = await postDuplicate()
+
+      expect(response.status).toBe(201)
+      const body = listsDuplicateResponseSchema.parse(await response.json())
+      expect(body.list).toMatchObject({
+        title: 'Birthday',
+        isInspiration: false,
+        personalNote: null,
+        language: null,
+      })
+      expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('isInspiration')
+      expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('personalNote')
+      expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('language')
+      const copiedItems = inserts.listItems.mock.calls[0]?.[0] as { creatorNote: string | null }[]
+      expect(copiedItems.map((item) => item.creatorNote)).toEqual([null, null])
+    })
+
+    it('never copies the flag nor the personal note when the creator duplicates their own list', async () => {
+      mockSource(sourceRow([membership(AUTH_USER, ListUserRoles.OWNER)], PUBLISHED))
+      vi.mocked(db.query.listItems.findMany).mockResolvedValueOnce(SOURCE_ITEMS as never)
+      const inserts = mockInserts()
+
+      const response = await postDuplicate()
+
+      expect(response.status).toBe(201)
+      expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('isInspiration')
+      expect(inserts.list.mock.calls[0]?.[0]).not.toHaveProperty('personalNote')
+    })
+
+    it.each([
+      ['not published', CREATOR, { isInspiration: false }],
+      ['private', CREATOR, { ...PUBLISHED, visibility: 'private' }],
+      ['owned by a banned creator', { ...CREATOR, bannedAt: new Date('2024-06-01') }, PUBLISHED],
+      ['owned by a deleted creator', { ...CREATOR, deletedAt: new Date('2024-06-01') }, PUBLISHED],
+    ])('answers 404 for a creator list %s', async (_case, owner, overrides) => {
+      mockSource(sourceRow([membership(owner as never, ListUserRoles.OWNER)], overrides))
       const inserts = mockInserts()
 
       const response = await postDuplicate()
 
       expect(response.status).toBe(404)
       expect(inserts.list).not.toHaveBeenCalled()
-    })
-
-    it('answers 404 when the inspiration account is banned', async () => {
-      mockSource(
-        sourceRow([
-          membership(
-            { ...OTHER_USER, bannedAt: new Date('2024-06-01') } as never,
-            ListUserRoles.OWNER,
-          ),
-        ]),
-      )
-
-      const response = await postDuplicate()
-
-      expect(response.status).toBe(404)
     })
   })
 

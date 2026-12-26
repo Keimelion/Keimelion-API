@@ -17,6 +17,8 @@ const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 type AllowedMimeType = (typeof ALLOWED_MIME_TYPES)[number]
 
 const WEBP_QUALITY = 80
+const UPRIGHT_EXIF_ORIENTATION = 1
+const REORIENTED_HASH_SUFFIX = 'auto-orient'
 
 export interface ImagePipelineError {
   errorCode: ErrorCode
@@ -44,7 +46,7 @@ export async function processImage(
   const metadata = await readMetadata(buffer)
   if (!metadata) return { errorCode: ErrorCode.INVALID_IMAGE }
 
-  const hash = sha256Hex(buffer)
+  const hash = hashImage(buffer, metadata.isReoriented)
   const fileKey = buildFileKey(hash)
   const image = await db.transaction(async (tx) => {
     await lockImageHash(hash, tx)
@@ -123,11 +125,21 @@ function isAllowedMime(mime: string): mime is AllowedMimeType {
   return ALLOWED_MIME_TYPES.includes(mime as AllowedMimeType)
 }
 
-async function readMetadata(buffer: Buffer): Promise<{ width: number; height: number } | null> {
+interface UprightMetadata {
+  width: number
+  height: number
+  isReoriented: boolean
+}
+
+async function readMetadata(buffer: Buffer): Promise<UprightMetadata | null> {
   try {
-    const metadata = await sharp(buffer).metadata()
-    if (!metadata.width || !metadata.height) return null
-    return { width: metadata.width, height: metadata.height }
+    const { width, height, autoOrient, orientation } = await sharp(buffer).metadata()
+    if (!width || !height) return null
+    return {
+      width: autoOrient.width,
+      height: autoOrient.height,
+      isReoriented: (orientation ?? UPRIGHT_EXIF_ORIENTATION) !== UPRIGHT_EXIF_ORIENTATION,
+    }
   } catch (error: unknown) {
     logger.warn({ error }, 'sharp metadata read failed')
     return null
@@ -144,8 +156,12 @@ async function decodesFully(buffer: Buffer): Promise<boolean> {
   }
 }
 
-function sha256Hex(buffer: Buffer): string {
-  return createHash('sha256').update(buffer).digest('hex')
+// Variants already on disk are never rewritten, and those of photos uploaded before the EXIF
+// orientation was applied are sideways: a reoriented photo gets its own hash so it never reuses them.
+function hashImage(buffer: Buffer, isReoriented: boolean): string {
+  const hash = createHash('sha256').update(buffer)
+  if (isReoriented) hash.update(REORIENTED_HASH_SUFFIX)
+  return hash.digest('hex')
 }
 
 async function writeAllVariants(buffer: Buffer, fileKey: string): Promise<void> {
@@ -158,7 +174,7 @@ async function writeVariant(buffer: Buffer, fileKey: string, width: number): Pro
   const outputPath = buildVariantPath(fileKey, width)
   if (await fileExists(outputPath)) return
   await mkdir(dirname(outputPath), { recursive: true })
-  await sharp(buffer)
+  await sharp(buffer, { autoOrient: true })
     .resize({ width, withoutEnlargement: true })
     .webp({ quality: WEBP_QUALITY })
     .toFile(outputPath)

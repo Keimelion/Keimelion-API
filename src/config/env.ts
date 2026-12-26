@@ -55,7 +55,7 @@ const baseEnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.enum(NODE_ENV_VALUES).default(NodeEnvs.DEVELOPMENT),
   CORS_ORIGINS: z.string().default('http://localhost:3001'),
-  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(1000),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().default('7d'),
@@ -96,11 +96,6 @@ const baseEnvSchema = z.object({
       'AMAZON_ASSOCIATE_TAG must only contain letters, digits, _ or -',
     )
     .optional(),
-  INSPIRATION_OWNER_USER_ID: z
-    .guid('INSPIRATION_OWNER_USER_ID must be a user uuid')
-    .or(z.literal(''))
-    .optional()
-    .transform((value) => (value === undefined || value === '' ? null : value)),
 })
 
 const envSchema = baseEnvSchema

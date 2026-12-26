@@ -9,14 +9,16 @@ const TOKEN_PARAMETER = 'token'
 export const WebAppPaths = {
   VERIFY_EMAIL: '/auth/verify-email',
   RESET_PASSWORD: '/auth/reset-password',
+  CONFIRM_EMAIL_CHANGE: '/auth/confirm-email-change',
   ACCEPT_LIST_INVITE: '/invites/accept',
 } as const
 
 type WebAppPath = (typeof WebAppPaths)[keyof typeof WebAppPaths]
 
-// Pages of the web app linked from the reservation emails
+// Pages of the web app linked from the emails, without a token
 export const WebAppPages = {
   SIGNUP: '/auth/signup',
+  FORGOT_PASSWORD: '/auth/forgot-password',
   EMAIL_PREFERENCES: '/profile/emails',
 } as const
 

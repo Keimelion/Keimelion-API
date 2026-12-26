@@ -59,7 +59,11 @@ curl http://localhost:3000/health
 
 ## Project structure
 
+npm workspace: the API is the root package, and [`packages/sdk`](./packages/sdk) holds
+`@keimelion/sdk`, the API contract (schemas, enums, HTTP client) published on npm for the other apps.
+
 ```
+packages/sdk/            # @keimelion/sdk
 src/
 ├── config/              # Environment variable validation (Zod)
 ├── db/
@@ -87,6 +91,7 @@ npm run dev           # Development server (hot reload)
 npm run build         # Compile TypeScript
 npm run lint          # ESLint
 npm run format        # Prettier
+npm run sdk:watch     # Recompile packages/sdk on change, next to `npm run dev`
 
 npm run db:generate   # Generate migrations from schema
 npm run db:migrate    # Apply pending migrations
@@ -184,6 +189,7 @@ The API bootstraps a small in-process scheduler (`src/cron/`) that runs lightwei
 | Expired list invite cleanup        | `25 * * * *` — hourly at :25  | —                                        | Expires pending invites past their expiry, deletes declined / revoked invites 30 days after their resolution                                               |
 | Expired email verify token cleanup | `35 * * * *` — hourly at :35  | —                                        | Clears expired email verification token hashes                                                                                                             |
 | Hard-delete inactive users         | `40 * * * *` — hourly at :40  | `USER_HARD_DELETE_GRACE_DAYS` (30 d)     | Purges soft-deleted and 24-month-inactive users                                                                                                            |
+| Expired email change cleanup       | `50 * * * *` — hourly at :50  | —                                        | Deletes the email change requests that were not confirmed in time                                                                                          |
 | Trending scores                    | `55 * * * *` — hourly at :55  | —                                        | Replaces `item_trending_scores` with each catalog item's score from its reservations and list adds over the last 7 and 30 days                             |
 | Affiliate URL generation           | `*/15 * * * *` — every 15 min | `AMAZON_ASSOCIATE_TAG`                   | Fills `item_sources.affiliate_url` for sources of affiliated shops whose strategy builds links; without `AMAZON_ASSOCIATE_TAG` no Amazon link is generated |
 | Mark inactive users                | `0 3 * * *` — daily at 03:00  | —                                        | Moves active accounts with no activity for 12 months to the inactive status                                                                                |
@@ -244,6 +250,10 @@ To recompute right away instead of waiting for the hourly run, e.g. right after 
 ```bash
 npm run trending:compute
 ```
+
+## Inspiration lists
+
+`GET /v1/public/inspiration-lists` returns the public lists an admin published (`isInspiration`, `PATCH /v1/admin/lists/:id`) whose owner is active. Only a list owned by a `creator` can be published, and an account that leaves the `creator` role has its lists unpublished. The Keimêlion account is a creator like the others.
 
 ---
 

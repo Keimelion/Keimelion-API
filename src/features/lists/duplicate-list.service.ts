@@ -1,21 +1,16 @@
-import { ErrorCode, HttpStatus, ListVisibilities } from '@keimelion/sdk/enums'
+import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
 import type { Locale } from '@keimelion/sdk/enums'
 import { MAX_LIST_TITLE_LENGTH } from '@keimelion/sdk/schemas'
 import type { ListsDuplicateRequestParsed } from '@keimelion/sdk/schemas'
 import { findListWithOwner } from '../../db/entities/lists/lists.repository.js'
 import { replaceListTags } from '../../db/entities/list-tags/list-tags.repository.js'
 import { serviceError } from '../../shared/utils/response.js'
-import {
-  hasActiveOwner,
-  isInspirationList,
-  isListContributor,
-  toListDetail,
-} from '../../shared/types/list.js'
+import { isInspirationList, isListContributor, toListDetail } from '../../shared/types/list.js'
 import { buildCollaboratorsForList } from './collaborators.mapper.js'
 import { insertOwnedList } from './lists.service.js'
 import { findListItemsToDuplicate, insertListItems } from './lists.repository.js'
 import type { User } from '../../db/entities/users/users.schema.js'
-import type { ListDetail, ListRowWithOwner } from '../../shared/types/list.js'
+import type { ListDetail } from '../../shared/types/list.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type { DuplicableListItem, InsertListItem } from './lists.repository.js'
 
@@ -34,8 +29,7 @@ export async function duplicateUserList(
   if (!source) return serviceError(ErrorCode.NOT_FOUND)
 
   const isCallerList = isListContributor(source.listUsers, user.id)
-  if (!isCallerList && !isDuplicableInspirationList(source))
-    return serviceError(ErrorCode.NOT_FOUND)
+  if (!isCallerList && !isInspirationList(source)) return serviceError(ErrorCode.NOT_FOUND)
 
   const sourceItems = await findListItemsToDuplicate(source.id)
   const tagIds = source.listTags.map((link) => link.tagId)
@@ -60,12 +54,6 @@ export async function duplicateUserList(
     data: { list: toListDetail(created, await buildCollaboratorsForList(created)) },
     httpStatus: HttpStatus.CREATED,
   }
-}
-
-function isDuplicableInspirationList(list: ListRowWithOwner): boolean {
-  if (list.visibility !== ListVisibilities.PUBLIC) return false
-  if (!isInspirationList(list.listUsers)) return false
-  return hasActiveOwner(list.listUsers)
 }
 
 // A copy of the caller's own list gets a "(copy)" suffix; an inspiration list becomes theirs under its own title.

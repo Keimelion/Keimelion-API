@@ -38,17 +38,28 @@ export function buildStatusAfterActivity(): SQL<UserStatus> {
 interface StatusOnActionInput {
   activatesAccount?: boolean
   verifiesEmail?: boolean
+  liftsBan?: boolean
+  inactiveBefore?: Date
 }
 
 // Verifying an email or setting a password is an account activity: lastActiveAt is bumped in the
-// same statement, so the inactive status cannot apply. The status is computed from the row as it
-// stands at write time, never from an earlier read, so a concurrent ban or soft delete is kept.
+// same statement, so the inactive status cannot apply. An action taken on the user's behalf (an
+// admin verifying the email or lifting a ban) leaves lastActiveAt alone and passes inactiveBefore instead. The
+// status is computed from the row as it stands at write time, never from an earlier read, so a
+// concurrent ban or soft delete is kept.
 export function buildStatusOnAction(input: StatusOnActionInput): SQL<UserStatus> {
+  const bannedBranch = input.liftsBan
+    ? sql.empty()
+    : sql` WHEN ${users.bannedAt} IS NOT NULL THEN ${UserStatuses.BANNED}::user_status`
   const invitedBranch = input.activatesAccount
     ? sql.empty()
     : sql` WHEN ${users.activatedAt} IS NULL THEN ${UserStatuses.INVITED}::user_status`
   const unverifiedBranch = input.verifiesEmail
     ? sql.empty()
     : sql` WHEN ${users.emailVerifiedAt} IS NULL THEN ${UserStatuses.UNVERIFIED}::user_status`
-  return sql<UserStatus>`CASE WHEN ${users.deletedAt} IS NOT NULL THEN ${UserStatuses.PENDING_DELETION}::user_status WHEN ${users.bannedAt} IS NOT NULL THEN ${UserStatuses.BANNED}::user_status${invitedBranch}${unverifiedBranch} ELSE ${UserStatuses.ACTIVE}::user_status END`
+  const inactiveBranch =
+    input.inactiveBefore === undefined
+      ? sql.empty()
+      : sql` WHEN COALESCE(${users.lastActiveAt}, ${users.createdAt}) < ${input.inactiveBefore.toISOString()}::timestamptz THEN ${UserStatuses.INACTIVE}::user_status`
+  return sql<UserStatus>`CASE WHEN ${users.deletedAt} IS NOT NULL THEN ${UserStatuses.PENDING_DELETION}::user_status${bannedBranch}${invitedBranch}${unverifiedBranch}${inactiveBranch} ELSE ${UserStatuses.ACTIVE}::user_status END`
 }

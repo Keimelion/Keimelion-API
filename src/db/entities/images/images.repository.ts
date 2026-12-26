@@ -3,6 +3,7 @@ import { and, eq, inArray, lt, notExists, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { db } from '../../client.js'
 import { images } from './images.schema.js'
+import { lists } from '../lists/lists.schema.js'
 import { items } from '../items/items.schema.js'
 import { users } from '../users/users.schema.js'
 import { reports } from '../reports/reports.schema.js'
@@ -65,6 +66,7 @@ export async function deleteUnreferencedImages(createdBefore: Date): Promise<num
         notExists(
           db.select({ id: users.id }).from(users).where(eq(users.avatarImageId, images.id)),
         ),
+        notExists(db.select({ id: lists.id }).from(lists).where(eq(lists.coverImageId, images.id))),
         isNotEvidenceOfPendingReport(),
       ),
     )

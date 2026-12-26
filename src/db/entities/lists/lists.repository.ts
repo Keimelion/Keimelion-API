@@ -1,11 +1,12 @@
 import type { DbTransaction } from '../../client.js'
-import { asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
 import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { LIST_SORT_FIELDS } from '@keimelion/sdk/schemas'
 import { db } from '../../client.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { listUsers } from '../list-users/list-users.schema.js'
+import { selectListIdsOwnedBy } from '../list-users/list-users.repository.js'
 import {
   LIST_ITEM_WITH_ITEM,
   LIST_ITEMS_DISPLAY_ORDER,
@@ -20,6 +21,7 @@ import type { List } from './lists.schema.js'
 // via `findOwnerUser`. Viewers are left out: they are never shown to the members, and a popular
 // list would load all of them.
 export const LIST_WITH_OWNER = {
+  coverImage: true,
   listUsers: {
     where: inArray(listUsers.role, [...CONTRIBUTOR_ROLE_VALUES]),
     orderBy: [asc(listUsers.createdAt)],
@@ -79,7 +81,15 @@ export type InsertList = Pick<
 export type UpdateListFields = Partial<
   Pick<
     typeof lists.$inferInsert,
-    'title' | 'description' | 'occasionTypeId' | 'eventDate' | 'visibility'
+    | 'title'
+    | 'description'
+    | 'occasionTypeId'
+    | 'eventDate'
+    | 'visibility'
+    | 'personalNote'
+    | 'isInspiration'
+    | 'language'
+    | 'coverImageId'
   >
 >
 
@@ -88,6 +98,7 @@ interface ListUpdateInputFields {
   description?: string | null | undefined
   occasionTypeId?: string | null | undefined
   eventDate?: string | null | undefined
+  personalNote?: string | null | undefined
 }
 
 export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFields {
@@ -96,6 +107,7 @@ export function buildListUpdatePatch(input: ListUpdateInputFields): UpdateListFi
     description: input.description,
     occasionTypeId: input.occasionTypeId,
     eventDate: input.eventDate,
+    personalNote: input.personalNote,
   })
 }
 
@@ -131,4 +143,12 @@ export async function deleteList(id: string): Promise<List | undefined> {
 // ends. NO KEY UPDATE: the FK checks of rows inserted under the list (KEY SHARE) are not blocked.
 export async function lockList(id: string, tx: DbTransaction): Promise<void> {
   await tx.select({ id: lists.id }).from(lists).where(eq(lists.id, id)).for('no key update')
+}
+
+// An inspiration list must be owned by a creator: an account leaving the role unpublishes its lists.
+export async function unpublishListsOwnedBy(userId: string, tx: DbTransaction): Promise<void> {
+  await tx
+    .update(lists)
+    .set({ isInspiration: false })
+    .where(and(eq(lists.isInspiration, true), inArray(lists.id, selectListIdsOwnedBy(userId))))
 }

@@ -18,6 +18,13 @@ export const multipartBoolSchema = z
   .enum(['true', 'false', '1', '0', 'yes', 'no'])
   .transform((raw) => raw === 'true' || raw === '1' || raw === 'yes')
 
+// A form field cannot carry null: an empty one clears the value.
+export function multipartNullableSchema<Inner extends ZodType>(
+  inner: Inner,
+): z.ZodPreprocess<Inner> {
+  return z.preprocess((raw) => (raw === '' ? null : raw), inner)
+}
+
 export function multipartJsonSchema<Inner extends ZodType>(
   inner: Inner,
 ): z.ZodPipe<z.ZodPipe<z.ZodString, z.ZodTransform<unknown, string>>, Inner> {

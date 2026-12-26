@@ -614,7 +614,7 @@ Rules:
 
 ```typescript
 // ✅ — the SDK defines the enum; array derived from object to avoid duplication
-// Keimelion-SDK: src/enums/user-role.ts
+// packages/sdk/src/enums/user-role.ts
 export const UserRoles = {
   USER: 'user',
   MODERATOR: 'moderator',
@@ -636,14 +636,15 @@ export const userRoleEnum = pgEnum('user_role', USER_ROLE_VALUES)
 
 ## API contract — `@keimelion/sdk`
 
-`@keimelion/sdk` (repo `Keimelion-SDK`, public on npmjs) is the **single source of truth for the API contract**: request / response Zod schemas, `ErrorCode`, `HttpStatus`, domain enums, shared primitives (pagination, password, username, slug, url, currency, sort) and refine / error message constants.
+`@keimelion/sdk` (`packages/sdk`, public on npmjs) is the **single source of truth for the API contract**: request / response Zod schemas, `ErrorCode`, `HttpStatus`, domain enums, shared primitives (pagination, password, username, slug, url, currency, sort) and refine / error message constants.
 
-- **SDK first, then the API** — any change to a request or response shape (new field, renamed field, new enum value, new error code) needs a paired SDK PR, merged and **released first**; the API PR then bumps `@keimelion/sdk` and adapts the endpoint
+- **SDK and API in one PR** — any change to a request or response shape (new field, renamed field, new enum value, new error code) changes `packages/sdk` and the endpoint together. The API has no SDK version to bump; the other apps move to the published version in their own PR
 - **Mappers are typed on SDK output types** — `toUserDetail(row): UserDetailParsed`; the API-side name (`UserDetail`) is an alias of the SDK type, never a hand-written interface, so a missing / renamed field fails `tsc`
 - **Contract assertion in tests** — each happy path parses the body with the SDK response schema: `const body = loginResponseSchema.parse(await response.json())`
 - **Wire format** — response schemas strip unknown keys (additive fields are non-breaking), timestamps are ISO strings decoded into `Date` by a codec (mappers keep returning `Date`), Postgres `numeric` columns are strings
 - **Never declare internal columns** in an SDK schema (password / token hashes, internal tokens): the package and repo are public
-- **Local dev** — `npx yalc link @keimelion/sdk` (never `yalc add`); `.yalc/` and `yalc.lock` are gitignored and the husky `pre-commit` hook rejects a staged `yalc.lock` or a `file:.yalc` dependency. `npm ci` restores the registry version
+- **One version** — the SDK is published with the version of the root `package.json`; the `0.0.0` of `packages/sdk/package.json` is a placeholder, never edit it
+- **Local dev** — the API reads the compiled SDK (`packages/sdk/dist`), compiled by `npm install` and before `dev`, `build`, `lint`, `typecheck` and `test`. Run `npm run sdk:watch` next to `npm run dev` while editing the SDK
 
 ---
 

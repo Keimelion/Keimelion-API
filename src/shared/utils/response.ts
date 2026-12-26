@@ -28,9 +28,10 @@ import {
   RESERVATION_REQUIRES_RESERVER_NAME_MESSAGE,
   RESERVATION_INCONSISTENT_INTENT_MESSAGE,
   INSPIRATION_LIST_NOT_RESERVABLE_MESSAGE,
+  INSPIRATION_CREATOR_ONLY_MESSAGE,
+  INSPIRATION_LIST_HAS_RESERVATIONS_MESSAGE,
   REPORT_TARGET_NOT_FOUND_MESSAGE,
   REPORT_NOT_FOUND_MESSAGE,
-  STAFF_INVITATION_NOT_STAFF_ACCOUNT_MESSAGE,
   STAFF_INVITATION_NOT_PENDING_MESSAGE,
 } from '@keimelion/sdk/schemas'
 import type { ServiceResult } from '../types/service.js'
@@ -88,6 +89,14 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.INTERNAL_SERVER_ERROR,
     message: 'Account could not be updated',
   },
+  USER_BAN_FAILED: {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    message: 'Account could not be banned',
+  },
+  USER_UNBAN_FAILED: {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    message: 'Account could not be unbanned',
+  },
   ACCOUNT_DELETION_FAILED: {
     status: HttpStatus.INTERNAL_SERVER_ERROR,
     message: 'Account could not be deleted',
@@ -99,6 +108,10 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
   INVALID_RESET_TOKEN: {
     status: HttpStatus.BAD_REQUEST,
     message: 'Invalid or expired password reset token',
+  },
+  INVALID_EMAIL_CHANGE_TOKEN: {
+    status: HttpStatus.BAD_REQUEST,
+    message: 'Invalid or expired email change token',
   },
   INVALID_REFRESH_TOKEN: {
     status: HttpStatus.UNAUTHORIZED,
@@ -177,15 +190,19 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.CONFLICT,
     message: INSPIRATION_LIST_NOT_RESERVABLE_MESSAGE,
   },
+  INSPIRATION_CREATOR_ONLY: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message: INSPIRATION_CREATOR_ONLY_MESSAGE,
+  },
+  INSPIRATION_LIST_HAS_RESERVATIONS: {
+    status: HttpStatus.CONFLICT,
+    message: INSPIRATION_LIST_HAS_RESERVATIONS_MESSAGE,
+  },
   REPORT_TARGET_NOT_FOUND: {
     status: HttpStatus.NOT_FOUND,
     message: REPORT_TARGET_NOT_FOUND_MESSAGE,
   },
   REPORT_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: REPORT_NOT_FOUND_MESSAGE },
-  STAFF_INVITATION_NOT_STAFF_ACCOUNT: {
-    status: HttpStatus.UNPROCESSABLE_ENTITY,
-    message: STAFF_INVITATION_NOT_STAFF_ACCOUNT_MESSAGE,
-  },
   STAFF_INVITATION_NOT_PENDING: {
     status: HttpStatus.CONFLICT,
     message: STAFF_INVITATION_NOT_PENDING_MESSAGE,

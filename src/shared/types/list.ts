@@ -4,7 +4,6 @@ import type { ListTagWithTag } from '../../db/entities/list-tags/list-tags.schem
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
 import type { OccasionTypeRowWithTranslations } from './occasion-type.js'
-import { env } from '../../config/env.js'
 import { CONTRIBUTOR_ROLE_VALUES, ListUserRoles, ListVisibilities } from '@keimelion/sdk/enums'
 import type { ListUserRole, Locale } from '@keimelion/sdk/enums'
 import { isActiveAccount, toUserDetail } from './user.js'
@@ -38,6 +37,7 @@ export interface ListUserWithUser extends ListUser {
 export interface ListRowWithOwner extends List {
   listUsers: ListUserWithUser[]
   listTags: ListTagWithTag[]
+  coverImage: Image | null
 }
 
 interface ListMembership<TUser> {
@@ -59,10 +59,31 @@ export function isListOwner(
   return listUsers.some((member) => member.userId === userId && member.role === ListUserRoles.OWNER)
 }
 
-export function isInspirationList(listUsers: readonly ListMembership<unknown>[]): boolean {
-  const inspirationOwnerUserId = env.INSPIRATION_OWNER_USER_ID
-  if (inspirationOwnerUserId === null) return false
-  return isListOwner(listUsers, inspirationOwnerUserId)
+// The language of a published list whose creator has no account locale. Deliberately not
+// DEFAULT_LOCALE.
+export const INSPIRATION_LIST_FALLBACK_LANGUAGE: Locale = 'fr'
+
+interface InspirationCandidate<TUser extends AccountState> extends Pick<
+  List,
+  'visibility' | 'isInspiration'
+> {
+  listUsers: readonly ListMembership<TUser | null>[]
+}
+
+// Mirrors the SQL of findInspirationLists: a public list an admin published, whose owner is active.
+// Only a creator's list can be published, and leaving the creator role unpublishes the lists.
+export function isInspirationList(list: InspirationCandidate<AccountState>): boolean {
+  return (
+    list.visibility === ListVisibilities.PUBLIC &&
+    list.isInspiration &&
+    hasActiveOwner(list.listUsers)
+  )
+}
+
+export function findInspirationCreator<TUser extends AccountState>(
+  list: InspirationCandidate<TUser>,
+): TUser | null {
+  return isInspirationList(list) ? findOwnerUser(list.listUsers) : null
 }
 
 // The owner and the editors always see their list. Anyone else, viewers included, sees it only while it is public and its owner's
@@ -115,6 +136,10 @@ export function toListDetailWithoutCollaborators(
     visibility: row.visibility,
     occasionTypeId: row.occasionTypeId ?? null,
     eventDate: row.eventDate,
+    personalNote: row.personalNote ?? null,
+    isInspiration: row.isInspiration,
+    language: row.language ?? null,
+    coverImage: row.coverImage ? toImageDetail(row.coverImage) : null,
     owner: ownerUser ? toListMemberUser(ownerUser) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     createdAt: row.createdAt,
@@ -154,18 +179,24 @@ export interface PublicListRow extends List {
   listItems: PublicListItemRow[]
 }
 
-interface InspirationListItemRow {
-  id: string
-  item: { id: string; image: Image | null }
+export interface InspirationOwnerRow extends PublicUserRow, AccountState {}
+
+interface InspirationListUserRow {
+  userId: string
+  role: ListUserRole
+  user: InspirationOwnerRow | null
 }
 
 export interface InspirationListRow extends List {
   occasionType: OccasionTypeRowWithTranslations | null
-  listItems: InspirationListItemRow[]
+  coverImage: Image | null
+  listItems: { id: string }[]
+  listUsers: InspirationListUserRow[]
 }
 
 export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicListDetail {
   const ownerUser = findOwnerUser(row.listUsers)
+  const creator = findInspirationCreator(row)
   return {
     id: row.id,
     title: row.title,
@@ -173,8 +204,11 @@ export function toPublicListDetail(row: PublicListRow, locale: Locale): PublicLi
     description: row.description ?? null,
     occasionTypeId: row.occasionTypeId ?? null,
     eventDate: row.eventDate,
-    isInspiration: isInspirationList(row.listUsers),
+    personalNote: row.personalNote ?? null,
+    isInspiration: row.isInspiration,
+    language: row.language ?? null,
     owner: ownerUser ? toPublicUserDetail(ownerUser) : null,
+    creator: creator ? toPublicUserDetail(creator) : null,
     tags: row.listTags.map((link) => toTagPublic(link.tag)),
     items: row.listItems.map((listItem) => toPublicListItem(listItem, locale)),
     createdAt: row.createdAt,

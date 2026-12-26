@@ -42,7 +42,7 @@ export async function listViewedLists(
 export async function recordViewedList(userId: string, slug: string): Promise<ServiceResult<null>> {
   const list = await findListWithOwnerBySlug(slug)
   if (!list || !isListVisibleTo(list, userId)) return serviceError(ErrorCode.NOT_FOUND)
-  if (isListContributor(list.listUsers, userId) || isInspirationList(list.listUsers)) {
+  if (isListContributor(list.listUsers, userId) || isInspirationList(list)) {
     return { data: null, httpStatus: HttpStatus.NO_CONTENT }
   }
 

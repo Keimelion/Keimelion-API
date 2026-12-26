@@ -16,7 +16,7 @@ export async function deleteExpiredAccessTokens(): Promise<number> {
   return deleted.length
 }
 
-export async function deleteAllUserTokens(userId: string, tx?: DbTransaction): Promise<void> {
+export async function deleteAllUserAccessTokens(userId: string, tx?: DbTransaction): Promise<void> {
   const client = tx ?? db
   await client.delete(accessTokens).where(eq(accessTokens.userId, userId))
 }

@@ -1,38 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { SQL } from 'drizzle-orm'
-import { PgDialect } from 'drizzle-orm/pg-core'
-import { db } from '../../client.js'
+import { eq } from 'drizzle-orm'
 import type { DbTransaction } from '../../client.js'
+import { users } from './users.schema.js'
 import { userDeletionAudit } from '../user-deletion-audit/user-deletion-audit.schema.js'
-import {
-  clearExpiredEmailVerifyTokens,
-  insertDeletionAudit,
-  recordHardDeletionAudit,
-} from './users.repository.js'
+import { insertDeletionAudit, lockUser, recordHardDeletionAudit } from './users.repository.js'
 
-describe('clearExpiredEmailVerifyTokens', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+describe('lockUser', () => {
+  function buildLockTx(rows: { id: string }[]) {
+    const forSpy = vi.fn((_strength: string) => Promise.resolve(rows))
+    const tx = { select: () => ({ from: () => ({ where: () => ({ for: forSpy }) }) }) }
+    return { tx: tx as unknown as DbTransaction, forSpy }
+  }
+
+  it('resolves the id of the locked account, without blocking the foreign key checks', async () => {
+    const { tx, forSpy } = buildLockTx([{ id: 'user-1' }])
+
+    await expect(lockUser(eq(users.id, 'user-1'), tx)).resolves.toBe('user-1')
+
+    expect(forSpy).toHaveBeenCalledExactlyOnceWith('no key update')
   })
 
-  it('nulls the token and expiry of every row whose token expired before now and returns the count', async () => {
-    const now = new Date('2026-06-01T00:00:00.000Z')
-    const whereSpy = vi.fn().mockReturnValueOnce({
-      returning: vi.fn().mockResolvedValueOnce([{ id: 'user-1' }, { id: 'user-2' }]),
-    })
-    const setSpy = vi.fn().mockReturnValueOnce({ where: whereSpy })
-    vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as never)
+  it('resolves null when no account matches the condition', async () => {
+    const { tx } = buildLockTx([])
 
-    const clearedCount = await clearExpiredEmailVerifyTokens(now)
-
-    const where = new PgDialect().sqlToQuery(whereSpy.mock.calls[0]?.[0] as SQL)
-    expect(clearedCount).toBe(2)
-    expect(setSpy).toHaveBeenCalledExactlyOnceWith({
-      emailVerifyTokenHash: null,
-      emailVerifyTokenExpiresAt: null,
-    })
-    expect(where.sql).toBe('"users"."email_verify_token_expires_at" < $1')
-    expect(where.params).toEqual([now.toISOString()])
+    await expect(lockUser(eq(users.id, 'user-1'), tx)).resolves.toBeNull()
   })
 })
 

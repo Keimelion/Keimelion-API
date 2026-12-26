@@ -137,6 +137,40 @@ describe('buildStatusOnAction', () => {
     ])
   })
 
+  it('ranks the inactive status before active when the action leaves lastActiveAt alone', () => {
+    const inactiveBefore = computeInactivityThreshold(NOW)
+    const query = dialect.sqlToQuery(buildStatusOnAction({ verifiesEmail: true, inactiveBefore }))
+
+    expect(query.sql).toBe(
+      'CASE WHEN "users"."deleted_at" IS NOT NULL THEN $1::user_status WHEN "users"."banned_at" IS NOT NULL THEN $2::user_status WHEN "users"."activated_at" IS NULL THEN $3::user_status WHEN COALESCE("users"."last_active_at", "users"."created_at") < $4::timestamptz THEN $5::user_status ELSE $6::user_status END',
+    )
+    expect(query.params).toEqual([
+      UserStatuses.PENDING_DELETION,
+      UserStatuses.BANNED,
+      UserStatuses.INVITED,
+      inactiveBefore.toISOString(),
+      UserStatuses.INACTIVE,
+      UserStatuses.ACTIVE,
+    ])
+  })
+
+  it('lifts a ban: every other status keeps its rank, the inactive one included', () => {
+    const inactiveBefore = computeInactivityThreshold(NOW)
+    const query = dialect.sqlToQuery(buildStatusOnAction({ liftsBan: true, inactiveBefore }))
+
+    expect(query.sql).toBe(
+      'CASE WHEN "users"."deleted_at" IS NOT NULL THEN $1::user_status WHEN "users"."activated_at" IS NULL THEN $2::user_status WHEN "users"."email_verified_at" IS NULL THEN $3::user_status WHEN COALESCE("users"."last_active_at", "users"."created_at") < $4::timestamptz THEN $5::user_status ELSE $6::user_status END',
+    )
+    expect(query.params).toEqual([
+      UserStatuses.PENDING_DELETION,
+      UserStatuses.INVITED,
+      UserStatuses.UNVERIFIED,
+      inactiveBefore.toISOString(),
+      UserStatuses.INACTIVE,
+      UserStatuses.ACTIVE,
+    ])
+  })
+
   it('agrees with computeUserStatus on every account once the action and the activity are applied', () => {
     const combinations = buildAllFieldCombinations()
     const expectedOnActivation = (fields: UserStatusFields): UserStatus =>

@@ -1,24 +1,60 @@
 name: Release
 
-# main only moves through release PRs (dev → main, merge commit): CI → semantic-release.
-# The production deploy starts when this workflow is green (deploy.yml).
+# main only moves through release PRs (dev → main, merge commit): CI → semantic-release → npm
+# publish of packages/sdk, which shares the version of the API. The production deploy starts when
+# this workflow is green (deploy.yml).
+# dev: CI → SDK prerelease on the npm `dev` dist-tag, only when packages/sdk changed. Same file as
+# main because npm Trusted Publishing is bound to this workflow filename.
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
 
 jobs:
   ci:
-    uses: Keimelion/Keimelion-Infra/.github/workflows/node-ci.yml@v0.6.4
+    uses: Keimelion/Keimelion-Infra/.github/workflows/node-ci.yml@v0.8.0
 
   release:
     needs: ci
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
       issues: write
       pull-requests: write
-    uses: Keimelion/Keimelion-Infra/.github/workflows/release.yml@v0.6.4
+    uses: Keimelion/Keimelion-Infra/.github/workflows/release.yml@v0.8.0
     secrets: inherit
+
+  # Production image, pulled by the deploy that starts once this workflow is green.
+  image:
+    needs: release
+    permissions:
+      contents: read
+      packages: write
+    uses: Keimelion/Keimelion-Infra/.github/workflows/docker-publish.yml@v0.9.0
+    with:
+      version: ${{ needs.release.outputs.version }}
+
+  npm-publish:
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: Keimelion/Keimelion-Infra/.github/workflows/npm-publish.yml@v0.8.0
+    with:
+      version: ${{ needs.release.outputs.version }}
+      package-dir: packages/sdk
+    secrets: inherit
+
+  publish-dev:
+    needs: ci
+    if: github.ref == 'refs/heads/dev'
+    permissions:
+      contents: read
+      id-token: write
+    uses: Keimelion/Keimelion-Infra/.github/workflows/npm-publish-dev.yml@v0.8.0
+    with:
+      package-dir: packages/sdk
