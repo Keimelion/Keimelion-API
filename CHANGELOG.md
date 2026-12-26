@@ -1,3 +1,29 @@
+## [2.0.0](https://github.com/Keimelion/Keimelion-API/compare/v1.0.0...v2.0.0) (2026-12-26)
+
+### ⚠ BREAKING CHANGES
+
+* db/entities/users move link tokens out, drop first and last name (KEI-299) ([#237](https://github.com/Keimelion/Keimelion-API/issues/237))
+
+### Features
+
+* /v1/admin/lists admins publish creator lists to inspiration (KEI-286) ([#228](https://github.com/Keimelion/Keimelion-API/issues/228)) ([b3edfd2](https://github.com/Keimelion/Keimelion-API/commit/b3edfd2adaa22b198e4028da62a17a37871731f6))
+* /v1/admin/lists filter on isInspiration and language (KEI-289) ([#230](https://github.com/Keimelion/Keimelion-API/issues/230)) ([7a0959f](https://github.com/Keimelion/Keimelion-API/commit/7a0959fbf044fc513b96dc78695cd2f40bb94d22))
+* /v1/admin/lists language of inspiration lists, copied from the creator (KEI-290) ([#229](https://github.com/Keimelion/Keimelion-API/issues/229)) ([8fcd997](https://github.com/Keimelion/Keimelion-API/commit/8fcd9973b974b742600466f5c6b708b5997844a0))
+* /v1/items filter by budget and shop (KEI-259) ([#235](https://github.com/Keimelion/Keimelion-API/issues/235)) ([44ef3ff](https://github.com/Keimelion/Keimelion-API/commit/44ef3ff3e4d52a5f829f69602ac21f6d116baf87))
+* /v1/lists dedicated cover image on inspiration lists (KEI-295) ([#233](https://github.com/Keimelion/Keimelion-API/issues/233)) ([8018e6a](https://github.com/Keimelion/Keimelion-API/commit/8018e6a69ce19d932b15941bcc661af351886098))
+* /v1/users/me change the account email, revoke sessions on new password (KEI-30) ([#236](https://github.com/Keimelion/Keimelion-API/issues/236)) ([ccc53d1](https://github.com/Keimelion/Keimelion-API/commit/ccc53d1496973d6541915936f290aa588a3b22a1))
+* admin creates users of any role and verifies a user email ([#223](https://github.com/Keimelion/Keimelion-API/issues/223)) ([ebb1167](https://github.com/Keimelion/Keimelion-API/commit/ebb116792bbd6c4bb6b126961df46ab98a37e406)), references [Keimelion/Keimelion-SDK#86](https://github.com/Keimelion/Keimelion-SDK/issues/86)
+* admins and moderators ban and unban users (KEI-24) ([#226](https://github.com/Keimelion/Keimelion-API/issues/226)) ([38d2a26](https://github.com/Keimelion/Keimelion-API/commit/38d2a26107319db9b17c8ffd763d39afff9b23a7))
+* packages/sdk export catalog field limits, cap the list description (KEI-162) ([#238](https://github.com/Keimelion/Keimelion-API/issues/238)) ([5f2ca5f](https://github.com/Keimelion/Keimelion-API/commit/5f2ca5f52deea730efdc96cf48c5ee2f6e0e4e97))
+
+### Bug Fixes
+
+* uploads apply the EXIF orientation of photos (KEI-294) ([#232](https://github.com/Keimelion/Keimelion-API/issues/232)) ([2f85a06](https://github.com/Keimelion/Keimelion-API/commit/2f85a06207673cb3bc6d96d9f6c43a1d97b4ba4e))
+
+### Code Refactoring
+
+* db/entities/users move link tokens out, drop first and last name (KEI-299) ([#237](https://github.com/Keimelion/Keimelion-API/issues/237)) ([d1e1f6f](https://github.com/Keimelion/Keimelion-API/commit/d1e1f6f25cb7cff4501627c91df3a60cca792569))
+
 ## [1.0.0](https://github.com/Keimelion/Keimelion-API/compare/v0.2.0...v1.0.0) (2026-12-19)
 
 ### ⚠ BREAKING CHANGES
