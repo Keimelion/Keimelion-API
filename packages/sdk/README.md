@@ -1,6 +1,6 @@
 # @keimelion/sdk
 
-Official TypeScript SDK for the [Keimelion](https://keimelion.com) API.
+Official TypeScript SDK for the [Keimelion](https://keimelion.app) API.
 
 It is the **single source of truth for the API contract**: request and response Zod schemas,
 enums, error codes and a typed `fetch`-based HTTP client. The API itself imports its contract
@@ -38,7 +38,7 @@ import { ApiError, createClient } from '@keimelion/sdk/client'
 import { ErrorCode } from '@keimelion/sdk/enums'
 
 const client = createClient({
-  baseUrl: 'https://api.keimelion.com',
+  baseUrl: 'https://api.keimelion.app',
   getToken: async () => (await storage.get('accessToken')) ?? null,
   // fetch: customFetch, // optional, defaults to globalThis.fetch
   // timeoutMs: 10_000, // optional, defaults to 30 s; null disables it
