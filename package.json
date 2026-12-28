@@ -51,7 +51,7 @@
     "drizzle-orm": "^0.45.2",
     "file-type": "^22.4.0",
     "hono": "^4.13.23",
-    "hono-rate-limiter": "^0.5.4",
+    "hono-rate-limiter": "^0.5.5",
     "jose": "^6.3.1",
     "pino": "^10.3.1",
     "postgres": "^4.3.0",
