@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { USERNAME_MAX_LENGTH, usernameSchema } from '@keimelion/sdk/schemas'
-import { buildUsernameCandidates } from './google-username.js'
+import { buildUsernameCandidates } from './oauth-username.js'
 
 describe('buildUsernameCandidates', () => {
   it('tries the first name, then the first name with four digits, then no username', () => {

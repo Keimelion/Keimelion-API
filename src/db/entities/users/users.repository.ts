@@ -53,13 +53,6 @@ export function findUserByIdWithAvatar(id: string): Promise<UserRowWithAvatar | 
   })
 }
 
-export function findUserByGoogleId(googleId: string): Promise<UserRowWithAvatar | undefined> {
-  return db.query.users.findFirst({
-    where: eq(users.googleId, googleId),
-    with: { avatarImage: true },
-  })
-}
-
 // Locks the account matching the condition until the transaction ends and resolves its id, or null.
 // The condition is checked on the locked row, so it still holds for the writes that follow. NO KEY
 // UPDATE: the FK checks of rows inserted under the account (KEY SHARE) are not blocked.
@@ -83,7 +76,6 @@ export async function anonymizeUser(
       username: null,
       avatarImageId: null,
       passwordHash: null,
-      googleId: null,
       deletedAt: new Date(),
       userStatus: SOFT_DELETED_STATUS,
     })

@@ -54,7 +54,6 @@ const VALID_USER = {
   username: 'testuser',
   passwordHash: '$2a$04$somevalidhashvalue.thatislong.enoughfortest',
   authProvider: 'email' as const,
-  googleId: null,
   role: 'user' as const,
   avatarImageId: null,
   cgvAcceptedAt: new Date('2024-01-01'),

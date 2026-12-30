@@ -1,6 +1,6 @@
 export * from './extension-code.js'
 export * from './forgot-password.js'
-export * from './google-login.js'
+export * from './oauth-login.js'
 export * from './login.js'
 export * from './logout.js'
 export * from './refresh.js'

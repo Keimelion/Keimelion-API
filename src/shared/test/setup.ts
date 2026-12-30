@@ -100,6 +100,7 @@ const applyDbMockDefaults = (db: Record<string, unknown>): void => {
     'images',
     'reservations',
     'reservationDigests',
+    'oauthAccounts',
     'reports',
     'itemContributions',
   ]
@@ -129,6 +130,10 @@ vi.mock('../../db/client.js', () => {
       },
       userTokens: {
         findFirst: vi.fn(),
+      },
+      oauthAccounts: {
+        findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       occasionTypes: {
         findMany: vi.fn(),

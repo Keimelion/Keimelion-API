@@ -3,9 +3,10 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import type { CryptoKey, JWK } from 'jose'
 import type { SQL } from 'drizzle-orm'
 import { ErrorCode } from '@keimelion/sdk/enums'
-import { googleLoginResponseSchema } from '@keimelion/sdk/schemas'
+import { oauthLoginResponseSchema } from '@keimelion/sdk/schemas'
 import { env } from '../../../config/env.js'
 import { db } from '../../../db/client.js'
+import { oauthAccounts } from '../../../db/entities/oauth-accounts/oauth-accounts.schema.js'
 import type { User } from '../../../db/entities/users/users.schema.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { makeAdminUser } from '../../../shared/test/fixtures/users.js'
@@ -34,7 +35,6 @@ const GOOGLE_USER = makeAdminUser({
   username: 'Zoé',
   passwordHash: null,
   authProvider: 'google',
-  googleId: GOOGLE_ID,
   role: 'user',
 })
 
@@ -72,24 +72,28 @@ async function mockGoogleAccount(claims: Record<string, unknown> = {}): Promise<
   mockIdToken(await signIdToken(claims))
 }
 
-function postGoogleLogin(body: unknown = LOGIN_INPUT, language = 'en'): Promise<Response> {
-  return apiRequest('/v1/auth/oauth/google', {
+function postOauthLogin(body: unknown = LOGIN_INPUT, provider = 'google'): Promise<Response> {
+  return apiRequest(`/v1/auth/oauth/${provider}`, {
     method: 'POST',
     body,
-    headers: { 'Accept-Language': language },
+    headers: { 'Accept-Language': 'en' },
   })
 }
 
 function mockStoredAccount(overrides: Partial<User> = {}): void {
-  vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
-    ...GOOGLE_USER,
-    ...overrides,
-    avatarImage: null,
+  vi.mocked(db.query.oauthAccounts.findFirst).mockResolvedValueOnce({
+    user: { ...GOOGLE_USER, ...overrides, avatarImage: null },
   } as never)
 }
 
 function mockAccountInsert(): ReturnType<typeof vi.fn> {
   const valuesSpy = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([GOOGLE_USER]) })
+  vi.mocked(db.insert).mockReturnValueOnce({ values: valuesSpy } as never)
+  return valuesSpy
+}
+
+function mockOauthAccountInsert(): ReturnType<typeof vi.fn> {
+  const valuesSpy = vi.fn().mockResolvedValue([])
   vi.mocked(db.insert).mockReturnValueOnce({ values: valuesSpy } as never)
   return valuesSpy
 }
@@ -116,7 +120,7 @@ async function expectError(response: Response, status: number, code: ErrorCode):
   expect(response.status).toBe(status)
 }
 
-describe('POST /v1/auth/oauth/google', () => {
+describe('POST /v1/auth/oauth/:provider', () => {
   beforeAll(async () => {
     const { privateKey, publicKey } = await generateKeyPair('RS256')
     googleKey = privateKey
@@ -141,7 +145,7 @@ describe('POST /v1/auth/oauth/google', () => {
     await mockGoogleAccount()
     mockStoredAccount()
 
-    await postGoogleLogin()
+    await postOauthLogin()
 
     expect(Object.fromEntries(googleTokenEndpoint.mock.calls[0]?.[0] ?? [])).toEqual({
       grant_type: 'authorization_code',
@@ -157,17 +161,17 @@ describe('POST /v1/auth/oauth/google', () => {
     it('creates a verified account without password, named after the first name only', async () => {
       await mockGoogleAccount()
       const valuesSpy = mockAccountInsert()
+      const oauthAccountValuesSpy = mockOauthAccountInsert()
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
-      const body = googleLoginResponseSchema.parse(await response.json())
+      const body = oauthLoginResponseSchema.parse(await response.json())
       expect(response.status).toBe(200)
       expect(body.isNewAccount).toBe(true)
       expect(body.user).toMatchObject({ email: 'zoe@gmail.com', authProvider: 'google' })
       expect(body.accessToken).not.toBe('')
       expect(body.refreshToken).not.toBe('')
       expect(valuesSpy).toHaveBeenCalledExactlyOnceWith({
-        googleId: GOOGLE_ID,
         email: 'zoe@gmail.com',
         username: 'Zoé',
         locale: 'en',
@@ -177,13 +181,19 @@ describe('POST /v1/auth/oauth/google', () => {
         activatedAt: expect.any(Date) as Date,
         userStatus: 'active',
       })
+      expect(vi.mocked(db.insert).mock.calls[1]?.[0]).toBe(oauthAccounts)
+      expect(oauthAccountValuesSpy).toHaveBeenCalledExactlyOnceWith({
+        userId: GOOGLE_USER.id,
+        provider: 'google',
+        providerAccountId: GOOGLE_ID,
+      })
     })
 
     it('commits the account and its session together', async () => {
       await mockGoogleAccount()
       vi.mocked(db.transaction).mockRejectedValueOnce(new Error('connection lost'))
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       expect(response.status).toBe(500)
       expect(db.transaction).toHaveBeenCalledOnce()
@@ -193,7 +203,7 @@ describe('POST /v1/auth/oauth/google', () => {
       await mockGoogleAccount()
       mockAccountRefusedBy('users_email_lower_unique')
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       await expectError(response, 409, ErrorCode.OAUTH_EMAIL_TAKEN)
       expect(db.update).not.toHaveBeenCalled()
@@ -207,7 +217,7 @@ describe('POST /v1/auth/oauth/google', () => {
         mockAccountInsert(),
       ]
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       expect(response.status).toBe(200)
       expect(attempts.map(readInsertedUsername)).toEqual([
@@ -222,7 +232,7 @@ describe('POST /v1/auth/oauth/google', () => {
       async (emailVerified) => {
         await mockGoogleAccount({ email_verified: emailVerified })
 
-        const response = await postGoogleLogin()
+        const response = await postOauthLogin()
 
         await expectError(response, 403, ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
         expect(db.insert).not.toHaveBeenCalled()
@@ -251,9 +261,9 @@ describe('POST /v1/auth/oauth/google', () => {
       const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) })
       vi.mocked(db.update).mockReturnValue({ set: setSpy } as never)
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
-      const body = googleLoginResponseSchema.parse(await response.json())
+      const body = oauthLoginResponseSchema.parse(await response.json())
       const requestedUrl = vi.mocked(downloadPublicImage).mock.calls[0]?.[0]
       expect(requestedUrl?.href).toBe('https://lh3.googleusercontent.com/a/picture=s400-c')
       expect(processOptionalImage).toHaveBeenCalledWith(picture, GOOGLE_USER.id)
@@ -279,9 +289,9 @@ describe('POST /v1/auth/oauth/google', () => {
       mockAccountInsert()
       breakImport()
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
-      const body = googleLoginResponseSchema.parse(await response.json())
+      const body = oauthLoginResponseSchema.parse(await response.json())
       expect(response.status).toBe(200)
       expect(body.user.avatar).toBeNull()
     })
@@ -292,13 +302,13 @@ describe('POST /v1/auth/oauth/google', () => {
       await mockGoogleAccount({ email: 'new-address@gmail.com', email_verified: false })
       mockStoredAccount()
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
-      const body = googleLoginResponseSchema.parse(await response.json())
-      const { where } = vi.mocked(db.query.users.findFirst).mock.calls[0]?.[0] as { where: SQL }
-      expect(renderSql(where)).toMatchObject({
-        sql: '"users"."google_id" = $1',
-        params: [GOOGLE_ID],
+      const body = oauthLoginResponseSchema.parse(await response.json())
+      const lookup = vi.mocked(db.query.oauthAccounts.findFirst).mock.calls[0]?.[0]
+      expect(renderSql(lookup?.where as SQL)).toMatchObject({
+        sql: '("oauth_accounts"."provider" = $1 and "oauth_accounts"."provider_account_id" = $2)',
+        params: ['google', GOOGLE_ID],
       })
       expect(response.status).toBe(200)
       expect(body.isNewAccount).toBe(false)
@@ -313,7 +323,7 @@ describe('POST /v1/auth/oauth/google', () => {
       await mockGoogleAccount()
       mockStoredAccount(overrides)
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       await expectError(response, status, code)
       expect(db.insert).not.toHaveBeenCalled()
@@ -329,7 +339,7 @@ describe('POST /v1/auth/oauth/google', () => {
         ),
       )
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       await expectError(response, 400, ErrorCode.INVALID_OAUTH_CODE)
     })
@@ -346,11 +356,11 @@ describe('POST /v1/auth/oauth/google', () => {
       const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined)
       googleTokenEndpoint.mockImplementation(answer)
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       const logs = JSON.stringify(errorSpy.mock.calls)
       await expectError(response, 502, ErrorCode.OAUTH_PROVIDER_UNAVAILABLE)
-      expect(logs).toContain('auth_google_unavailable')
+      expect(logs).toMatch(/auth_google_exchange_failed|auth_oauth_provider_unavailable/)
       expect(logs).not.toMatch(/secret|4\/0Ab_code|vvvv/)
     })
 
@@ -361,10 +371,10 @@ describe('POST /v1/auth/oauth/google', () => {
       vi.spyOn(logger, 'error').mockImplementation(() => undefined)
       mockIdToken(await signIdToken({}, options))
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       await expectError(response, 502, ErrorCode.OAUTH_PROVIDER_UNAVAILABLE)
-      expect(db.query.users.findFirst).not.toHaveBeenCalled()
+      expect(db.query.oauthAccounts.findFirst).not.toHaveBeenCalled()
     })
 
     it('never trusts an ID token signed with another key', async () => {
@@ -372,15 +382,21 @@ describe('POST /v1/auth/oauth/google', () => {
       const { privateKey } = await generateKeyPair('RS256')
       mockIdToken(await signIdToken({}, { key: privateKey }))
 
-      const response = await postGoogleLogin()
+      const response = await postOauthLogin()
 
       await expectError(response, 502, ErrorCode.OAUTH_PROVIDER_UNAVAILABLE)
-      expect(db.query.users.findFirst).not.toHaveBeenCalled()
+      expect(db.query.oauthAccounts.findFirst).not.toHaveBeenCalled()
     })
   })
 
+  it('answers 422 for a provider it does not know', async () => {
+    const response = await postOauthLogin(LOGIN_INPUT, 'myspace')
+
+    await expectError(response, 422, ErrorCode.UNPROCESSABLE_ENTITY)
+  })
+
   it('answers 422 for a malformed body, without calling Google', async () => {
-    const response = await postGoogleLogin({ code: LOGIN_INPUT.code, codeVerifier: 'too-short' })
+    const response = await postOauthLogin({ code: LOGIN_INPUT.code, codeVerifier: 'too-short' })
 
     await expectError(response, 422, ErrorCode.UNPROCESSABLE_ENTITY)
     expect(googleTokenEndpoint).not.toHaveBeenCalled()
@@ -390,7 +406,7 @@ describe('POST /v1/auth/oauth/google', () => {
     const configuredClientId = env.GOOGLE_CLIENT_ID
     env.GOOGLE_CLIENT_ID = ''
 
-    const response = await postGoogleLogin()
+    const response = await postOauthLogin()
 
     env.GOOGLE_CLIENT_ID = configuredClientId
     await expectError(response, 404, ErrorCode.NOT_FOUND)

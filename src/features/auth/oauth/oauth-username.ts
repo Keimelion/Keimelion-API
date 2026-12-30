@@ -7,9 +7,9 @@ const SUFFIX_LENGTH = 4
 const FORBIDDEN_CHARACTERS = /[^\p{L}\p{M}\p{N}_-]+/gu
 const EDGE_DASHES = /^-+|-+$/g
 
-// Usernames to try in turn for a new Google account: the first name, the first name with random digits
-// when it is taken, then none. The username is public on shared lists, so the family name never enters
-// it; the user can change it in their profile.
+// Usernames to try in turn for a new account: the first name given by the provider, the first name with
+// random digits when it is taken, then none. The username is public on shared lists, so the family name
+// never enters it; the user can change it in their profile.
 export function buildUsernameCandidates(firstName: string | null): (string | null)[] {
   const username = toUsername(firstName ?? '')
   if (username === null) return [null]

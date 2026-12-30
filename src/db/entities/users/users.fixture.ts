@@ -50,7 +50,6 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       username: 'googleuser',
       passwordHash: null,
       authProvider: 'google' as const,
-      googleId: '100000000000000000001',
       role: 'user' as const,
       cgvAcceptedAt: new Date('2025-09-20T16:30:00Z'),
       activatedAt: new Date('2025-09-20T16:30:00Z'),

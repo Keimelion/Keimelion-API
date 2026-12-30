@@ -35,8 +35,6 @@ export const users = pgTable(
     username: varchar('username', { length: 100 }).unique(),
     passwordHash: text('password_hash'),
     authProvider: authProviderEnum('auth_provider').notNull(),
-    // Google's stable account id (the `sub` claim): the email of a Google account can change
-    googleId: varchar('google_id', { length: 255 }).unique(),
     role: userRoleEnum('role').notNull().default('user'),
     userStatus: userStatusEnum('user_status').notNull(),
     avatarImageId: uuid('avatar_image_id').references((): AnyPgColumn => images.id, {

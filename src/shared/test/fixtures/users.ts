@@ -16,7 +16,6 @@ export const ADMIN_USER_FIXTURE: User = {
   username: 'adminuser',
   passwordHash: 'hashed',
   authProvider: 'email',
-  googleId: null,
   role: 'admin',
   avatarImageId: null,
   cgvAcceptedAt: new Date('2024-01-01'),
