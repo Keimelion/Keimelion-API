@@ -62,7 +62,7 @@ See `.claude/coding-standards.md` for the full coding standards (early return, n
 
 ### External sign-in (OAuth)
 
-`POST /v1/auth/oauth/:provider` runs the same flow for every provider (`src/features/auth/external/`). Only `providers/<provider>.ts` knows the service: it trades the code for an `ExternalIdentity`. The account, username, picture and session are shared code, and the external accounts of a user live in `external_accounts`, never in a column of `users`.
+`POST /v1/auth/oauth/:provider` runs the same flow for every provider (`src/features/auth/external/`). Only `providers/<provider>.ts` knows the service: it trades the code for an `ExternalIdentity`. The account, username, picture and session are shared code, and the external accounts of a user live in `external_accounts`, never in a column of `users`. An account is only created when the request says that the visitor accepted the terms (`acceptsTerms`): without it, an unknown one is a 404 `OAUTH_ACCOUNT_NOT_FOUND`.
 
 To add a provider:
 

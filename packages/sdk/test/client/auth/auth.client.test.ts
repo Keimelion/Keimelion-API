@@ -38,7 +38,7 @@ describe('client.auth', () => {
   })
 
   it('loginWithProvider posts the code to the provider route without any token and tells a new account apart', async () => {
-    const input = { code: '4/0Ab_code', codeVerifier: 'v'.repeat(43) }
+    const input = { code: '4/0Ab_code', codeVerifier: 'v'.repeat(43), acceptsTerms: true }
     const { fetch, calls } = mockFetchResponse(
       jsonResponse({
         accessToken: 'a1',

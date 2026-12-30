@@ -14,7 +14,7 @@ import { readErrorName } from '../../../shared/utils/error.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { downloadPublicImage } from '../../../shared/utils/public-image.js'
 import { serviceError } from '../../../shared/utils/response.js'
-import { insertExternalUser } from '../../users/users.repository.js'
+import { findUserByEmail, insertExternalUser } from '../../users/users.repository.js'
 import {
   adoptBrowserLocale,
   createAccountWithSession,
@@ -39,6 +39,9 @@ export async function loginWithProvider(
 
   const user = await findUserByExternalAccount(identity)
   if (user !== null) return openExistingAccount(user, browserLocale)
+
+  if (!identity.isEmailVerified) return serviceError(ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
+  if (!input.acceptsTerms) return serviceError(await explainMissingAccount(identity.email))
   return registerExternalUser(identity, browserLocale ?? EMAIL_DEFAULT_LOCALE)
 }
 
@@ -58,12 +61,16 @@ async function openExistingAccount(
   }
 }
 
+// The provider vouches for the email, so its owner may learn that a Keimelion account uses it.
+async function explainMissingAccount(email: string): Promise<ErrorCode> {
+  const emailOwner = await findUserByEmail(email)
+  return emailOwner === undefined ? ErrorCode.OAUTH_ACCOUNT_NOT_FOUND : ErrorCode.OAUTH_EMAIL_TAKEN
+}
+
 async function registerExternalUser(
   identity: ExternalIdentity,
   locale: Locale,
 ): Promise<ServiceResult<ExternalLoginResponseParsed>> {
-  if (!identity.isEmailVerified) return serviceError(ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
-
   const registration = await createExternalUser(identity, locale)
   if ('errorCode' in registration) return serviceError(registration.errorCode)
 

@@ -27,7 +27,7 @@ const KEYS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
 const KEY_ID = 'google-key-1'
 const GOOGLE_ID = '10769150350006150715113082367'
 const PICTURE_URL = 'https://lh3.googleusercontent.com/a/picture=s96-c'
-const LOGIN_INPUT = { code: '4/0Ab_code', codeVerifier: 'v'.repeat(43) }
+const LOGIN_INPUT = { code: '4/0Ab_code', codeVerifier: 'v'.repeat(43), acceptsTerms: true }
 
 const GOOGLE_USER = makeAdminUser({
   id: '00000000-0000-0000-0000-000000000042',
@@ -297,6 +297,38 @@ describe('POST /v1/auth/oauth/:provider', () => {
     })
   })
 
+  describe('first sign-in from a page that does not show the terms', () => {
+    const inputWithoutTerms = { ...LOGIN_INPUT, acceptsTerms: false }
+
+    it('creates nothing and says that no account is linked yet', async () => {
+      await mockGoogleAccount()
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+
+      const response = await postExternalLogin(inputWithoutTerms)
+
+      await expectError(response, 404, ErrorCode.OAUTH_ACCOUNT_NOT_FOUND)
+      expect(db.insert).not.toHaveBeenCalled()
+    })
+
+    it('says that another account uses the email', async () => {
+      await mockGoogleAccount()
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(GOOGLE_USER)
+
+      const response = await postExternalLogin(inputWithoutTerms)
+
+      await expectError(response, 409, ErrorCode.OAUTH_EMAIL_TAKEN)
+    })
+
+    it('says nothing about an email Google has not verified', async () => {
+      await mockGoogleAccount({ email_verified: false })
+
+      const response = await postExternalLogin(inputWithoutTerms)
+
+      await expectError(response, 403, ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
+      expect(db.query.users.findFirst).not.toHaveBeenCalled()
+    })
+  })
+
   describe('returning account', () => {
     it('is found by its Google id, whatever its current Google email', async () => {
       await mockGoogleAccount({ email: 'new-address@gmail.com', email_verified: false })
@@ -396,7 +428,7 @@ describe('POST /v1/auth/oauth/:provider', () => {
   })
 
   it('answers 422 for a malformed body, without calling Google', async () => {
-    const response = await postExternalLogin({ code: LOGIN_INPUT.code, codeVerifier: 'too-short' })
+    const response = await postExternalLogin({ ...LOGIN_INPUT, codeVerifier: 'too-short' })
 
     await expectError(response, 422, ErrorCode.UNPROCESSABLE_ENTITY)
     expect(googleTokenEndpoint).not.toHaveBeenCalled()

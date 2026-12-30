@@ -212,20 +212,30 @@ describe('externalLoginRequestSchema', () => {
   const CODE_VERIFIER = 'Aa0-._~'.padEnd(43, 'x')
 
   it('accepts a code with a PKCE verifier of 43 to 128 characters', () => {
-    const shortest = { code: CODE, codeVerifier: CODE_VERIFIER }
-    const longest = { code: CODE, codeVerifier: 'x'.repeat(128) }
+    const shortest = { code: CODE, codeVerifier: CODE_VERIFIER, acceptsTerms: false }
+    const longest = { code: CODE, codeVerifier: 'x'.repeat(128), acceptsTerms: true }
 
     expect(externalLoginRequestSchema.parse(shortest)).toEqual(shortest)
     expect(externalLoginRequestSchema.parse(longest)).toEqual(longest)
   })
 
   it.each([
-    { code: '', codeVerifier: CODE_VERIFIER },
-    { code: 'x'.repeat(AUTHORIZATION_CODE_MAX_LENGTH + 1), codeVerifier: CODE_VERIFIER },
-    { code: CODE, codeVerifier: 'x'.repeat(42) },
-    { code: CODE, codeVerifier: 'x'.repeat(129) },
-    { code: CODE, codeVerifier: `${CODE_VERIFIER}+` },
-    { code: CODE, codeVerifier: CODE_VERIFIER, redirectUri: 'https://example.com' },
+    { code: CODE, codeVerifier: CODE_VERIFIER },
+    { code: '', codeVerifier: CODE_VERIFIER, acceptsTerms: true },
+    {
+      code: 'x'.repeat(AUTHORIZATION_CODE_MAX_LENGTH + 1),
+      codeVerifier: CODE_VERIFIER,
+      acceptsTerms: true,
+    },
+    { code: CODE, codeVerifier: 'x'.repeat(42), acceptsTerms: true },
+    { code: CODE, codeVerifier: 'x'.repeat(129), acceptsTerms: true },
+    { code: CODE, codeVerifier: `${CODE_VERIFIER}+`, acceptsTerms: true },
+    {
+      code: CODE,
+      codeVerifier: CODE_VERIFIER,
+      acceptsTerms: true,
+      redirectUri: 'https://example.com',
+    },
     { code: CODE },
   ])('refuses %o', (body) => {
     expect(externalLoginRequestSchema.safeParse(body).success).toBe(false)

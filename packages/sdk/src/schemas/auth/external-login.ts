@@ -10,9 +10,11 @@ const PKCE_CODE_VERIFIER_MESSAGE =
 
 // POST /v1/auth/oauth/:provider, public. The web app sends the visitor to the provider with a PKCE
 // challenge, and the provider sends them back to /auth/<provider>/callback with this single-use code.
+// acceptsTerms: they started from a page that shows the terms. Without it, no account is ever created.
 export const externalLoginRequestSchema = z.strictObject({
   code: z.string().min(1).max(AUTHORIZATION_CODE_MAX_LENGTH),
   codeVerifier: z.string().regex(PKCE_CODE_VERIFIER_REGEX, PKCE_CODE_VERIFIER_MESSAGE),
+  acceptsTerms: z.boolean(),
 })
 
 export type ExternalLoginRequestInput = z.input<typeof externalLoginRequestSchema>

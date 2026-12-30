@@ -125,6 +125,10 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.BAD_REQUEST,
     message: 'Invalid, used or expired sign-in code',
   },
+  OAUTH_ACCOUNT_NOT_FOUND: {
+    status: HttpStatus.NOT_FOUND,
+    message: 'No account is linked to this sign-in provider yet: accept the terms to create one',
+  },
   OAUTH_EMAIL_NOT_VERIFIED: {
     status: HttpStatus.FORBIDDEN,
     message: 'The sign-in provider has not verified this email address',
