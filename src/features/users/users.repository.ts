@@ -77,6 +77,33 @@ export async function insertUser(
   return user
 }
 
+export interface NewGoogleUserInput {
+  googleId: string
+  email: string
+  username: string | null
+  locale: Locale
+}
+
+// Google vouches for the email: the account starts verified, without the grace period of a signup.
+export async function insertGoogleUser(
+  input: NewGoogleUserInput,
+  tx: DbTransaction,
+): Promise<User | undefined> {
+  const now = new Date()
+  const [user] = await tx
+    .insert(users)
+    .values({
+      ...input,
+      authProvider: 'google',
+      cgvAcceptedAt: now,
+      emailVerifiedAt: now,
+      activatedAt: now,
+      userStatus: UserStatuses.ACTIVE,
+    })
+    .returning()
+  return user
+}
+
 // Only an active, unverified account whose current token was issued before `lastIssuedBefore` gets the
 // new token, which invalidates the previous link. The issue date is derived from the expiry
 // (expiresAt - TTL). Concurrent requests queue on the account row: only the first one is served.

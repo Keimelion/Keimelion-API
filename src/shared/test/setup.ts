@@ -19,6 +19,8 @@ vi.mock('../../config/env.js', () => ({
     LANDING_URL: 'https://keimelion.test',
     WEB_APP_URL: 'https://app.keimelion.test',
     BACKOFFICE_URL: 'https://backoffice.keimelion.test',
+    GOOGLE_CLIENT_ID: 'google-client-id',
+    GOOGLE_CLIENT_SECRET: 'google-client-secret',
     EMAIL_API_KEY: undefined,
     EMAIL_FROM: undefined,
     EMAIL_PROVIDER: DEFAULT_MAIL_PROVIDER,

@@ -35,6 +35,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     username: null,
     passwordHash: null,
     authProvider: 'email',
+    googleId: null,
     role: 'user',
     avatarImageId: null,
     cgvAcceptedAt: null,

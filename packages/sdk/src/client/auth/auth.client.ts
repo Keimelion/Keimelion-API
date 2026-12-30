@@ -1,6 +1,11 @@
 import { HttpMethod } from '../../enums/http.js'
 import { loginResponseSchema } from '../../schemas/auth/login.js'
 import type { LoginRequestInput, LoginResponseParsed } from '../../schemas/auth/login.js'
+import { googleLoginResponseSchema } from '../../schemas/auth/google-login.js'
+import type {
+  GoogleLoginRequestInput,
+  GoogleLoginResponseParsed,
+} from '../../schemas/auth/google-login.js'
 import { refreshResponseSchema } from '../../schemas/auth/refresh.js'
 import type { RefreshRequestInput, RefreshResponseParsed } from '../../schemas/auth/refresh.js'
 import { logoutResponseSchema } from '../../schemas/auth/logout.js'
@@ -47,6 +52,7 @@ export interface AuthClient {
     input: ResendVerificationRequestInput,
   ): Promise<ResendVerificationResponseParsed>
   login(input: LoginRequestInput): Promise<LoginResponseParsed>
+  loginWithGoogle(input: GoogleLoginRequestInput): Promise<GoogleLoginResponseParsed>
   refresh(input: RefreshRequestInput): Promise<RefreshResponseParsed>
   logout(input?: LogoutRequestInput): Promise<LogoutResponseParsed>
   createExtensionCode(): Promise<ExtensionCodeCreateResponseParsed>
@@ -90,6 +96,14 @@ export function createAuthClient(http: HttpClient): AuthClient {
         body: input,
         auth: RequestAuthMode.NONE,
         responseSchema: loginResponseSchema,
+      }),
+    loginWithGoogle: (input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: AuthPaths.LOGIN_WITH_GOOGLE,
+        body: input,
+        auth: RequestAuthMode.NONE,
+        responseSchema: googleLoginResponseSchema,
       }),
     refresh: (input) =>
       http.request({

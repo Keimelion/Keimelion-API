@@ -121,6 +121,22 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.BAD_REQUEST,
     message: 'Invalid, used or expired extension code',
   },
+  INVALID_OAUTH_CODE: {
+    status: HttpStatus.BAD_REQUEST,
+    message: 'Invalid, used or expired sign-in code',
+  },
+  OAUTH_EMAIL_NOT_VERIFIED: {
+    status: HttpStatus.FORBIDDEN,
+    message: 'The sign-in provider has not verified this email address',
+  },
+  OAUTH_EMAIL_TAKEN: {
+    status: HttpStatus.CONFLICT,
+    message: 'An account already uses this email address: sign in with its password',
+  },
+  OAUTH_PROVIDER_UNAVAILABLE: {
+    status: HttpStatus.BAD_GATEWAY,
+    message: 'The sign-in provider could not be reached',
+  },
   INVALID_CREDENTIALS: { status: HttpStatus.BAD_REQUEST, message: 'Current password is incorrect' },
   INVALID_OPERATION: {
     status: HttpStatus.BAD_REQUEST,

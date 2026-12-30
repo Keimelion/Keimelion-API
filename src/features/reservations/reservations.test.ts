@@ -41,6 +41,7 @@ const AUTH_USER = {
   username: 'reserver',
   passwordHash: 'hashed',
   authProvider: 'email' as const,
+  googleId: null,
   role: 'user' as const,
   avatarImageId: null,
   cgvAcceptedAt: new Date('2024-01-01'),

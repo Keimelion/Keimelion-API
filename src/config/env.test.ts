@@ -102,6 +102,37 @@ describe('env mail settings', () => {
   })
 })
 
+describe('env Google sign-in', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error(EXIT_ERROR)
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ['both credentials', { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' }],
+    ['no credentials', { GOOGLE_CLIENT_ID: NO_VALUE, GOOGLE_CLIENT_SECRET: NO_VALUE }],
+  ])('boots with %s', async (_label, settings) => {
+    await expect(loadEnv(settings)).resolves.toBeUndefined()
+  })
+
+  it.each([
+    { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: NO_VALUE },
+    { GOOGLE_CLIENT_ID: NO_VALUE, GOOGLE_CLIENT_SECRET: 'secret' },
+  ])('refuses to boot with only one of them (%o)', async (settings) => {
+    await expect(loadEnv(settings)).rejects.toThrow(EXIT_ERROR)
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('GOOGLE_CLIENT_SECRET'))
+  })
+})
+
 describe('env EMAIL_VERIFICATION_GRACE_DAYS', () => {
   beforeEach(() => {
     vi.resetModules()

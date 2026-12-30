@@ -113,6 +113,13 @@ const client = createClient({
   answering until it expires, with `alreadyVerified: true`; an expired, unknown or replaced link
   throws a 400 `BAD_REQUEST`. Compare `userId` with the stored user before resuming a stored
   session: the link may belong to another account than the one signed in on the device.
+- `client.auth.loginWithGoogle({ code, codeVerifier })` trades the code Google hands to the web app
+  (`WEB_APP_URL/auth/google/callback`, PKCE `S256`, scope `openid email profile`) for a session shaped
+  as a login, plus `isNewAccount`: `true` when this first sign-in created the account. It throws a 400
+  `INVALID_OAUTH_CODE` (used or expired code), a 403 `OAUTH_EMAIL_NOT_VERIFIED` (Google has not
+  verified the email), a 409 `OAUTH_EMAIL_TAKEN` (another account uses the email: accounts are never
+  merged), a 502 `OAUTH_PROVIDER_UNAVAILABLE` (Google failed, retry), or a 404 `NOT_FOUND` when the
+  API has no Google credentials.
 - `client.auth.createExtensionCode()` (signed in) answers a single-use `code` valid
   `EXTENSION_CODE_TTL_SECONDS`, and `client.auth.exchangeExtensionCode({ code })` (public) trades
   it for a new session, shaped as a login. This is how the web app signs the browser extension in

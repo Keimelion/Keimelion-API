@@ -35,6 +35,7 @@ const SAFE_USER = {
   username: 'testuser',
   passwordHash: 'hashed',
   authProvider: 'email' as const,
+  googleId: null,
   role: 'user' as const,
   avatarImageId: null,
   cgvAcceptedAt: new Date('2024-01-01'),
@@ -645,6 +646,7 @@ describe('DELETE /v1/users/me', () => {
     expect(setArgs.username).toBeNull()
     expect(setArgs.avatarImageId).toBeNull()
     expect(setArgs.passwordHash).toBeNull()
+    expect(setArgs.googleId).toBeNull()
     expect(tx.delete).toHaveBeenCalledWith(emailChangeRequests)
     expect(setArgs.deletedAt).toBeInstanceOf(Date)
     expect(setArgs.userStatus).toBe('pending_deletion')

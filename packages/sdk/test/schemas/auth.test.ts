@@ -12,6 +12,10 @@ import {
   extensionCodeCreateResponseSchema,
   extensionCodeExchangeRequestSchema,
 } from '../../src/schemas/auth/extension-code.js'
+import {
+  googleLoginRequestSchema,
+  OAUTH_CODE_MAX_LENGTH,
+} from '../../src/schemas/auth/google-login.js'
 import { logoutRequestSchema } from '../../src/schemas/auth/logout.js'
 import { refreshRequestSchema } from '../../src/schemas/auth/refresh.js'
 import {
@@ -200,6 +204,31 @@ describe('extension code schemas', () => {
     expect(
       extensionCodeCreateResponseSchema.parse({ code: CODE, expiresAt: UPDATED_AT_ISO }),
     ).toEqual({ code: CODE, expiresAt: new Date(UPDATED_AT_ISO) })
+  })
+})
+
+describe('googleLoginRequestSchema', () => {
+  const CODE = '4/0Ab_code'
+  const CODE_VERIFIER = 'Aa0-._~'.padEnd(43, 'x')
+
+  it('accepts a code with a PKCE verifier of 43 to 128 characters', () => {
+    const shortest = { code: CODE, codeVerifier: CODE_VERIFIER }
+    const longest = { code: CODE, codeVerifier: 'x'.repeat(128) }
+
+    expect(googleLoginRequestSchema.parse(shortest)).toEqual(shortest)
+    expect(googleLoginRequestSchema.parse(longest)).toEqual(longest)
+  })
+
+  it.each([
+    { code: '', codeVerifier: CODE_VERIFIER },
+    { code: 'x'.repeat(OAUTH_CODE_MAX_LENGTH + 1), codeVerifier: CODE_VERIFIER },
+    { code: CODE, codeVerifier: 'x'.repeat(42) },
+    { code: CODE, codeVerifier: 'x'.repeat(129) },
+    { code: CODE, codeVerifier: `${CODE_VERIFIER}+` },
+    { code: CODE, codeVerifier: CODE_VERIFIER, redirectUri: 'https://example.com' },
+    { code: CODE },
+  ])('refuses %o', (body) => {
+    expect(googleLoginRequestSchema.safeParse(body).success).toBe(false)
   })
 })
 
