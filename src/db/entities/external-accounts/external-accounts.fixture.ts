@@ -1,14 +1,14 @@
 import type { db as Db } from '../../client.js'
-import type { OauthProvider } from '@keimelion/sdk/enums'
-import { oauthAccounts } from './oauth-accounts.schema.js'
+import type { ExternalProvider } from '@keimelion/sdk/enums'
+import { externalAccounts } from './external-accounts.schema.js'
 
-interface OauthAccountFixture {
+interface ExternalAccountFixture {
   userEmail: string
-  provider: OauthProvider
+  provider: ExternalProvider
   providerAccountId: string
 }
 
-const OAUTH_ACCOUNT_FIXTURES: readonly OauthAccountFixture[] = [
+const EXTERNAL_ACCOUNT_FIXTURES: readonly ExternalAccountFixture[] = [
   {
     userEmail: 'google.user@gmail.com',
     provider: 'google',
@@ -16,19 +16,19 @@ const OAUTH_ACCOUNT_FIXTURES: readonly OauthAccountFixture[] = [
   },
 ]
 
-export async function seedOauthAccounts(db: typeof Db): Promise<void> {
+export async function seedExternalAccounts(db: typeof Db): Promise<void> {
   const userRows = await db.query.users.findMany({ columns: { id: true, email: true } })
   const userIdByEmail = new Map(userRows.map((row) => [row.email, row.id]))
 
-  const values = OAUTH_ACCOUNT_FIXTURES.flatMap(({ userEmail, ...account }) => {
+  const values = EXTERNAL_ACCOUNT_FIXTURES.flatMap(({ userEmail, ...account }) => {
     const userId = userIdByEmail.get(userEmail)
     return userId === undefined ? [] : [{ userId, ...account }]
   })
 
   const inserted = await db
-    .insert(oauthAccounts)
+    .insert(externalAccounts)
     .values(values)
     .onConflictDoNothing()
-    .returning({ userId: oauthAccounts.userId })
-  console.log(`  oauth_accounts  ${String(inserted.length)} rows`)
+    .returning({ userId: externalAccounts.userId })
+  console.log(`  external_accounts  ${String(inserted.length)} rows`)
 }

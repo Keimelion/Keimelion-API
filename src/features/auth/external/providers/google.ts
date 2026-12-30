@@ -4,7 +4,7 @@ import { ErrorCode, HttpMethod } from '@keimelion/sdk/enums'
 import { emailSchema } from '@keimelion/sdk/schemas'
 import { env } from '../../../../config/env.js'
 import { logger } from '../../../../shared/utils/logger.js'
-import type { OauthGrant, OauthIdentity, OauthOutcome } from '../oauth.types.js'
+import type { AuthorizationGrant, ExternalIdentity, ProviderOutcome } from '../external.types.js'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const KEYS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
@@ -36,7 +36,9 @@ interface GoogleCredentials {
   clientSecret: string
 }
 
-export async function fetchGoogleIdentity(grant: OauthGrant): Promise<OauthOutcome<OauthIdentity>> {
+export async function fetchGoogleIdentity(
+  grant: AuthorizationGrant,
+): Promise<ProviderOutcome<ExternalIdentity>> {
   const credentials = findCredentials()
   if (credentials === null) return { errorCode: ErrorCode.NOT_FOUND }
 
@@ -51,9 +53,9 @@ function findCredentials(): GoogleCredentials | null {
 }
 
 async function exchangeCode(
-  grant: OauthGrant,
+  grant: AuthorizationGrant,
   credentials: GoogleCredentials,
-): Promise<OauthOutcome<{ idToken: string }>> {
+): Promise<ProviderOutcome<{ idToken: string }>> {
   const response = await fetch(TOKEN_URL, {
     method: HttpMethod.POST,
     body: new URLSearchParams({
@@ -78,7 +80,7 @@ function resolveExchangeError(status: number, googleError: string): ErrorCode {
   return ErrorCode.OAUTH_PROVIDER_UNAVAILABLE
 }
 
-async function readIdentity(idToken: string, clientId: string): Promise<OauthIdentity> {
+async function readIdentity(idToken: string, clientId: string): Promise<ExternalIdentity> {
   const { payload } = await jwtVerify(idToken, signingKeys, { issuer: ISSUERS, audience: clientId })
   const claims = claimsSchema.parse(payload)
   return {

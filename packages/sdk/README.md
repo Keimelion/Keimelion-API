@@ -113,8 +113,8 @@ const client = createClient({
   answering until it expires, with `alreadyVerified: true`; an expired, unknown or replaced link
   throws a 400 `BAD_REQUEST`. Compare `userId` with the stored user before resuming a stored
   session: the link may belong to another account than the one signed in on the device.
-- `client.auth.loginWithOauth(provider, { code, codeVerifier })` signs in with an external service, one of
-  `OAUTH_PROVIDER_VALUES` (`google`). It trades the code the provider hands to the web app
+- `client.auth.loginWithProvider(provider, { code, codeVerifier })` signs in with an external service, one of
+  `EXTERNAL_PROVIDER_VALUES` (`google`). It trades the code the provider hands to the web app
   (`WEB_APP_URL/auth/<provider>/callback`, PKCE `S256`) for a session shaped as a login, plus
   `isNewAccount`: `true` when this first sign-in created the account. It throws a 400
   `INVALID_OAUTH_CODE` (used or expired code), a 403 `OAUTH_EMAIL_NOT_VERIFIED` (the provider has not

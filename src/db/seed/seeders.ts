@@ -2,7 +2,7 @@ import type { db as Db } from '../client.js'
 import { seedOccasionTypes } from '../entities/occasion-types/occasion-types.fixture.js'
 import { seedUsers } from '../entities/users/users.fixture.js'
 import { seedUserTokens } from '../entities/user-tokens/user-tokens.fixture.js'
-import { seedOauthAccounts } from '../entities/oauth-accounts/oauth-accounts.fixture.js'
+import { seedExternalAccounts } from '../entities/external-accounts/external-accounts.fixture.js'
 import { seedCategories } from '../entities/categories/categories.fixture.js'
 import { seedShops } from '../entities/shops/shops.fixture.js'
 import { seedTags } from '../entities/tags/tags.fixture.js'
@@ -28,7 +28,7 @@ export const SEEDERS: readonly Seeder[] = [
   seedOccasionTypes,
   seedUsers,
   seedUserTokens,
-  seedOauthAccounts,
+  seedExternalAccounts,
   seedCategories,
   seedShops,
   seedTags,

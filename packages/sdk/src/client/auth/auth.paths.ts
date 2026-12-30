@@ -3,7 +3,7 @@ export const AuthPaths = {
   VERIFY_EMAIL: '/v1/auth/verify-email',
   RESEND_VERIFICATION: '/v1/auth/resend-verification',
   LOGIN: '/v1/auth/login',
-  LOGIN_WITH_OAUTH: '/v1/auth/oauth/:provider',
+  LOGIN_WITH_PROVIDER: '/v1/auth/oauth/:provider',
   REFRESH: '/v1/auth/refresh',
   LOGOUT: '/v1/auth/logout',
   CREATE_EXTENSION_CODE: '/v1/auth/extension-codes',

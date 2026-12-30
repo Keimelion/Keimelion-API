@@ -25,7 +25,7 @@ import {
 } from '../../db/entities/user-tokens/user-tokens.repository.js'
 import { cancelEmailChangeRequest } from '../../db/entities/email-change-requests/email-change-requests.repository.js'
 import { revokeAllUserSessions } from '../../shared/db/user-sessions.js'
-import { deleteUserOauthAccounts } from '../../db/entities/oauth-accounts/oauth-accounts.repository.js'
+import { deleteUserExternalAccounts } from '../../db/entities/external-accounts/external-accounts.repository.js'
 import { deleteReservationDigestsByUserId } from '../../db/entities/reservation-digests/reservation-digests.repository.js'
 import {
   cleanupReplacedImage,
@@ -46,7 +46,7 @@ import {
   findListUsersForExport,
   findReportsByUser,
   findReservationDigestsForExport,
-  findOauthAccountsForExport,
+  findExternalAccountsForExport,
   findReservationsForExport,
   findTagsCreatedByUser,
 } from './export/rgpd-export.repository.js'
@@ -210,7 +210,7 @@ export async function deleteAccount(
     await cancelEmailChangeRequest(userId, tx)
     await anonymizeUser(tx, userId, anonymizedEmail)
     await deleteUserTokensOfEveryType(userId, tx)
-    await deleteUserOauthAccounts(userId, tx)
+    await deleteUserExternalAccounts(userId, tx)
     await insertDeletionAudit(tx, {
       userId,
       email: originalEmail,
@@ -306,7 +306,7 @@ export async function exportUserData(
     rawFeedback,
     rawReservations,
     rawReservationDigests,
-    rawOauthAccounts,
+    rawExternalAccounts,
     rawReports,
     rawImages,
   ] = await Promise.all([
@@ -322,7 +322,7 @@ export async function exportUserData(
     findFeedbackByUser(userId),
     findReservationsForExport(userId),
     findReservationDigestsForExport(userId),
-    findOauthAccountsForExport(userId),
+    findExternalAccountsForExport(userId),
     findReportsByUser(userId),
     findImagesByUploaderForExport(userId),
   ])
@@ -344,7 +344,7 @@ export async function exportUserData(
       feedback: rawFeedback.map(toFeedbackDetail),
       reservations: rawReservations,
       reservationDigests: rawReservationDigests.map(toExportReservationDigestRow),
-      oauthAccounts: rawOauthAccounts,
+      externalAccounts: rawExternalAccounts,
       reports: rawReports.map(toExportReportRow),
       images: rawImages.map(toImageDetail),
     },

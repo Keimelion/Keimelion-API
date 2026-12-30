@@ -37,7 +37,7 @@ describe('client.auth', () => {
     expect((error as ApiError).code).toBe(ClientErrorCode.INVALID_RESPONSE)
   })
 
-  it('loginWithOauth posts the code to the provider route without any token and tells a new account apart', async () => {
+  it('loginWithProvider posts the code to the provider route without any token and tells a new account apart', async () => {
     const input = { code: '4/0Ab_code', codeVerifier: 'v'.repeat(43) }
     const { fetch, calls } = mockFetchResponse(
       jsonResponse({
@@ -49,7 +49,7 @@ describe('client.auth', () => {
     )
     const client = createClient({ baseUrl: BASE_URL, getToken: () => 'stale', fetch })
 
-    const session = await client.auth.loginWithOauth('google', input)
+    const session = await client.auth.loginWithProvider('google', input)
 
     expect(calls[0]?.url).toBe(`${BASE_URL}/v1/auth/oauth/google`)
     expect(JSON.parse(calls[0]?.init.body as string)).toEqual(input)

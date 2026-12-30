@@ -27,7 +27,7 @@ import { accessTokens } from '../../db/entities/access-tokens/access-tokens.sche
 import { extensionCodes } from '../../db/entities/extension-codes/extension-codes.schema.js'
 import { emailChangeRequests } from '../../db/entities/email-change-requests/email-change-requests.schema.js'
 import { refreshTokens } from '../../db/entities/refresh-tokens/refresh-tokens.schema.js'
-import { oauthAccounts } from '../../db/entities/oauth-accounts/oauth-accounts.schema.js'
+import { externalAccounts } from '../../db/entities/external-accounts/external-accounts.schema.js'
 import { userTokens } from '../../db/entities/user-tokens/user-tokens.schema.js'
 
 const SAFE_USER = {
@@ -674,7 +674,7 @@ describe('DELETE /v1/users/me', () => {
     expect(tx.delete.mock.calls.map(([table]) => table)).toEqual([
       emailChangeRequests,
       userTokens,
-      oauthAccounts,
+      externalAccounts,
       accessTokens,
       refreshTokens,
       extensionCodes,
@@ -682,9 +682,9 @@ describe('DELETE /v1/users/me', () => {
     const deletedLinks = renderSql(tx.deleteWhere.mock.calls[1]?.[0])
     expect(deletedLinks.sql).toBe('"user_tokens"."user_id" = $1')
     expect(deletedLinks.params).toEqual([SAFE_USER.id])
-    const deletedOauthAccounts = renderSql(tx.deleteWhere.mock.calls[2]?.[0])
-    expect(deletedOauthAccounts.sql).toBe('"oauth_accounts"."user_id" = $1')
-    expect(deletedOauthAccounts.params).toEqual([SAFE_USER.id])
+    const deletedExternalAccounts = renderSql(tx.deleteWhere.mock.calls[2]?.[0])
+    expect(deletedExternalAccounts.sql).toBe('"external_accounts"."user_id" = $1')
+    expect(deletedExternalAccounts.params).toEqual([SAFE_USER.id])
   })
 
   it('returns 401 when not authenticated', async () => {
@@ -2754,7 +2754,7 @@ describe('GET /v1/users/me/export — external accounts', () => {
     vi.clearAllMocks()
     vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
     vi.mocked(db.query.users.findFirst).mockResolvedValue(SAFE_USER)
-    vi.mocked(db.query.oauthAccounts.findMany).mockResolvedValue([EXTERNAL_ACCOUNT] as never)
+    vi.mocked(db.query.externalAccounts.findMany).mockResolvedValue([EXTERNAL_ACCOUNT] as never)
   })
 
   it('includes the external accounts of the caller, and only theirs, in the JSON export', async () => {
@@ -2762,20 +2762,20 @@ describe('GET /v1/users/me/export — external accounts', () => {
 
     const response = await apiRequest('/v1/users/me/export?format=json', { token })
 
-    const body = (await response.json()) as { oauthAccounts: Record<string, unknown>[] }
-    const exportQuery = vi.mocked(db.query.oauthAccounts.findMany).mock.calls[0]?.[0]
-    expect(body.oauthAccounts).toEqual([
+    const body = (await response.json()) as { externalAccounts: Record<string, unknown>[] }
+    const exportQuery = vi.mocked(db.query.externalAccounts.findMany).mock.calls[0]?.[0]
+    expect(body.externalAccounts).toEqual([
       { ...EXTERNAL_ACCOUNT, createdAt: EXTERNAL_ACCOUNT.createdAt.toISOString() },
     ])
     expect(renderSql(exportQuery?.where as SQL)).toMatchObject({
-      sql: '"oauth_accounts"."user_id" = $1',
+      sql: '"external_accounts"."user_id" = $1',
       params: [SAFE_USER.id],
     })
   })
 
-  it('registers oauth-accounts.csv with the exact allow-list required by RGPD', async () => {
+  it('registers external-accounts.csv with the exact allow-list required by RGPD', async () => {
     const descriptor = EXPORT_ENTITY_REGISTRY.find(
-      (entry) => entry.filename === 'oauth-accounts.csv',
+      (entry) => entry.filename === 'external-accounts.csv',
     )
 
     expect(descriptor?.columns).toEqual(['provider', 'providerAccountId', 'createdAt'])

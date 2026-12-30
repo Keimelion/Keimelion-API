@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { loginResponseSchema } from './login.js'
 
-export const OAUTH_CODE_MAX_LENGTH = 2048
+export const AUTHORIZATION_CODE_MAX_LENGTH = 2048
 
 // RFC 7636, section 4.1
 const PKCE_CODE_VERIFIER_REGEX = /^[\w.~-]{43,128}$/
@@ -10,18 +10,18 @@ const PKCE_CODE_VERIFIER_MESSAGE =
 
 // POST /v1/auth/oauth/:provider, public. The web app sends the visitor to the provider with a PKCE
 // challenge, and the provider sends them back to /auth/<provider>/callback with this single-use code.
-export const oauthLoginRequestSchema = z.strictObject({
-  code: z.string().min(1).max(OAUTH_CODE_MAX_LENGTH),
+export const externalLoginRequestSchema = z.strictObject({
+  code: z.string().min(1).max(AUTHORIZATION_CODE_MAX_LENGTH),
   codeVerifier: z.string().regex(PKCE_CODE_VERIFIER_REGEX, PKCE_CODE_VERIFIER_MESSAGE),
 })
 
-export type OauthLoginRequestInput = z.input<typeof oauthLoginRequestSchema>
-export type OauthLoginRequestParsed = z.output<typeof oauthLoginRequestSchema>
+export type ExternalLoginRequestInput = z.input<typeof externalLoginRequestSchema>
+export type ExternalLoginRequestParsed = z.output<typeof externalLoginRequestSchema>
 
 // Same session as a login. isNewAccount: this first sign-in created the account.
-export const oauthLoginResponseSchema = loginResponseSchema.extend({
+export const externalLoginResponseSchema = loginResponseSchema.extend({
   isNewAccount: z.boolean(),
 })
 
-export type OauthLoginResponseInput = z.input<typeof oauthLoginResponseSchema>
-export type OauthLoginResponseParsed = z.output<typeof oauthLoginResponseSchema>
+export type ExternalLoginResponseInput = z.input<typeof externalLoginResponseSchema>
+export type ExternalLoginResponseParsed = z.output<typeof externalLoginResponseSchema>

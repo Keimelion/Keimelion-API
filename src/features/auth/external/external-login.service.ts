@@ -1,7 +1,10 @@
 import { ErrorCode, HttpStatus } from '@keimelion/sdk/enums'
-import type { Locale, OauthProvider } from '@keimelion/sdk/enums'
-import type { OauthLoginRequestParsed, OauthLoginResponseParsed } from '@keimelion/sdk/schemas'
-import { findUserByOauthAccount } from '../../../db/entities/oauth-accounts/oauth-accounts.repository.js'
+import type { ExternalProvider, Locale } from '@keimelion/sdk/enums'
+import type {
+  ExternalLoginRequestParsed,
+  ExternalLoginResponseParsed,
+} from '@keimelion/sdk/schemas'
+import { findUserByExternalAccount } from '../../../db/entities/external-accounts/external-accounts.repository.js'
 import type { User } from '../../../db/entities/users/users.schema.js'
 import { EMAIL_DEFAULT_LOCALE } from '../../../shared/mail/mail.locale.js'
 import type { ServiceResult } from '../../../shared/types/service.js'
@@ -11,7 +14,7 @@ import { readErrorName } from '../../../shared/utils/error.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { downloadPublicImage } from '../../../shared/utils/public-image.js'
 import { serviceError } from '../../../shared/utils/response.js'
-import { insertOauthUser } from '../../users/users.repository.js'
+import { insertExternalUser } from '../../users/users.repository.js'
 import {
   adoptBrowserLocale,
   createAccountWithSession,
@@ -20,29 +23,29 @@ import {
   resolveSessionDenial,
 } from '../auth.service.js'
 import type { OpenedSession } from '../auth.service.js'
-import { fetchOauthIdentity } from './oauth-identity.js'
-import type { OauthIdentity } from './oauth.types.js'
-import { buildUsernameCandidates } from './oauth-username.js'
+import { fetchExternalIdentity } from './external-identity.js'
+import type { ExternalIdentity } from './external.types.js'
+import { buildUsernameCandidates } from './external-username.js'
 
-const PICTURE_IMPORT_FAILED_EVENT = 'auth_oauth_picture_import_failed'
+const PICTURE_IMPORT_FAILED_EVENT = 'auth_external_picture_import_failed'
 
-export async function loginWithOauth(
-  provider: OauthProvider,
-  input: OauthLoginRequestParsed,
+export async function loginWithProvider(
+  provider: ExternalProvider,
+  input: ExternalLoginRequestParsed,
   browserLocale: Locale | null,
-): Promise<ServiceResult<OauthLoginResponseParsed>> {
-  const identity = await fetchOauthIdentity(provider, input)
+): Promise<ServiceResult<ExternalLoginResponseParsed>> {
+  const identity = await fetchExternalIdentity(provider, input)
   if ('errorCode' in identity) return serviceError(identity.errorCode)
 
-  const user = await findUserByOauthAccount(identity)
+  const user = await findUserByExternalAccount(identity)
   if (user !== null) return openExistingAccount(user, browserLocale)
-  return registerOauthUser(identity, browserLocale ?? EMAIL_DEFAULT_LOCALE)
+  return registerExternalUser(identity, browserLocale ?? EMAIL_DEFAULT_LOCALE)
 }
 
 async function openExistingAccount(
   user: UserRowWithAvatar,
   browserLocale: Locale | null,
-): Promise<ServiceResult<OauthLoginResponseParsed>> {
+): Promise<ServiceResult<ExternalLoginResponseParsed>> {
   if (user.deletedAt) return serviceError(ErrorCode.UNAUTHORIZED)
 
   const sessionDenial = resolveSessionDenial(user)
@@ -55,13 +58,13 @@ async function openExistingAccount(
   }
 }
 
-async function registerOauthUser(
-  identity: OauthIdentity,
+async function registerExternalUser(
+  identity: ExternalIdentity,
   locale: Locale,
-): Promise<ServiceResult<OauthLoginResponseParsed>> {
+): Promise<ServiceResult<ExternalLoginResponseParsed>> {
   if (!identity.isEmailVerified) return serviceError(ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
 
-  const registration = await createOauthUser(identity, locale)
+  const registration = await createExternalUser(identity, locale)
   if ('errorCode' in registration) return serviceError(registration.errorCode)
 
   const user = await importPicture(registration.user, identity.pictureUrl)
@@ -73,13 +76,13 @@ async function registerOauthUser(
 
 // The unique constraints decide whether the email or a username is taken. An account that already holds
 // the email is never linked: an external service must not open an account protected by a password.
-async function createOauthUser(
-  { provider, providerAccountId, email, firstName }: OauthIdentity,
+async function createExternalUser(
+  { provider, providerAccountId, email, firstName }: ExternalIdentity,
   locale: Locale,
 ): Promise<OpenedSession<User> | { errorCode: ErrorCode }> {
   for (const username of buildUsernameCandidates(firstName)) {
     const registration = await createAccountWithSession((tx) =>
-      insertOauthUser({ provider, providerAccountId, email, username, locale }, tx),
+      insertExternalUser({ provider, providerAccountId, email, username, locale }, tx),
     )
     if (!('errorCode' in registration)) return registration
     if (registration.errorCode === ErrorCode.CONFLICT) {
