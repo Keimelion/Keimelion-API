@@ -67,7 +67,7 @@ See `.claude/coding-standards.md` for the full coding standards (early return, n
 To add a provider:
 
 1. Add it to `EXTERNAL_PROVIDER_VALUES` in the SDK and run `npm run db:generate`. The typecheck of the API, then of the web app, fails until each has its part.
-2. In the API, write `providers/<provider>.ts`, register it in `IDENTITY_FETCHERS`, and add its credentials to `env.ts` and `.env.example`: without them the route answers 404. `isEmailVerified` is true only if the provider vouches for the email, because the account starts verified.
+2. In the API, write `providers/<provider>.ts`, register it in `IDENTITY_FETCHERS`, and add its credentials to `env.ts` and `.env.example`: without them the route answers 404. `isEmailVerified` is true only if the provider vouches for the email, because the account starts verified. Every account needs an email, and some providers do not always return one (Facebook): decide what the visitor is told before writing the provider.
 3. In the web app, follow "External sign-in" in its `CLAUDE.md`.
 4. Set the credentials last, once the web app, the BackOffice and the extension run an SDK that knows the provider: an older SDK rejects the `authProvider` of its accounts.
 
