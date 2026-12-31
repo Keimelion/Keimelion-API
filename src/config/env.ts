@@ -71,6 +71,8 @@ const baseEnvSchema = z.object({
   LANDING_URL: z.url().default('http://localhost:4321'),
   WEB_APP_URL: z.url().default('http://localhost:3002'),
   BACKOFFICE_URL: z.url().default('http://localhost:3001'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
   EMAIL_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
   EMAIL_PROVIDER: z.enum(MAIL_PROVIDER_NAMES).default(DEFAULT_MAIL_PROVIDER),
@@ -107,6 +109,13 @@ const envSchema = baseEnvSchema
     path: ['EMAIL_FROM'],
     error: 'EMAIL_FROM is required in production unless EMAIL_PROVIDER is log',
   })
+  .refine(
+    (settings) => Boolean(settings.GOOGLE_CLIENT_ID) === Boolean(settings.GOOGLE_CLIENT_SECRET),
+    {
+      path: ['GOOGLE_CLIENT_SECRET'],
+      error: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together',
+    },
+  )
   .refine(...publicUrlRule('LANDING_URL', 'public landing URL'))
   .refine(...publicUrlRule('WEB_APP_URL', 'public web app URL'))
   .refine(...publicUrlRule('BACKOFFICE_URL', 'public Backoffice URL'))

@@ -102,7 +102,9 @@ export async function registerUser(
   }
 
   const emailVerifyToken = randomUUID()
-  const registration = await createAccountWithSession(input, emailLocale, emailVerifyToken)
+  const registration = await createAccountWithSession((tx) =>
+    insertUser({ ...input, locale: emailLocale }, emailVerifyToken, tx),
+  )
   if ('errorCode' in registration) return serviceError(registration.errorCode)
 
   sendVerificationEmail(input.email, emailVerifyToken, emailLocale)
@@ -122,14 +124,12 @@ export async function registerUser(
 // Account and session commit together: a failed session never leaves an account the client cannot
 // sign in to, nor a 409 on its retry. The unique constraints decide whether the email or the
 // username is taken, so a signup racing past the email check gets the same answer.
-async function createAccountWithSession(
-  input: RegisterRequestParsed,
-  emailLocale: Locale,
-  emailVerifyToken: string,
+export async function createAccountWithSession(
+  insertAccount: (tx: DbTransaction) => Promise<User | undefined>,
 ): Promise<OpenedSession<User> | { errorCode: ErrorCode }> {
   try {
     const registration = await db.transaction(async (tx) => {
-      const createdUser = await insertUser({ ...input, locale: emailLocale }, emailVerifyToken, tx)
+      const createdUser = await insertAccount(tx)
       if (!createdUser) return null
       return openSession(createdUser, tx)
     })
@@ -146,7 +146,7 @@ interface AvatarAttachOutcome {
   avatarImage: Image | null
 }
 
-async function maybeAttachAvatar(
+export async function maybeAttachAvatar(
   createdUser: User,
   avatarBuffer: Buffer | null,
 ): Promise<AvatarAttachOutcome | { errorCode: ErrorCode }> {
@@ -234,7 +234,7 @@ export async function loginUser(
   }
 }
 
-async function adoptBrowserLocale<UserRow extends User>(
+export async function adoptBrowserLocale<UserRow extends User>(
   user: UserRow,
   browserLocale: Locale | null,
 ): Promise<UserRow> {
@@ -434,7 +434,7 @@ async function issueVerificationResend(
 
 // Same precedence as the account status: a banned account is reported as banned even unverified.
 // An unverified account opens sessions until its email verification deadline.
-function resolveSessionDenial(user: User): ErrorCode | null {
+export function resolveSessionDenial(user: User): ErrorCode | null {
   if (user.bannedAt) return ErrorCode.ACCOUNT_BANNED
   if (isEmailVerificationOverdue(user, new Date())) return ErrorCode.EMAIL_NOT_VERIFIED
   return null
@@ -464,13 +464,13 @@ async function issuePasswordReset(user: User, rawToken: string, locale: Locale):
   }
 }
 
-interface OpenedSession<TUser extends User> {
+export interface OpenedSession<TUser extends User> {
   tokens: RefreshResponseParsed
   user: TUser
 }
 
 // The returned user carries the activity just recorded (lastActiveAt, userStatus).
-async function openSession<TUser extends User>(
+export async function openSession<TUser extends User>(
   user: TUser,
   tx?: DbTransaction,
 ): Promise<OpenedSession<TUser>> {

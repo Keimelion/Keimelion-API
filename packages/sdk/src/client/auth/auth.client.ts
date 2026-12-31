@@ -1,6 +1,12 @@
+import type { ExternalProvider } from '../../enums/auth-provider.js'
 import { HttpMethod } from '../../enums/http.js'
 import { loginResponseSchema } from '../../schemas/auth/login.js'
 import type { LoginRequestInput, LoginResponseParsed } from '../../schemas/auth/login.js'
+import { externalLoginResponseSchema } from '../../schemas/auth/external-login.js'
+import type {
+  ExternalLoginRequestInput,
+  ExternalLoginResponseParsed,
+} from '../../schemas/auth/external-login.js'
 import { refreshResponseSchema } from '../../schemas/auth/refresh.js'
 import type { RefreshRequestInput, RefreshResponseParsed } from '../../schemas/auth/refresh.js'
 import { logoutResponseSchema } from '../../schemas/auth/logout.js'
@@ -47,6 +53,10 @@ export interface AuthClient {
     input: ResendVerificationRequestInput,
   ): Promise<ResendVerificationResponseParsed>
   login(input: LoginRequestInput): Promise<LoginResponseParsed>
+  loginWithProvider(
+    provider: ExternalProvider,
+    input: ExternalLoginRequestInput,
+  ): Promise<ExternalLoginResponseParsed>
   refresh(input: RefreshRequestInput): Promise<RefreshResponseParsed>
   logout(input?: LogoutRequestInput): Promise<LogoutResponseParsed>
   createExtensionCode(): Promise<ExtensionCodeCreateResponseParsed>
@@ -90,6 +100,15 @@ export function createAuthClient(http: HttpClient): AuthClient {
         body: input,
         auth: RequestAuthMode.NONE,
         responseSchema: loginResponseSchema,
+      }),
+    loginWithProvider: (provider, input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: AuthPaths.LOGIN_WITH_PROVIDER,
+        pathParams: { provider },
+        body: input,
+        auth: RequestAuthMode.NONE,
+        responseSchema: externalLoginResponseSchema,
       }),
     refresh: (input) =>
       http.request({

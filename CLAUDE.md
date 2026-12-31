@@ -60,6 +60,17 @@ See `.claude/coding-standards.md` for the full coding standards (early return, n
 - Mappers are typed on SDK output types; auth tests assert each happy-path body with `schema.parse(...)`
 - The API reads the **compiled** SDK (`packages/sdk/dist`): `npm install`, `dev`, `build`, `lint`, `typecheck` and `test` compile it first. While editing the SDK next to `npm run dev`, also run `npm run sdk:watch`
 
+### External sign-in (OAuth)
+
+`POST /v1/auth/oauth/:provider` runs the same flow for every provider (`src/features/auth/external/`). Only `providers/<provider>.ts` knows the service: it trades the code for an `ExternalIdentity`. The account, username, picture and session are shared code, and the external accounts of a user live in `external_accounts`, never in a column of `users`. An account is only created when the request says that the visitor accepted the terms (`acceptsTerms`): without it, an unknown one is a 404 `OAUTH_ACCOUNT_NOT_FOUND`.
+
+To add a provider:
+
+1. Add it to `EXTERNAL_PROVIDER_VALUES` in the SDK and run `npm run db:generate`. The typecheck of the API, then of the web app, fails until each has its part.
+2. In the API, write `providers/<provider>.ts`, register it in `IDENTITY_FETCHERS`, and add its credentials to `env.ts` and `.env.example`: without them the route answers 404. `isEmailVerified` is true only if the provider vouches for the email, because the account starts verified. Every account needs an email, and some providers do not always return one (Facebook): decide what the visitor is told before writing the provider.
+3. In the web app, follow "External sign-in" in its `CLAUDE.md`.
+4. Set the credentials last, once the web app, the BackOffice and the extension run an SDK that knows the provider: an older SDK rejects the `authProvider` of its accounts.
+
 ## Data model rules
 
 ### RGPD exportability

@@ -13,6 +13,10 @@ import {
   extensionCodeExchangeRequestSchema,
 } from '../../src/schemas/auth/extension-code.js'
 import { logoutRequestSchema } from '../../src/schemas/auth/logout.js'
+import {
+  AUTHORIZATION_CODE_MAX_LENGTH,
+  externalLoginRequestSchema,
+} from '../../src/schemas/auth/external-login.js'
 import { refreshRequestSchema } from '../../src/schemas/auth/refresh.js'
 import {
   registerRequestSchema,
@@ -200,6 +204,41 @@ describe('extension code schemas', () => {
     expect(
       extensionCodeCreateResponseSchema.parse({ code: CODE, expiresAt: UPDATED_AT_ISO }),
     ).toEqual({ code: CODE, expiresAt: new Date(UPDATED_AT_ISO) })
+  })
+})
+
+describe('externalLoginRequestSchema', () => {
+  const CODE = '4/0Ab_code'
+  const CODE_VERIFIER = 'Aa0-._~'.padEnd(43, 'x')
+
+  it('accepts a code with a PKCE verifier of 43 to 128 characters', () => {
+    const shortest = { code: CODE, codeVerifier: CODE_VERIFIER, acceptsTerms: false }
+    const longest = { code: CODE, codeVerifier: 'x'.repeat(128), acceptsTerms: true }
+
+    expect(externalLoginRequestSchema.parse(shortest)).toEqual(shortest)
+    expect(externalLoginRequestSchema.parse(longest)).toEqual(longest)
+  })
+
+  it.each([
+    { code: CODE, codeVerifier: CODE_VERIFIER },
+    { code: '', codeVerifier: CODE_VERIFIER, acceptsTerms: true },
+    {
+      code: 'x'.repeat(AUTHORIZATION_CODE_MAX_LENGTH + 1),
+      codeVerifier: CODE_VERIFIER,
+      acceptsTerms: true,
+    },
+    { code: CODE, codeVerifier: 'x'.repeat(42), acceptsTerms: true },
+    { code: CODE, codeVerifier: 'x'.repeat(129), acceptsTerms: true },
+    { code: CODE, codeVerifier: `${CODE_VERIFIER}+`, acceptsTerms: true },
+    {
+      code: CODE,
+      codeVerifier: CODE_VERIFIER,
+      acceptsTerms: true,
+      redirectUri: 'https://example.com',
+    },
+    { code: CODE },
+  ])('refuses %o', (body) => {
+    expect(externalLoginRequestSchema.safeParse(body).success).toBe(false)
   })
 })
 
