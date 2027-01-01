@@ -1,6 +1,6 @@
 # Keimelion API
 
-**The backend API for [Keimelion](https://keimelion.com)** — collaborative wishlists.
+**The backend API for [Keimelion](https://keimelion.app)** — collaborative wishlists.
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Hono](https://img.shields.io/badge/Hono-4.x-E36002?logo=hono&logoColor=white)

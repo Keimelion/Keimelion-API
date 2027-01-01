@@ -12,6 +12,7 @@ import {
   findListUsersForExport,
   findReportsByUser,
   findReservationDigestsForExport,
+  findExternalAccountsForExport,
   findReservationsForExport,
   findTagsCreatedByUser,
 } from './rgpd-export.repository.js'
@@ -388,6 +389,12 @@ const reservationDigestsEntityDescriptor: ExportEntityDescriptor = {
   },
 }
 
+const externalAccountsEntityDescriptor: ExportEntityDescriptor = {
+  filename: 'external-accounts.csv',
+  columns: ['provider', 'providerAccountId', 'createdAt'],
+  fetchRows: async (userId: string) => findExternalAccountsForExport(userId),
+}
+
 const reportsEntityDescriptor: ExportEntityDescriptor = {
   filename: 'reports.csv',
   columns: ['id', 'targetType', 'targetId', 'reason', 'description', 'status', 'createdAt'],
@@ -434,6 +441,7 @@ export const EXPORT_ENTITY_REGISTRY: ExportEntityDescriptor[] = [
   feedbackEntityDescriptor,
   reservationsEntityDescriptor,
   reservationDigestsEntityDescriptor,
+  externalAccountsEntityDescriptor,
   reportsEntityDescriptor,
   imagesEntityDescriptor,
 ]

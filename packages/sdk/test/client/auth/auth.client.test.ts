@@ -37,6 +37,27 @@ describe('client.auth', () => {
     expect((error as ApiError).code).toBe(ClientErrorCode.INVALID_RESPONSE)
   })
 
+  it('loginWithProvider posts the code to the provider route without any token and tells a new account apart', async () => {
+    const input = { code: '4/0Ab_code', codeVerifier: 'v'.repeat(43), acceptsTerms: true }
+    const { fetch, calls } = mockFetchResponse(
+      jsonResponse({
+        accessToken: 'a1',
+        refreshToken: 'r1',
+        user: buildUserDetailWire(),
+        isNewAccount: true,
+      }),
+    )
+    const client = createClient({ baseUrl: BASE_URL, getToken: () => 'stale', fetch })
+
+    const session = await client.auth.loginWithProvider('google', input)
+
+    expect(calls[0]?.url).toBe(`${BASE_URL}/v1/auth/oauth/google`)
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual(input)
+    expect(recordedHeaders(calls[0])).not.toHaveProperty('Authorization')
+    expect(session.isNewAccount).toBe(true)
+    expect(session.user.createdAt).toEqual(new Date(CREATED_AT_ISO))
+  })
+
   it('refresh posts the refresh token in the JSON body', async () => {
     const { fetch, calls } = mockFetchResponse(
       jsonResponse({ accessToken: 'a2', refreshToken: 'r2' }),

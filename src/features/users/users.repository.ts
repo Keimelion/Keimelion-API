@@ -2,6 +2,7 @@ import { and, count, eq, isNull, ne, sql } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { users } from '../../db/entities/users/users.schema.js'
+import { externalAccounts } from '../../db/entities/external-accounts/external-accounts.schema.js'
 import { reservations } from '../../db/entities/reservations/reservations.schema.js'
 import { listUsers } from '../../db/entities/list-users/list-users.schema.js'
 import {
@@ -10,7 +11,7 @@ import {
 } from '../../db/entities/reservations/reservations.repository.js'
 import { getOffset } from '../../shared/utils/pagination.js'
 import { ListUserRoles, UserStatuses } from '@keimelion/sdk/enums'
-import type { Locale } from '@keimelion/sdk/enums'
+import type { ExternalProvider, Locale } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
 import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
@@ -74,6 +75,36 @@ export async function insertUser(
   if (!user) return undefined
 
   await saveUserToken(buildEmailVerifyToken(user.id, emailVerifyToken, now), tx)
+  return user
+}
+
+export interface NewExternalUserInput {
+  provider: ExternalProvider
+  providerAccountId: string
+  email: string
+  username: string | null
+  locale: Locale
+}
+
+// The provider vouches for the email: the account starts verified, without the grace period of a signup.
+export async function insertExternalUser(
+  { provider, providerAccountId, ...profile }: NewExternalUserInput,
+  tx: DbTransaction,
+): Promise<User | undefined> {
+  const now = new Date()
+  const [user] = await tx
+    .insert(users)
+    .values({
+      ...profile,
+      authProvider: provider,
+      cgvAcceptedAt: now,
+      emailVerifiedAt: now,
+      activatedAt: now,
+      userStatus: UserStatuses.ACTIVE,
+    })
+    .returning()
+  if (!user) return undefined
+  await tx.insert(externalAccounts).values({ userId: user.id, provider, providerAccountId })
   return user
 }
 

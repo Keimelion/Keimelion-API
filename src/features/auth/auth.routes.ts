@@ -3,6 +3,7 @@ import { mountRegister } from './endpoints/register.js'
 import { mountVerifyEmail } from './endpoints/verify-email.js'
 import { mountResendVerification } from './endpoints/resend-verification.js'
 import { mountLogin } from './endpoints/login.js'
+import { mountExternalLogin } from './endpoints/external-login.js'
 import { mountLogout } from './endpoints/logout.js'
 import { mountForgotPassword } from './endpoints/forgot-password.js'
 import { mountResetPassword } from './endpoints/reset-password.js'
@@ -14,6 +15,7 @@ mountRegister(authRouter)
 mountVerifyEmail(authRouter)
 mountResendVerification(authRouter)
 mountLogin(authRouter)
+mountExternalLogin(authRouter)
 mountLogout(authRouter)
 mountForgotPassword(authRouter)
 mountResetPassword(authRouter)

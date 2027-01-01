@@ -34,7 +34,7 @@ export async function seedUsers(db: typeof Db): Promise<void> {
       lastActiveAt: new Date('2026-04-03T18:42:00Z'),
     },
     {
-      email: 'admin@keimelion.com',
+      email: 'admin@keimelion.app',
       username: 'admin',
       passwordHash: passwordHashed,
       authProvider: 'email' as const,
