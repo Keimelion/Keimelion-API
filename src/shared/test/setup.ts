@@ -16,7 +16,6 @@ vi.mock('../../config/env.js', () => ({
     EMAIL_VERIFICATION_GRACE_DAYS: 7,
     BCRYPT_ROUNDS: 4,
     APP_URL: 'http://localhost:3000',
-    LANDING_URL: 'https://keimelion.test',
     WEB_APP_URL: 'https://app.keimelion.test',
     BACKOFFICE_URL: 'https://backoffice.keimelion.test',
     GOOGLE_CLIENT_ID: 'google-client-id',

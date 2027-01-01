@@ -45,7 +45,7 @@ describe('renderEmail', () => {
       'Ignorez cet e-mail.',
       'L&#39;équipe Keimêlion',
       'le trésor que l&#39;on garde',
-      'Alban Pierson',
+      'Keimêlion est édité par un particulier',
       'contact@keimelion.app',
       'Supprimer mon inscription',
     ])
@@ -136,7 +136,7 @@ Ignorez cet e-mail.
 L'équipe Keimêlion
 
 —
-Keimêlion est édité par Alban Pierson, entrepreneur individuel, 6 rue Les Prérots, 70400 Couthenans, France.
+Keimêlion est édité par un particulier, à titre non professionnel.
 Une question ? contact@keimelion.app
 Politique de confidentialité : https://keimelion.test/privacy
 Supprimer mon inscription : https://keimelion.test/delete#token=def
@@ -191,7 +191,7 @@ Supprimer mon inscription : https://keimelion.test/delete#token=def
     const positions = indexesOf(html, [
       'le trésor que l&#39;on garde',
       'Vous recevez cet e-mail car &lt;Léa&gt; vous a invité.',
-      'Alban Pierson',
+      'Keimêlion est édité par un particulier',
     ])
     expect(positions.every((position) => position >= 0)).toBe(true)
     expect(positions).toEqual([...positions].sort((left, right) => left - right))
@@ -214,6 +214,6 @@ Supprimer mon inscription : https://keimelion.test/delete#token=def
     expect(html).toContain('<html lang="en">')
     expect(html).toContain('Button not working? Copy this link into your browser:')
     expect(text).toContain('See you soon,\nThe Keimêlion team')
-    expect(text).toContain('Keimêlion is published by Alban Pierson')
+    expect(text).toContain('Keimêlion is published by a private individual')
   })
 })

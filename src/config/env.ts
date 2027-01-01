@@ -32,7 +32,7 @@ function isLocalUrl(url: string): boolean {
   return LOCAL_HOSTNAMES.includes(new URL(url).hostname)
 }
 
-type PublicUrlKey = 'LANDING_URL' | 'WEB_APP_URL' | 'BACKOFFICE_URL'
+type PublicUrlKey = 'WEB_APP_URL' | 'BACKOFFICE_URL'
 
 interface PublicUrlSettings extends MailDeliverySettings, Record<PublicUrlKey, string> {}
 
@@ -68,7 +68,6 @@ const baseEnvSchema = z.object({
     .default(7),
   BCRYPT_ROUNDS: z.coerce.number().int().positive().default(12),
   APP_URL: z.url().default('http://localhost:3000'),
-  LANDING_URL: z.url().default('http://localhost:4321'),
   WEB_APP_URL: z.url().default('http://localhost:3002'),
   BACKOFFICE_URL: z.url().default('http://localhost:3001'),
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -116,7 +115,6 @@ const envSchema = baseEnvSchema
       error: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together',
     },
   )
-  .refine(...publicUrlRule('LANDING_URL', 'public landing URL'))
   .refine(...publicUrlRule('WEB_APP_URL', 'public web app URL'))
   .refine(...publicUrlRule('BACKOFFICE_URL', 'public Backoffice URL'))
 
