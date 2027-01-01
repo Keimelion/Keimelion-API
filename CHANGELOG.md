@@ -1,3 +1,14 @@
+## [2.2.0](https://github.com/Keimelion/Keimelion-API/compare/v2.1.0...v2.2.0) (2027-01-01)
+
+### Features
+
+* /v1/auth/oauth/:provider/sign-up confirm before creating an account (KEI-319) ([#256](https://github.com/Keimelion/Keimelion-API/issues/256)) ([ceb3b43](https://github.com/Keimelion/Keimelion-API/commit/ceb3b438884c2806b9dcfcb097000ee154544a9f))
+* /v1/users/me set a password, link and unlink a provider, link Google by email (KEI-319) ([#253](https://github.com/Keimelion/Keimelion-API/issues/253)) ([0a77ab8](https://github.com/Keimelion/Keimelion-API/commit/0a77ab8a9637c95e10e7ba454edc399ea13b51b0))
+
+### Bug Fixes
+
+* emails link the privacy policy of the web app, drop LANDING_URL (KEI-321) ([#255](https://github.com/Keimelion/Keimelion-API/issues/255)) ([b2aa3fc](https://github.com/Keimelion/Keimelion-API/commit/b2aa3fc1056f4ae57aaf24dc204ac78ad0e04d65))
+
 ## [2.1.0](https://github.com/Keimelion/Keimelion-API/compare/v2.0.0...v2.1.0) (2027-01-01)
 
 ### Features
