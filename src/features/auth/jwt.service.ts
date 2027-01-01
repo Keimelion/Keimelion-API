@@ -4,7 +4,7 @@ import { env } from '../../config/env.js'
 import { USER_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { UserRole } from '@keimelion/sdk/enums'
 
-const ALGORITHM = 'HS256'
+export const JWT_ALGORITHM = 'HS256'
 
 export interface JwtPayload {
   userId: string
@@ -23,7 +23,7 @@ export async function signJwt(userId: string, role: UserRole): Promise<SignedTok
   const tokenId = randomUUID()
   const expiresAt = computeExpiresAt(env.JWT_EXPIRES_IN)
   const token = await new SignJWT({ sub: userId, role })
-    .setProtectedHeader({ alg: ALGORITHM })
+    .setProtectedHeader({ alg: JWT_ALGORITHM })
     .setIssuedAt()
     .setExpirationTime(env.JWT_EXPIRES_IN)
     .setJti(tokenId)
@@ -48,7 +48,7 @@ export async function verifyJwt(token: string): Promise<JwtPayload | null> {
   }
 }
 
-function encodeSecret(): Uint8Array {
+export function encodeSecret(): Uint8Array {
   return new TextEncoder().encode(env.JWT_SECRET)
 }
 
