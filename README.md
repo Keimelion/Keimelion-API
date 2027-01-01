@@ -133,7 +133,7 @@ The command sends through the real provider, so the local `.env` needs:
 
 - `EMAIL_API_KEY` and `EMAIL_FROM`
 - `MAIL_TEST_TO`, the address that receives the email
-- `LANDING_URL`, `WEB_APP_URL` and `BACKOFFICE_URL`, non-local URLs such as
+- `WEB_APP_URL` and `BACKOFFICE_URL`, non-local URLs such as
   `https://keimelion.zalbani.dev`
 
 Mail clients can't load images from `localhost`. To see images before they are deployed, point

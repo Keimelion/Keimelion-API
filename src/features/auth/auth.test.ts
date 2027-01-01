@@ -1306,7 +1306,7 @@ describe('POST /v1/auth/forgot-password', () => {
       expect(mail.html).toContain(
         `href="${BACKOFFICE_URL}/reset-password?token=${body.passwordResetToken}"`,
       )
-      expect(mail.text).not.toContain(WEB_APP_URL)
+      expect(mail.text).not.toContain(`${WEB_APP_URL}/auth/reset-password`)
     },
   )
 
