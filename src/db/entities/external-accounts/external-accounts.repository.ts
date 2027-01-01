@@ -31,6 +31,18 @@ export async function findLinkedProviders(userId: string): Promise<ExternalProvi
   return accounts.map(({ provider }) => provider)
 }
 
+export async function hasExternalAccount(
+  userId: string,
+  provider: ExternalProvider,
+  tx: DbTransaction,
+): Promise<boolean> {
+  const account = await tx.query.externalAccounts.findFirst({
+    columns: { userId: true },
+    where: and(eq(externalAccounts.userId, userId), eq(externalAccounts.provider, provider)),
+  })
+  return account !== undefined
+}
+
 // Resolves false when the external account is already linked, or the user already has one of this
 // provider: the two unique constraints decide, so simultaneous requests cannot link twice.
 export async function insertExternalAccount(

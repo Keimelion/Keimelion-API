@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { loginResponseSchema } from './login.js'
 
 export const AUTHORIZATION_CODE_MAX_LENGTH = 2048
+export const SIGN_UP_TOKEN_MAX_LENGTH = 8192
 
 // RFC 7636, section 4.1
 const PKCE_CODE_VERIFIER_REGEX = /^[\w.~-]{43,128}$/
@@ -19,13 +20,35 @@ export type ExternalGrantInput = z.input<typeof externalGrantSchema>
 export type ExternalGrantParsed = z.output<typeof externalGrantSchema>
 
 // POST /v1/auth/oauth/:provider, public.
-// acceptsTerms: they started from a page that shows the terms. Without it, no account is ever created.
+// acceptsTerms: they started from a page that shows the terms. Without it, no account is ever created:
+// an unknown visitor gets a 404 OAUTH_ACCOUNT_NOT_FOUND whose metadata lets them create one.
 export const externalLoginRequestSchema = externalGrantSchema.extend({
   acceptsTerms: z.boolean(),
 })
 
 export type ExternalLoginRequestInput = z.input<typeof externalLoginRequestSchema>
 export type ExternalLoginRequestParsed = z.output<typeof externalLoginRequestSchema>
+
+export const externalAccountNotFoundMetadataSchema = z.object({
+  signUpToken: z.string(),
+  email: z.string(),
+})
+
+export type ExternalAccountNotFoundMetadataInput = z.input<
+  typeof externalAccountNotFoundMetadataSchema
+>
+export type ExternalAccountNotFoundMetadataParsed = z.output<
+  typeof externalAccountNotFoundMetadataSchema
+>
+
+// POST /v1/auth/oauth/:provider/sign-up, public. Creates the account the visitor has just confirmed, from
+// a page that shows the terms. The token only lasts a few minutes and never opens an existing account.
+export const externalSignUpRequestSchema = z.strictObject({
+  signUpToken: z.string().min(1).max(SIGN_UP_TOKEN_MAX_LENGTH),
+})
+
+export type ExternalSignUpRequestInput = z.input<typeof externalSignUpRequestSchema>
+export type ExternalSignUpRequestParsed = z.output<typeof externalSignUpRequestSchema>
 
 // Same session as a login. isNewAccount: this first sign-in created the account.
 // isNewlyLinked: it linked the provider to the existing account that uses the same email.

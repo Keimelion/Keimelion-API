@@ -6,6 +6,7 @@ import type { DbTransaction } from '../../../db/client.js'
 import { cancelEmailChangeRequest } from '../../../db/entities/email-change-requests/email-change-requests.repository.js'
 import {
   deleteUserExternalAccounts,
+  hasExternalAccount,
   insertExternalAccount,
 } from '../../../db/entities/external-accounts/external-accounts.repository.js'
 import { deleteUserTokensOfEveryType } from '../../../db/entities/user-tokens/user-tokens.repository.js'
@@ -23,16 +24,19 @@ import type { OpenedSession } from '../auth.service.js'
 import type { ExternalIdentity } from './external.types.js'
 
 export interface EmailLink extends OpenedSession<UserRowWithAvatar> {
+  isNewlyLinked: boolean
   isPasswordRemoved: boolean
 }
 
 interface StoredLink extends OpenedSession<UserRowWithAvatar> {
+  isNewlyLinked: boolean
   passwordState: LinkedPasswordState
 }
 
 // Links the external account to the account that already uses its email, and signs in. Only a provider
 // that runs the mailbox proves who owns it: for any other one, the owner signs in the usual way and
-// links it from their profile.
+// links it from their profile. An account that already has an account of this provider keeps it: the
+// visitor owns the mailbox, so they sign in and nothing is replaced.
 export async function linkAccountByEmail(
   identity: ExternalIdentity,
   emailOwner: UserRowWithAvatar,
@@ -46,20 +50,23 @@ export async function linkAccountByEmail(
   if (link === null) return { errorCode: ErrorCode.OAUTH_EMAIL_TAKEN }
 
   const user = await adoptBrowserLocale(link.user, browserLocale)
-  sendProviderLinkedEmail({
-    email: user.email,
-    provider: identity.provider,
-    passwordState: link.passwordState,
-    locale: user.locale ?? EMAIL_DEFAULT_LOCALE,
-  })
+  if (link.isNewlyLinked) {
+    sendProviderLinkedEmail({
+      email: user.email,
+      provider: identity.provider,
+      passwordState: link.passwordState,
+      locale: user.locale ?? EMAIL_DEFAULT_LOCALE,
+    })
+  }
   return {
     tokens: link.tokens,
     user,
+    isNewlyLinked: link.isNewlyLinked,
     isPasswordRemoved: link.passwordState === LinkedPasswordStates.REMOVED,
   }
 }
 
-// Null when the account changed since it was read, or already has an account of this provider.
+// Null when the account changed since it was read, or the external account was just linked to another one.
 async function storeLinkWithSession(
   { provider, providerAccountId }: ExternalIdentity,
   emailOwner: UserRowWithAvatar,
@@ -80,11 +87,17 @@ async function storeLinkWithSession(
 
   const isUnverified = signInState.emailVerifiedAt === null
   const user = isUnverified ? await claimAccount(emailOwner, tx) : emailOwner
-  if (!(await insertExternalAccount({ userId: user.id, provider, providerAccountId }, tx))) {
-    return null
-  }
+  const isNewlyLinked = await insertExternalAccount(
+    { userId: user.id, provider, providerAccountId },
+    tx,
+  )
+  if (!isNewlyLinked && !(await hasExternalAccount(user.id, provider, tx))) return null
   const session = await openSession(user, tx)
-  return { ...session, passwordState: resolvePasswordState(signInState.passwordHash, isUnverified) }
+  return {
+    ...session,
+    isNewlyLinked,
+    passwordState: resolvePasswordState(signInState.passwordHash, isUnverified),
+  }
 }
 
 // Nobody had proved they own this address: someone else may have signed up with it. Every way in they

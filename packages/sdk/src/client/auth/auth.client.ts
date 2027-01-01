@@ -6,6 +6,7 @@ import { externalLoginResponseSchema } from '../../schemas/auth/external-login.j
 import type {
   ExternalLoginRequestInput,
   ExternalLoginResponseParsed,
+  ExternalSignUpRequestInput,
 } from '../../schemas/auth/external-login.js'
 import { refreshResponseSchema } from '../../schemas/auth/refresh.js'
 import type { RefreshRequestInput, RefreshResponseParsed } from '../../schemas/auth/refresh.js'
@@ -57,6 +58,10 @@ export interface AuthClient {
     provider: ExternalProvider,
     input: ExternalLoginRequestInput,
   ): Promise<ExternalLoginResponseParsed>
+  signUpWithProvider(
+    provider: ExternalProvider,
+    input: ExternalSignUpRequestInput,
+  ): Promise<ExternalLoginResponseParsed>
   refresh(input: RefreshRequestInput): Promise<RefreshResponseParsed>
   logout(input?: LogoutRequestInput): Promise<LogoutResponseParsed>
   createExtensionCode(): Promise<ExtensionCodeCreateResponseParsed>
@@ -105,6 +110,15 @@ export function createAuthClient(http: HttpClient): AuthClient {
       http.request({
         method: HttpMethod.POST,
         path: AuthPaths.LOGIN_WITH_PROVIDER,
+        pathParams: { provider },
+        body: input,
+        auth: RequestAuthMode.NONE,
+        responseSchema: externalLoginResponseSchema,
+      }),
+    signUpWithProvider: (provider, input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: AuthPaths.SIGN_UP_WITH_PROVIDER,
         pathParams: { provider },
         body: input,
         auth: RequestAuthMode.NONE,

@@ -64,6 +64,27 @@ describe('client.auth', () => {
     expect(session.user.createdAt).toEqual(new Date(CREATED_AT_ISO))
   })
 
+  it('signUpWithProvider posts the sign-up token without any session token', async () => {
+    const { fetch, calls } = mockFetchResponse(
+      jsonResponse({
+        accessToken: 'a1',
+        refreshToken: 'r1',
+        user: buildCurrentUserDetailWire(),
+        isNewAccount: true,
+        isNewlyLinked: false,
+        isPasswordRemoved: false,
+      }),
+    )
+    const client = createClient({ baseUrl: BASE_URL, getToken: () => 'stale', fetch })
+
+    const session = await client.auth.signUpWithProvider('google', { signUpToken: 'signed' })
+
+    expect(calls[0]?.url).toBe(`${BASE_URL}/v1/auth/oauth/google/sign-up`)
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ signUpToken: 'signed' })
+    expect(recordedHeaders(calls[0])).not.toHaveProperty('Authorization')
+    expect(session.isNewAccount).toBe(true)
+  })
+
   it('refresh posts the refresh token in the JSON body', async () => {
     const { fetch, calls } = mockFetchResponse(
       jsonResponse({ accessToken: 'a2', refreshToken: 'r2' }),

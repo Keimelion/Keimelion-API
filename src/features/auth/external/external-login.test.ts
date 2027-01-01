@@ -3,7 +3,10 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import type { CryptoKey, JWK } from 'jose'
 import type { SQL } from 'drizzle-orm'
 import { ErrorCode } from '@keimelion/sdk/enums'
-import { externalLoginResponseSchema } from '@keimelion/sdk/schemas'
+import {
+  externalAccountNotFoundMetadataSchema,
+  externalLoginResponseSchema,
+} from '@keimelion/sdk/schemas'
 import { env } from '../../../config/env.js'
 import { db } from '../../../db/client.js'
 import { accessTokens } from '../../../db/entities/access-tokens/access-tokens.schema.js'
@@ -19,6 +22,7 @@ import { makeAdminUser } from '../../../shared/test/fixtures/users.js'
 import { renderSql } from '../../../shared/test/render-sql.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { downloadPublicImage } from '../../../shared/utils/public-image.js'
+import { signJwt, verifyJwt } from '../jwt.service.js'
 import { processOptionalImage } from '../../uploads/images.service.js'
 import type * as ImagesService from '../../uploads/images.service.js'
 
@@ -307,13 +311,82 @@ describe('POST /v1/auth/oauth/:provider', () => {
   describe('first sign-in from a page that does not show the terms', () => {
     const inputWithoutTerms = { ...LOGIN_INPUT, acceptsTerms: false }
 
-    it('creates nothing and says that no account is linked yet', async () => {
+    async function requestSignUpToken(claims: Record<string, unknown> = {}): Promise<string> {
+      await mockGoogleAccount(claims)
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
+      const response = await postExternalLogin(inputWithoutTerms)
+      const { metadata } = (await response.json()) as { metadata: unknown }
+      return externalAccountNotFoundMetadataSchema.parse(metadata).signUpToken
+    }
+
+    function postSignUp(signUpToken: string): Promise<Response> {
+      return apiRequest('/v1/auth/oauth/google/sign-up', {
+        method: 'POST',
+        body: { signUpToken },
+        headers: { 'Accept-Language': 'en' },
+      })
+    }
+
+    it('creates nothing and hands out what it takes to confirm', async () => {
       await mockGoogleAccount()
       vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(undefined)
 
       const response = await postExternalLogin(inputWithoutTerms)
 
-      await expectError(response, 404, ErrorCode.OAUTH_ACCOUNT_NOT_FOUND)
+      expect(response.status).toBe(404)
+      expect(await response.json()).toMatchObject({
+        code: ErrorCode.OAUTH_ACCOUNT_NOT_FOUND,
+        metadata: { email: 'zoe@gmail.com', signUpToken: expect.any(String) as string },
+      })
+      expect(db.insert).not.toHaveBeenCalled()
+    })
+
+    it('creates the confirmed account without asking Google again', async () => {
+      const signUpToken = await requestSignUpToken({ picture: PICTURE_URL })
+      googleTokenEndpoint.mockClear()
+      const accountSpy = mockAccountInsert()
+      const externalAccountSpy = mockExternalAccountInsert()
+
+      const response = await postSignUp(signUpToken)
+
+      const body = externalLoginResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body).toMatchObject({ isNewAccount: true, user: { linkedProviders: ['google'] } })
+      expect(accountSpy.mock.calls[0]?.[0]).toMatchObject({
+        email: 'zoe@gmail.com',
+        username: 'Zoé',
+        locale: 'en',
+      })
+      expect(externalAccountSpy.mock.calls[0]?.[0]).toMatchObject({ providerAccountId: GOOGLE_ID })
+      expect(downloadPublicImage).toHaveBeenCalledOnce()
+      expect(googleTokenEndpoint).not.toHaveBeenCalled()
+    })
+
+    it('never opens an account that took the email since', async () => {
+      const signUpToken = await requestSignUpToken()
+      mockAccountRefusedBy('users_email_lower_unique')
+
+      const response = await postSignUp(signUpToken)
+
+      await expectError(response, 409, ErrorCode.OAUTH_EMAIL_TAKEN)
+    })
+
+    it('refuses an expired token', async () => {
+      const signUpToken = await requestSignUpToken()
+      vi.useFakeTimers({ now: Date.now() + 11 * 60_000, toFake: ['Date'] })
+
+      const response = await postSignUp(signUpToken)
+      vi.useRealTimers()
+
+      await expectError(response, 400, ErrorCode.INVALID_OAUTH_CODE)
+    })
+
+    it('never mixes up a sign-up token and a session token', async () => {
+      const signUpToken = await requestSignUpToken()
+      const session = await signJwt(GOOGLE_USER.id, 'user')
+
+      await expectError(await postSignUp(session.token), 400, ErrorCode.INVALID_OAUTH_CODE)
+      expect(await verifyJwt(signUpToken)).toBeNull()
       expect(db.insert).not.toHaveBeenCalled()
     })
 
@@ -470,7 +543,29 @@ describe('POST /v1/auth/oauth/:provider', () => {
       expect(sendMail).not.toHaveBeenCalled()
     })
 
-    it('links nothing when another Google account is already linked', async () => {
+    it('signs in and keeps the Google account already linked when it is another one', async () => {
+      await mockGoogleAccount()
+      mockEmailOwner()
+      mockLinkInsert([])
+      vi.mocked(db.query.externalAccounts.findFirst)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ userId: OWNER.id } as never)
+
+      const response = await postExternalLogin()
+
+      const body = externalLoginResponseSchema.parse(await response.json())
+      expect(response.status).toBe(200)
+      expect(body).toMatchObject({
+        isNewAccount: false,
+        isNewlyLinked: false,
+        isPasswordRemoved: false,
+        user: { id: OWNER.id },
+      })
+      expect(db.delete).not.toHaveBeenCalled()
+      expect(sendMail).not.toHaveBeenCalled()
+    })
+
+    it('opens nothing when the Google account was just linked to another account', async () => {
       await mockGoogleAccount()
       mockEmailOwner()
       mockLinkInsert([])
@@ -479,20 +574,6 @@ describe('POST /v1/auth/oauth/:provider', () => {
 
       await expectError(response, 409, ErrorCode.OAUTH_EMAIL_TAKEN)
       expect(sendMail).not.toHaveBeenCalled()
-    })
-
-    it('signs in when a simultaneous request has just linked the same Google account', async () => {
-      await mockGoogleAccount()
-      mockEmailOwner()
-      mockLinkInsert([])
-      vi.mocked(db.query.externalAccounts.findFirst)
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValueOnce({ user: { ...OWNER, avatarImage: null } } as never)
-
-      const response = await postExternalLogin()
-
-      const body = externalLoginResponseSchema.parse(await response.json())
-      expect(body).toMatchObject({ isNewlyLinked: false, user: { id: OWNER.id } })
     })
   })
 
