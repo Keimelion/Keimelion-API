@@ -15,7 +15,7 @@ export interface EmailShellCopy {
   contact: string
 }
 
-// Compliance: the publisher identity must match the legal notice of the landing.
+// Compliance: the publisher identity must match the legal notice of the web app.
 export const EMAIL_SHELL_COPY: Record<Locale, EmailShellCopy> = {
   fr: {
     greeting: 'Bonjour,',
@@ -24,8 +24,7 @@ export const EMAIL_SHELL_COPY: Record<Locale, EmailShellCopy> = {
     signoff: 'À très vite,',
     signature: "L'équipe Keimêlion",
     tagline: "le trésor que l'on garde",
-    publisher:
-      'Keimêlion est édité par Alban Pierson, entrepreneur individuel, 6 rue Les Prérots, 70400 Couthenans, France.',
+    publisher: 'Keimêlion est édité par un particulier, à titre non professionnel.',
     contact: `Une question ? ${EMAIL_CONTACT_ADDRESS}`,
   },
   en: {
@@ -35,8 +34,7 @@ export const EMAIL_SHELL_COPY: Record<Locale, EmailShellCopy> = {
     signoff: 'See you soon,',
     signature: 'The Keimêlion team',
     tagline: 'the treasure you keep',
-    publisher:
-      'Keimêlion is published by Alban Pierson, sole trader, 6 rue Les Prérots, 70400 Couthenans, France.',
+    publisher: 'Keimêlion is published by a private individual, on a non-professional basis.',
     contact: `Questions? ${EMAIL_CONTACT_ADDRESS}`,
   },
 }

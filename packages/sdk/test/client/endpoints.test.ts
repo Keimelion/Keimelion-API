@@ -4,7 +4,7 @@ import { createClient } from '../../src/client/create-client.js'
 import type { KeimelionClient } from '../../src/client/create-client.js'
 import { ErrorCode } from '../../src/enums/error-code.js'
 import { HttpStatus } from '../../src/enums/http.js'
-import { buildItemWithSourcesWire, buildUserDetailWire, ID, SOURCE_ID } from '../fixtures.js'
+import { buildItemWithSourcesWire, buildCurrentUserDetailWire, ID, SOURCE_ID } from '../fixtures.js'
 import { ADMIN_CASES } from './cases/admin.cases.js'
 import type { EndpointCase } from './cases/endpoint-case.js'
 import { USER_FACING_CASES } from './cases/user-facing.cases.js'
@@ -13,7 +13,7 @@ import type { RecordedRequest } from './fetch-mock.js'
 
 const BASE_URL = 'https://api.example.com'
 const TOKEN = 'jwt-token'
-const USER_FACING_ENDPOINT_COUNT = 49
+const USER_FACING_ENDPOINT_COUNT = 52
 const ADMIN_ENDPOINT_COUNT = 51
 const EXPORT_ENDPOINT = 'GET /v1/users/me/export'
 const NOT_FOUND_BODY = { message: 'Resource not found', code: ErrorCode.NOT_FOUND, metadata: {} }
@@ -173,7 +173,7 @@ describe('multipart endpoints', () => {
   it.each<[string, object, (client: KeimelionClient, form: FormData) => Promise<unknown>]>([
     [
       'POST /v1/auth/register',
-      { accessToken: 'access', refreshToken: 'refresh', user: buildUserDetailWire() },
+      { accessToken: 'access', refreshToken: 'refresh', user: buildCurrentUserDetailWire() },
       (client, form) => client.auth.register(form),
     ],
     ['POST /v1/lists/:id/items', addItemWire, (client, form) => client.lists.addItem(ID, form)],

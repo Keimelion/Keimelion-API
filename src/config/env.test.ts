@@ -5,13 +5,11 @@ import { NodeEnvs } from '../shared/enums/node-env.js'
 const EXIT_ERROR = 'process.exit called'
 const API_KEY = 'test-provider-key'
 const FROM = 'noreply@keimelion.app'
-const PUBLIC_LANDING_URL = 'https://keimelion.app'
 const PUBLIC_WEB_APP_URL = 'https://app.keimelion.app'
 const PUBLIC_BACKOFFICE_URL = 'https://backoffice.keimelion.app'
 const REAL_SENDING = {
   EMAIL_API_KEY: API_KEY,
   EMAIL_FROM: FROM,
-  LANDING_URL: PUBLIC_LANDING_URL,
   WEB_APP_URL: PUBLIC_WEB_APP_URL,
   BACKOFFICE_URL: PUBLIC_BACKOFFICE_URL,
 }
@@ -49,7 +47,6 @@ describe('env mail settings', () => {
   it.each([
     ['EMAIL_API_KEY', { ...REAL_SENDING, EMAIL_API_KEY: NO_VALUE }],
     ['EMAIL_FROM', { ...REAL_SENDING, EMAIL_FROM: NO_VALUE }],
-    ['LANDING_URL', { ...REAL_SENDING, LANDING_URL: 'http://localhost:4321' }],
     ['WEB_APP_URL', { ...REAL_SENDING, WEB_APP_URL: 'http://localhost:3002' }],
     ['BACKOFFICE_URL', { ...REAL_SENDING, BACKOFFICE_URL: 'http://127.0.0.1:3001' }],
   ])('refuses to boot in production without %s', async (missingKey, mailSettings) => {
@@ -86,7 +83,6 @@ describe('env mail settings', () => {
       loadEnv({
         NODE_ENV: NodeEnvs.PRODUCTION,
         EMAIL_PROVIDER: MailProviderNames.LOG,
-        LANDING_URL: 'http://localhost:4321',
         WEB_APP_URL: 'http://localhost:3002',
         BACKOFFICE_URL: 'http://localhost:3001',
       }),

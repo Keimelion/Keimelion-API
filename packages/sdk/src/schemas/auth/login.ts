@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { userDetailSchema } from '../_shared/user-detail.js'
+import { currentUserDetailSchema } from '../_shared/current-user-detail.js'
 import { emailSchema } from '../_shared/email.js'
 
 export const loginRequestSchema = z.object({
@@ -15,7 +15,7 @@ export type LoginRequestParsed = z.output<typeof loginRequestSchema>
 export const loginResponseSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
-  user: userDetailSchema,
+  user: currentUserDetailSchema,
 })
 
 export type LoginResponseInput = z.input<typeof loginResponseSchema>

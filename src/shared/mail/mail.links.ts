@@ -19,6 +19,7 @@ type WebAppPath = (typeof WebAppPaths)[keyof typeof WebAppPaths]
 export const WebAppPages = {
   SIGNUP: '/auth/signup',
   FORGOT_PASSWORD: '/auth/forgot-password',
+  PROFILE: '/profile',
   EMAIL_PREFERENCES: '/profile/emails',
 } as const
 
@@ -36,13 +37,13 @@ interface LocalizedPath {
 }
 
 const PRIVACY_POLICY_LINKS: Record<Locale, LocalizedPath> = {
-  fr: { label: 'Politique de confidentialité', path: '/politique-de-confidentialite' },
-  en: { label: 'Privacy policy', path: '/en/privacy-policy' },
+  fr: { label: 'Politique de confidentialité', path: '/fr/legal#privacy' },
+  en: { label: 'Privacy policy', path: '/en/legal#privacy' },
 }
 
 export function privacyPolicyLink(locale: Locale): EmailLink {
   const link = PRIVACY_POLICY_LINKS[locale]
-  return { label: link.label, url: new URL(link.path, env.LANDING_URL).href }
+  return { label: link.label, url: new URL(link.path, env.WEB_APP_URL).href }
 }
 
 // Tokens travel in the URL fragment: browsers never send it to the server, so it stays out of

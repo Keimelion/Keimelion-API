@@ -216,6 +216,42 @@ export async function resetUserPassword(
     .where(eq(users.id, userId))
 }
 
+// Resolves false when the account already has a password: checked by the update itself, so this never
+// replaces one, even with two requests at once.
+export async function setFirstPassword(
+  userId: string,
+  passwordHash: string,
+  tx: DbTransaction,
+): Promise<boolean> {
+  const updatedRows = await tx
+    .update(users)
+    .set({ passwordHash })
+    .where(and(eq(users.id, userId), isNull(users.passwordHash), isNull(users.deletedAt)))
+    .returning({ id: users.id })
+  return updatedRows.length > 0
+}
+
+// The external provider proves who owns an address nobody had verified: whoever chose the password may
+// be someone else, so it goes.
+export async function claimUnverifiedUser(
+  userId: string,
+  tx: DbTransaction,
+): Promise<User | undefined> {
+  const now = new Date()
+  const [user] = await tx
+    .update(users)
+    .set({
+      passwordHash: null,
+      emailVerifiedAt: now,
+      activatedAt: sql`COALESCE(${users.activatedAt}, ${now.toISOString()}::timestamptz)`,
+      lastActiveAt: now,
+      userStatus: buildStatusOnAction({ activatesAccount: true, verifiesEmail: true }),
+    })
+    .where(eq(users.id, userId))
+    .returning()
+  return user
+}
+
 const MY_RESERVATIONS_HYDRATION = {
   listItem: {
     with: {

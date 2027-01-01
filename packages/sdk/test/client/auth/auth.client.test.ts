@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { ApiError, ClientErrorCode } from '../../../src/client/_core/api-error.js'
 import { AuthPaths } from '../../../src/client/auth/auth.paths.js'
 import { createClient } from '../../../src/client/create-client.js'
-import { buildUserDetailWire, CREATED_AT_ISO } from '../../fixtures.js'
+import { buildCurrentUserDetailWire, CREATED_AT_ISO } from '../../fixtures.js'
 import { jsonResponse, mockFetchResponse, recordedHeaders } from '../fetch-mock.js'
 
 const BASE_URL = 'https://api.example.com'
 
 describe('client.auth', () => {
   it('login posts the credentials and returns the decoded session', async () => {
-    const wire = { accessToken: 'access', refreshToken: 'refresh', user: buildUserDetailWire() }
+    const wire = {
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      user: buildCurrentUserDetailWire(),
+    }
     const { fetch, calls } = mockFetchResponse(jsonResponse(wire))
     const client = createClient({ baseUrl: BASE_URL, getToken: () => null, fetch })
 
@@ -43,8 +47,10 @@ describe('client.auth', () => {
       jsonResponse({
         accessToken: 'a1',
         refreshToken: 'r1',
-        user: buildUserDetailWire(),
+        user: buildCurrentUserDetailWire(),
         isNewAccount: true,
+        isNewlyLinked: false,
+        isPasswordRemoved: false,
       }),
     )
     const client = createClient({ baseUrl: BASE_URL, getToken: () => 'stale', fetch })
@@ -56,6 +62,27 @@ describe('client.auth', () => {
     expect(recordedHeaders(calls[0])).not.toHaveProperty('Authorization')
     expect(session.isNewAccount).toBe(true)
     expect(session.user.createdAt).toEqual(new Date(CREATED_AT_ISO))
+  })
+
+  it('signUpWithProvider posts the sign-up token without any session token', async () => {
+    const { fetch, calls } = mockFetchResponse(
+      jsonResponse({
+        accessToken: 'a1',
+        refreshToken: 'r1',
+        user: buildCurrentUserDetailWire(),
+        isNewAccount: true,
+        isNewlyLinked: false,
+        isPasswordRemoved: false,
+      }),
+    )
+    const client = createClient({ baseUrl: BASE_URL, getToken: () => 'stale', fetch })
+
+    const session = await client.auth.signUpWithProvider('google', { signUpToken: 'signed' })
+
+    expect(calls[0]?.url).toBe(`${BASE_URL}/v1/auth/oauth/google/sign-up`)
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ signUpToken: 'signed' })
+    expect(recordedHeaders(calls[0])).not.toHaveProperty('Authorization')
+    expect(session.isNewAccount).toBe(true)
   })
 
   it('refresh posts the refresh token in the JSON body', async () => {
@@ -153,7 +180,10 @@ describe('client.auth', () => {
 
   it('register returns the decoded user and both session tokens', async () => {
     const { fetch, calls } = mockFetchResponse(
-      jsonResponse({ accessToken: 'a1', refreshToken: 'r1', user: buildUserDetailWire() }, 201),
+      jsonResponse(
+        { accessToken: 'a1', refreshToken: 'r1', user: buildCurrentUserDetailWire() },
+        201,
+      ),
     )
     const client = createClient({ baseUrl: BASE_URL, getToken: () => null, fetch })
 
@@ -183,7 +213,7 @@ describe('client.auth', () => {
   it('exchangeExtensionCode posts the code without any token and returns a new session', async () => {
     const code = 'b'.repeat(64)
     const { fetch, calls } = mockFetchResponse(
-      jsonResponse({ accessToken: 'a1', refreshToken: 'r1', user: buildUserDetailWire() }),
+      jsonResponse({ accessToken: 'a1', refreshToken: 'r1', user: buildCurrentUserDetailWire() }),
     )
     const client = createClient({ baseUrl: BASE_URL, getToken: () => 'stale', fetch })
 
