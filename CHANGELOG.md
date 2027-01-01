@@ -1,3 +1,9 @@
+## [2.1.0](https://github.com/Keimelion/Keimelion-API/compare/v2.0.0...v2.1.0) (2027-01-01)
+
+### Features
+
+* POST /v1/auth/oauth/:provider sign in with Google (KEI-6) ([#252](https://github.com/Keimelion/Keimelion-API/issues/252)) ([4e89f8f](https://github.com/Keimelion/Keimelion-API/commit/4e89f8f59ed1530f16989e817d7075bbeaadf882))
+
 ## [2.0.0](https://github.com/Keimelion/Keimelion-API/compare/v1.0.0...v2.0.0) (2026-12-26)
 
 ### ⚠ BREAKING CHANGES
