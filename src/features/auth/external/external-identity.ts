@@ -1,6 +1,6 @@
 import { ErrorCode } from '@keimelion/sdk/enums'
 import type { ExternalProvider } from '@keimelion/sdk/enums'
-import type { ExternalLoginRequestParsed } from '@keimelion/sdk/schemas'
+import type { ExternalGrantParsed } from '@keimelion/sdk/schemas'
 import { env } from '../../../config/env.js'
 import { readErrorName } from '../../../shared/utils/error.js'
 import { logger } from '../../../shared/utils/logger.js'
@@ -15,10 +15,11 @@ const IDENTITY_FETCHERS: Record<ExternalProvider, FetchExternalIdentity> = {
 
 export async function fetchExternalIdentity(
   provider: ExternalProvider,
-  input: ExternalLoginRequestParsed,
+  { code, codeVerifier }: ExternalGrantParsed,
 ): Promise<ProviderOutcome<ExternalIdentity>> {
   try {
-    return await IDENTITY_FETCHERS[provider]({ ...input, redirectUri: buildRedirectUri(provider) })
+    const redirectUri = buildRedirectUri(provider)
+    return await IDENTITY_FETCHERS[provider]({ code, codeVerifier, redirectUri })
   } catch (error: unknown) {
     logger.error({ event: PROVIDER_FAILURE_EVENT, provider, errorName: readErrorName(error) })
     return { errorCode: ErrorCode.OAUTH_PROVIDER_UNAVAILABLE }

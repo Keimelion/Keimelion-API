@@ -129,17 +129,34 @@ export const errorMap: Record<ErrorCode, { status: ContentfulStatusCode; message
     status: HttpStatus.NOT_FOUND,
     message: 'No account is linked to this sign-in provider yet: accept the terms to create one',
   },
+  OAUTH_ACCOUNT_IN_USE: {
+    status: HttpStatus.CONFLICT,
+    message: 'This sign-in provider account already opens another account',
+  },
   OAUTH_EMAIL_NOT_VERIFIED: {
     status: HttpStatus.FORBIDDEN,
     message: 'The sign-in provider has not verified this email address',
   },
   OAUTH_EMAIL_TAKEN: {
     status: HttpStatus.CONFLICT,
-    message: 'An account already uses this email address: sign in with its password',
+    message:
+      'An account already uses this email address: sign in the usual way, then link the provider',
+  },
+  OAUTH_PROVIDER_ALREADY_LINKED: {
+    status: HttpStatus.CONFLICT,
+    message: 'Another account of this sign-in provider is already linked',
   },
   OAUTH_PROVIDER_UNAVAILABLE: {
     status: HttpStatus.BAD_GATEWAY,
     message: 'The sign-in provider could not be reached',
+  },
+  LAST_SIGN_IN_METHOD: {
+    status: HttpStatus.CONFLICT,
+    message: 'Set a password before unlinking a sign-in provider',
+  },
+  PASSWORD_ALREADY_SET: {
+    status: HttpStatus.CONFLICT,
+    message: 'This account already has a password: change it with the current one',
   },
   INVALID_CREDENTIALS: { status: HttpStatus.BAD_REQUEST, message: 'Current password is incorrect' },
   INVALID_OPERATION: {

@@ -29,6 +29,7 @@ import { tagsListResponseSchema } from '../../../src/schemas/tags/list-tags.js'
 import { usersGetProfileResponseSchema } from '../../../src/schemas/users/get-profile.js'
 import { usersListReservationsResponseSchema } from '../../../src/schemas/users/list-reservations.js'
 import { usersListViewedListsResponseSchema } from '../../../src/schemas/users/list-viewed-lists.js'
+import { usersSignInMethodsResponseSchema } from '../../../src/schemas/users/sign-in-methods.js'
 import { usersUpdateProfileResponseSchema } from '../../../src/schemas/users/update-profile.js'
 import { messageResponseSchema } from '../../../src/schemas/_shared/message-response.js'
 import { noContentResponseSchema } from '../../../src/schemas/_shared/no-content.js'
@@ -46,7 +47,7 @@ import {
   buildReportDetailWire,
   buildReservationDetailWire,
   buildTagSummaryWire,
-  buildUserDetailWire,
+  buildCurrentUserDetailWire,
   CREATED_AT_ISO,
   ID,
   PAGINATION_WIRE,
@@ -55,6 +56,7 @@ import {
 import { paginated } from './endpoint-case.js'
 import type { EndpointCase } from './endpoint-case.js'
 
+const EXTERNAL_GRANT = { code: '4/0Ab_code', codeVerifier: 'v'.repeat(43) }
 const MESSAGE_WIRE = { message: 'Done' }
 const INVITE_TOKEN = 'a'.repeat(64)
 const RESERVATION_TOKEN = 'rsv_token'
@@ -357,13 +359,13 @@ export const USER_FACING_CASES: EndpointCase[] = [
   {
     id: 'GET /v1/users/me',
     call: (client) => client.users.getProfile(),
-    wire: { user: buildUserDetailWire() },
+    wire: { user: buildCurrentUserDetailWire() },
     schema: usersGetProfileResponseSchema,
   },
   {
     id: 'PATCH /v1/users/me',
     call: (client) => client.users.updateProfile({ username: null }),
-    wire: { user: buildUserDetailWire() },
+    wire: { user: buildCurrentUserDetailWire() },
     schema: usersUpdateProfileResponseSchema,
     body: { username: null },
   },
@@ -380,6 +382,29 @@ export const USER_FACING_CASES: EndpointCase[] = [
     wire: MESSAGE_WIRE,
     schema: messageResponseSchema,
     body: { currentPassword: 'old-password', newPassword: 'new-password' },
+  },
+  {
+    id: 'POST /v1/users/me/set-password',
+    call: (client) => client.users.setPassword({ newPassword: 'new-password' }),
+    wire: { user: buildCurrentUserDetailWire() },
+    schema: usersSignInMethodsResponseSchema,
+    body: { newPassword: 'new-password' },
+  },
+  {
+    id: 'POST /v1/users/me/linked-providers/:provider',
+    call: (client) => client.users.linkProvider('google', EXTERNAL_GRANT),
+    pathOverrides: { provider: 'google' },
+    wire: { user: buildCurrentUserDetailWire() },
+    schema: usersSignInMethodsResponseSchema,
+    body: EXTERNAL_GRANT,
+  },
+  {
+    id: 'POST /v1/users/me/linked-providers/:provider/unlink',
+    call: (client) => client.users.unlinkProvider('google', { currentPassword: 'old-password' }),
+    pathOverrides: { provider: 'google' },
+    wire: { user: buildCurrentUserDetailWire() },
+    schema: usersSignInMethodsResponseSchema,
+    body: { currentPassword: 'old-password' },
   },
   {
     id: 'POST /v1/users/me/request-email-change',

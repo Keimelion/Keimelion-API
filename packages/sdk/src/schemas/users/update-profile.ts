@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { LOCALES } from '../../enums/locale.js'
 import { supportedCurrencyEnum } from '../_shared/currency.js'
 import { emailPreferencesPatchSchema } from '../_shared/email-preferences.js'
-import { userDetailSchema } from '../_shared/user-detail.js'
+import { currentUserDetailSchema } from '../_shared/current-user-detail.js'
 import { usernameSchema } from '../_shared/username.js'
 
 // JSON contract. The same fields can be sent as multipart/form-data with an `image` file;
@@ -21,7 +21,7 @@ export type UsersUpdateProfileRequestInput = z.input<typeof usersUpdateProfileRe
 export type UsersUpdateProfileRequestParsed = z.output<typeof usersUpdateProfileRequestSchema>
 
 export const usersUpdateProfileResponseSchema = z.object({
-  user: userDetailSchema,
+  user: currentUserDetailSchema,
 })
 
 export type UsersUpdateProfileResponseInput = z.input<typeof usersUpdateProfileResponseSchema>

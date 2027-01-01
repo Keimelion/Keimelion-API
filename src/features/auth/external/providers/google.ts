@@ -17,6 +17,8 @@ const REJECTED_CODE_ERROR = 'invalid_grant'
 const PICTURE_SIZE_SUFFIX = /=s\d+-c$/
 const LARGE_PICTURE_SIZE_SUFFIX = '=s400-c'
 
+const GMAIL_DOMAIN = '@gmail.com'
+
 const signingKeys = createRemoteJWKSet(new URL(KEYS_URL), { timeoutDuration: TIMEOUT_MS })
 
 const tokenResponseSchema = z.object({ id_token: z.string() })
@@ -27,6 +29,8 @@ const claimsSchema = z.object({
   email: emailSchema,
   // Google documents this claim as a boolean and shows it as a string
   email_verified: z.union([z.boolean(), z.stringbool()]).default(false),
+  // Google Workspace domain of the account
+  hd: z.string().min(1).nullable().default(null),
   given_name: z.string().nullable().default(null),
   picture: z.url().nullable().default(null),
 })
@@ -88,7 +92,18 @@ async function readIdentity(idToken: string, clientId: string): Promise<External
     providerAccountId: claims.sub,
     email: claims.email,
     isEmailVerified: claims.email_verified,
+    isEmailAuthoritative: isGoogleMailbox(claims),
     firstName: claims.given_name,
     pictureUrl: claims.picture?.replace(PICTURE_SIZE_SUFFIX, LARGE_PICTURE_SIZE_SUFFIX) ?? null,
   }
+}
+
+// Any address can open a Google account (Outlook, Free…): Google only runs the Gmail and Workspace ones.
+// https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
+function isGoogleMailbox({
+  email,
+  email_verified: isVerified,
+  hd: workspaceDomain,
+}: z.output<typeof claimsSchema>): boolean {
+  return isVerified && (email.endsWith(GMAIL_DOMAIN) || workspaceDomain !== null)
 }

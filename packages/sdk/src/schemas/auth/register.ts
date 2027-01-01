@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { passwordSchema } from '../_shared/password.js'
 import { usernameSchema } from '../_shared/username.js'
 import { supportedCurrencyEnum } from '../_shared/currency.js'
-import { userDetailSchema } from '../_shared/user-detail.js'
+import { currentUserDetailSchema } from '../_shared/current-user-detail.js'
 import { emailSchema } from '../_shared/email.js'
 
 const optionalUsernameSchema = usernameSchema
@@ -26,7 +26,7 @@ export type RegisterRequestParsed = z.output<typeof registerRequestSchema>
 export const registerResponseSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
-  user: userDetailSchema,
+  user: currentUserDetailSchema,
 })
 
 export type RegisterResponseInput = z.input<typeof registerResponseSchema>

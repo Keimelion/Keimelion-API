@@ -64,6 +64,19 @@ export async function lockUser(
   return user?.id ?? null
 }
 
+// Same lock, for a write that depends on how the user signs in: the values hold until the transaction ends.
+export async function lockSignInState(
+  condition: SQL | undefined,
+  tx: DbTransaction,
+): Promise<Pick<User, 'emailVerifiedAt' | 'passwordHash'> | null> {
+  const [user] = await tx
+    .select({ emailVerifiedAt: users.emailVerifiedAt, passwordHash: users.passwordHash })
+    .from(users)
+    .where(condition)
+    .for('no key update')
+  return user ?? null
+}
+
 export async function anonymizeUser(
   tx: DbTransaction,
   userId: string,

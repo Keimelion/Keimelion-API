@@ -27,7 +27,8 @@ import {
   updateUserProfile,
 } from '../users/users.repository.js'
 import { processOptionalImage, runWithImageRollback } from '../uploads/images.service.js'
-import { isActiveAccount, toUserDetail } from '../../shared/types/user.js'
+import { loadCurrentUserDetail } from '../users/current-user.js'
+import { isActiveAccount, toCurrentUserDetail } from '../../shared/types/user.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { UserToken } from '../../db/entities/user-tokens/user-tokens.schema.js'
 import type { Image } from '../../db/entities/images/images.schema.js'
@@ -115,7 +116,7 @@ export async function registerUser(
   return {
     data: {
       ...registration.tokens,
-      user: toUserDetail({ ...finalUser.row, avatarImage: finalUser.avatarImage }),
+      user: toCurrentUserDetail({ ...finalUser.row, avatarImage: finalUser.avatarImage }, []),
     },
     httpStatus: HttpStatus.CREATED,
   }
@@ -229,7 +230,7 @@ export async function loginUser(
   const sessionUser = await adoptBrowserLocale(user, browserLocale)
   const session = await openSession(sessionUser)
   return {
-    data: { ...session.tokens, user: toUserDetail(session.user) },
+    data: { ...session.tokens, user: await loadCurrentUserDetail(session.user) },
     httpStatus: HttpStatus.OK,
   }
 }
@@ -315,7 +316,7 @@ export async function exchangeExtensionCode(
 
   const session = await openSession(user)
   return {
-    data: { ...session.tokens, user: toUserDetail(session.user) },
+    data: { ...session.tokens, user: await loadCurrentUserDetail(session.user) },
     httpStatus: HttpStatus.OK,
   }
 }
@@ -345,7 +346,7 @@ export async function requestPasswordReset(
 ): Promise<ServiceResult<ForgotPasswordResponseParsed & { passwordResetToken?: string }>> {
   const user = await findUserByEmail(input.email)
 
-  if (!user?.passwordHash) {
+  if (!user || !canResetPassword(user)) {
     return { data: { message: PASSWORD_RESET_GENERIC_MESSAGE }, httpStatus: HttpStatus.OK }
   }
 
@@ -362,6 +363,12 @@ export async function requestPasswordReset(
     data: { message: PASSWORD_RESET_GENERIC_MESSAGE, passwordResetToken: rawToken },
     httpStatus: HttpStatus.OK,
   }
+}
+
+// An account created with an external provider gets its first password this way. An invited account
+// has none either, but its invitation link is the same token: a shorter one must not replace it.
+function canResetPassword({ passwordHash, activatedAt }: User): boolean {
+  return passwordHash !== null || activatedAt !== null
 }
 
 export async function resetPassword(

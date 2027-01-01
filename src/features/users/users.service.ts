@@ -57,6 +57,7 @@ import {
 } from './users.repository.js'
 import type { UpdateUserProfileFields } from './users.repository.js'
 import { findUserUniqueErrorCode } from '../../db/entities/users/users.unique-violations.js'
+import { loadCurrentUserDetail } from './current-user.js'
 import { toUserDetail } from '../../shared/types/user.js'
 import { toFeedbackDetail } from '../../shared/types/feedback.js'
 import { toItemDetail } from '../../shared/types/item.js'
@@ -77,7 +78,7 @@ import {
 } from './export/export-entities.js'
 import { toReservationProfileEntry } from '../reservations/reservations.types.js'
 import type { ReservationProfileEntry } from '../reservations/reservations.types.js'
-import type { UserDetail, UserWrite } from '../../shared/types/user.js'
+import type { CurrentUserDetail, UserWrite } from '../../shared/types/user.js'
 import type { User } from '../../db/entities/users/users.schema.js'
 import type { ServiceResult } from '../../shared/types/service.js'
 import type { PartialWrite } from '../../shared/types/api.js'
@@ -108,20 +109,22 @@ interface ZipExportResult {
 
 export type ExportResult = JsonExportResult | ZipExportResult
 
-export async function getProfile(userId: string): Promise<ServiceResult<{ user: UserDetail }>> {
+export async function getProfile(
+  userId: string,
+): Promise<ServiceResult<{ user: CurrentUserDetail }>> {
   const user = await findUserByIdWithAvatar(userId)
 
   if (!user) {
     return serviceError(ErrorCode.NOT_FOUND)
   }
 
-  return { data: { user: toUserDetail(user) }, httpStatus: HttpStatus.OK }
+  return { data: { user: await loadCurrentUserDetail(user) }, httpStatus: HttpStatus.OK }
 }
 
 export async function updateProfile(
   userId: string,
   input: UpdateUserProfileInput,
-): Promise<ServiceResult<{ user: UserDetail }>> {
+): Promise<ServiceResult<{ user: CurrentUserDetail }>> {
   const { avatarBuffer, clearAvatar, ...rest } = input
   const fieldPatch = pickDefined(rest)
 
@@ -155,7 +158,7 @@ export async function updateProfile(
 
   return {
     data: {
-      user: toUserDetail({
+      user: await loadCurrentUserDetail({
         ...updatedUser,
         avatarImage: resolveCurrentImage(
           updatedUser.avatarImageId,
