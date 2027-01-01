@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { userDetailSchema } from '../_shared/user-detail.js'
+import { currentUserDetailSchema } from '../_shared/current-user-detail.js'
 
 export const usersGetProfileResponseSchema = z.object({
-  user: userDetailSchema,
+  user: currentUserDetailSchema,
 })
 
 export type UsersGetProfileResponseInput = z.input<typeof usersGetProfileResponseSchema>

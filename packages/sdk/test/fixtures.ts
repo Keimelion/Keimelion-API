@@ -1,6 +1,7 @@
 import type { ImageDetailInput } from '../src/schemas/_shared/image-detail.js'
 import type { AdminDailyStatsInput } from '../src/schemas/admin/stats/admin-daily-stats.js'
 import type { CategorySummaryInput } from '../src/schemas/_shared/category-summary.js'
+import type { CurrentUserDetailInput } from '../src/schemas/_shared/current-user-detail.js'
 import type { FeedbackDetailInput } from '../src/schemas/_shared/feedback-detail.js'
 import type {
   ItemDetailInput,
@@ -67,6 +68,10 @@ export function buildUserDetailWire(): UserDetailInput {
     createdAt: CREATED_AT_ISO,
     updatedAt: UPDATED_AT_ISO,
   }
+}
+
+export function buildCurrentUserDetailWire(): CurrentUserDetailInput {
+  return { ...buildUserDetailWire(), hasPassword: true, linkedProviders: ['google'] }
 }
 
 export function buildTagSummaryWire(): TagSummaryInput {

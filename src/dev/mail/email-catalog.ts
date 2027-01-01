@@ -10,6 +10,11 @@ import { buildReservationConfirmationEmail } from '../../features/reservations/e
 import { buildReservationDigestEmail } from '../../features/reservations/emails/reservation-digest.email.js'
 import { buildEmailChangeConfirmationEmail } from '../../features/users/emails/email-change-confirmation.email.js'
 import { buildEmailChangeWarningEmail } from '../../features/users/emails/email-change-warning.email.js'
+import {
+  LinkedPasswordStates,
+  buildProviderLinkedEmail,
+} from '../../features/users/emails/provider-linked.email.js'
+import { buildProviderUnlinkedEmail } from '../../features/users/emails/provider-unlinked.email.js'
 import type { RenderedEmail } from '../../shared/mail/shell/email-shell.js'
 
 const SAMPLE_VERIFY_TOKEN = '00000000-0000-4000-8000-000000000176'
@@ -21,6 +26,7 @@ const SAMPLE_LIST_NAME = 'Le mariage de Léa & Axel'
 const SAMPLE_VALIDITY_HOURS = 24
 const SAMPLE_RESET_VALIDITY_HOURS = 1
 const SAMPLE_INVITE_VALIDITY_DAYS = 7
+const SAMPLE_PROVIDER_NAME = 'Google'
 const SAMPLE_RESERVER_NAME = 'Marie'
 const SAMPLE_GIFT_NAME = 'Service à thé en porcelaine'
 const SAMPLE_LIST_ID = '00000000-0000-4000-8000-000000000200'
@@ -84,6 +90,31 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     name: 'email-change-warning',
     description: 'Email change: warning sent to the current address',
     render: (locale) => buildEmailChangeWarningEmail({ locale }),
+  },
+  {
+    name: 'provider-linked',
+    description: 'External provider linked, the password still works',
+    render: (locale) =>
+      buildProviderLinkedEmail({
+        locale,
+        providerName: SAMPLE_PROVIDER_NAME,
+        passwordState: LinkedPasswordStates.KEPT,
+      }),
+  },
+  {
+    name: 'provider-linked-password-removed',
+    description: 'External provider linked to an unverified account: its old password was removed',
+    render: (locale) =>
+      buildProviderLinkedEmail({
+        locale,
+        providerName: SAMPLE_PROVIDER_NAME,
+        passwordState: LinkedPasswordStates.REMOVED,
+      }),
+  },
+  {
+    name: 'provider-unlinked',
+    description: 'External provider unlinked from the profile',
+    render: (locale) => buildProviderUnlinkedEmail({ locale, providerName: SAMPLE_PROVIDER_NAME }),
   },
   {
     name: 'staff-invitation',

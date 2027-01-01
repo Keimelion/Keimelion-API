@@ -8,12 +8,13 @@ import { findUserByExternalAccount } from '../../../db/entities/external-account
 import type { User } from '../../../db/entities/users/users.schema.js'
 import { EMAIL_DEFAULT_LOCALE } from '../../../shared/mail/mail.locale.js'
 import type { ServiceResult } from '../../../shared/types/service.js'
-import { toUserDetail } from '../../../shared/types/user.js'
+import { toCurrentUserDetail } from '../../../shared/types/user.js'
 import type { UserRowWithAvatar } from '../../../shared/types/user.js'
 import { readErrorName } from '../../../shared/utils/error.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { downloadPublicImage } from '../../../shared/utils/public-image.js'
 import { serviceError } from '../../../shared/utils/response.js'
+import { loadCurrentUserDetail } from '../../users/current-user.js'
 import { findUserByEmail, insertExternalUser } from '../../users/users.repository.js'
 import {
   adoptBrowserLocale,
@@ -23,6 +24,7 @@ import {
   resolveSessionDenial,
 } from '../auth.service.js'
 import type { OpenedSession } from '../auth.service.js'
+import { linkAccountByEmail } from './external-email-link.js'
 import { fetchExternalIdentity } from './external-identity.js'
 import type { ExternalIdentity } from './external.types.js'
 import { buildUsernameCandidates } from './external-username.js'
@@ -40,9 +42,14 @@ export async function loginWithProvider(
   const user = await findUserByExternalAccount(identity)
   if (user !== null) return openExistingAccount(user, browserLocale)
 
-  if (!identity.isEmailVerified) return serviceError(ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
-  if (!input.acceptsTerms) return serviceError(await explainMissingAccount(identity.email))
-  return registerExternalUser(identity, browserLocale ?? EMAIL_DEFAULT_LOCALE)
+  const { email } = identity
+  if (email === null || !identity.isEmailVerified) {
+    return serviceError(ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
+  }
+  const emailOwner = await findUserByEmail(email)
+  if (emailOwner !== undefined) return openEmailOwnerAccount(identity, emailOwner, browserLocale)
+  if (!input.acceptsTerms) return serviceError(ErrorCode.OAUTH_ACCOUNT_NOT_FOUND)
+  return registerExternalUser({ ...identity, email }, browserLocale ?? EMAIL_DEFAULT_LOCALE)
 }
 
 async function openExistingAccount(
@@ -56,19 +63,48 @@ async function openExistingAccount(
 
   const session = await openSession(await adoptBrowserLocale(user, browserLocale))
   return {
-    data: { ...session.tokens, user: toUserDetail(session.user), isNewAccount: false },
+    data: {
+      ...session.tokens,
+      user: await loadCurrentUserDetail(session.user),
+      isNewAccount: false,
+      isNewlyLinked: false,
+      isPasswordRemoved: false,
+    },
     httpStatus: HttpStatus.OK,
   }
 }
 
-// The provider vouches for the email, so its owner may learn that a Keimelion account uses it.
-async function explainMissingAccount(email: string): Promise<ErrorCode> {
-  const emailOwner = await findUserByEmail(email)
-  return emailOwner === undefined ? ErrorCode.OAUTH_ACCOUNT_NOT_FOUND : ErrorCode.OAUTH_EMAIL_TAKEN
+// A simultaneous sign-in with the same external account may have linked it first: it opens normally.
+async function openEmailOwnerAccount(
+  identity: ExternalIdentity,
+  emailOwner: UserRowWithAvatar,
+  browserLocale: Locale | null,
+): Promise<ServiceResult<ExternalLoginResponseParsed>> {
+  const link = await linkAccountByEmail(identity, emailOwner, browserLocale)
+  if (!('errorCode' in link)) {
+    return {
+      data: {
+        ...link.tokens,
+        user: await loadCurrentUserDetail(link.user),
+        isNewAccount: false,
+        isNewlyLinked: true,
+        isPasswordRemoved: link.isPasswordRemoved,
+      },
+      httpStatus: HttpStatus.OK,
+    }
+  }
+  if (link.errorCode !== ErrorCode.OAUTH_EMAIL_TAKEN) return serviceError(link.errorCode)
+  const linkedUser = await findUserByExternalAccount(identity)
+  if (linkedUser === null) return serviceError(link.errorCode)
+  return openExistingAccount(linkedUser, browserLocale)
+}
+
+interface RegistrableIdentity extends ExternalIdentity {
+  email: string
 }
 
 async function registerExternalUser(
-  identity: ExternalIdentity,
+  identity: RegistrableIdentity,
   locale: Locale,
 ): Promise<ServiceResult<ExternalLoginResponseParsed>> {
   const registration = await createExternalUser(identity, locale)
@@ -76,15 +112,21 @@ async function registerExternalUser(
 
   const user = await importPicture(registration.user, identity.pictureUrl)
   return {
-    data: { ...registration.tokens, user: toUserDetail(user), isNewAccount: true },
+    data: {
+      ...registration.tokens,
+      user: toCurrentUserDetail(user, [identity.provider]),
+      isNewAccount: true,
+      isNewlyLinked: false,
+      isPasswordRemoved: false,
+    },
     httpStatus: HttpStatus.OK,
   }
 }
 
-// The unique constraints decide whether the email or a username is taken. An account that already holds
-// the email is never linked: an external service must not open an account protected by a password.
+// The unique constraints decide whether the email or a username is taken: an account created with the
+// email since the lookup is not linked here, the visitor tries again.
 async function createExternalUser(
-  { provider, providerAccountId, email, firstName }: ExternalIdentity,
+  { provider, providerAccountId, email, firstName }: RegistrableIdentity,
   locale: Locale,
 ): Promise<OpenedSession<User> | { errorCode: ErrorCode }> {
   for (const username of buildUsernameCandidates(firstName)) {

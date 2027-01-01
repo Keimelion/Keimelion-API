@@ -1,3 +1,4 @@
+import type { ExternalProvider } from '../../enums/auth-provider.js'
 import { HttpMethod } from '../../enums/http.js'
 import { messageResponseSchema } from '../../schemas/_shared/message-response.js'
 import type { MessageResponseParsed } from '../../schemas/_shared/message-response.js'
@@ -26,6 +27,13 @@ import type {
   UsersRequestEmailChangeRequestInput,
   UsersRequestEmailChangeResponseParsed,
 } from '../../schemas/users/request-email-change.js'
+import { usersSignInMethodsResponseSchema } from '../../schemas/users/sign-in-methods.js'
+import type {
+  UsersLinkProviderRequestInput,
+  UsersSetPasswordRequestInput,
+  UsersSignInMethodsResponseParsed,
+  UsersUnlinkProviderRequestInput,
+} from '../../schemas/users/sign-in-methods.js'
 import { usersUpdateProfileResponseSchema } from '../../schemas/users/update-profile.js'
 import type {
   UsersUpdateProfileRequestInput,
@@ -44,6 +52,16 @@ export interface UsersClient {
   ): Promise<UsersUpdateProfileResponseParsed>
   deleteAccount(): Promise<MessageResponseParsed>
   changePassword(input: UsersChangePasswordRequestInput): Promise<MessageResponseParsed>
+  // First password of an account created with an external provider. The session stays open.
+  setPassword(input: UsersSetPasswordRequestInput): Promise<UsersSignInMethodsResponseParsed>
+  linkProvider(
+    provider: ExternalProvider,
+    input: UsersLinkProviderRequestInput,
+  ): Promise<UsersSignInMethodsResponseParsed>
+  unlinkProvider(
+    provider: ExternalProvider,
+    input: UsersUnlinkProviderRequestInput,
+  ): Promise<UsersSignInMethodsResponseParsed>
   // Emails a link to the new address; the current one stays active until the link is confirmed.
   requestEmailChange(
     input: UsersRequestEmailChangeRequestInput,
@@ -95,6 +113,29 @@ export function createUsersClient(http: HttpClient): UsersClient {
         path: UsersPaths.CHANGE_PASSWORD,
         body: input,
         responseSchema: messageResponseSchema,
+      }),
+    setPassword: (input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: UsersPaths.SET_PASSWORD,
+        body: input,
+        responseSchema: usersSignInMethodsResponseSchema,
+      }),
+    linkProvider: (provider, input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: UsersPaths.LINK_PROVIDER,
+        pathParams: { provider },
+        body: input,
+        responseSchema: usersSignInMethodsResponseSchema,
+      }),
+    unlinkProvider: (provider, input) =>
+      http.request({
+        method: HttpMethod.POST,
+        path: UsersPaths.UNLINK_PROVIDER,
+        pathParams: { provider },
+        body: input,
+        responseSchema: usersSignInMethodsResponseSchema,
       }),
     requestEmailChange: (input) =>
       http.request({

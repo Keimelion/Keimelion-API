@@ -1451,9 +1451,25 @@ describe('POST /v1/auth/forgot-password', () => {
     expect(body.message).toBe('If this email is registered, a reset link has been sent')
   })
 
-  it('returns 200 silently for an OAuth user with no password', async () => {
-    const oauthUser = { ...VALID_USER, passwordHash: null }
-    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(oauthUser)
+  it('sends the reset link to an account created with an external provider, which has no password', async () => {
+    const externalUser = { ...VALID_USER, passwordHash: null }
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(externalUser)
+    mockUserTokenSave()
+
+    const response = await apiRequest('/v1/auth/forgot-password', {
+      method: 'POST',
+      body: { email: 'user@example.com' },
+    })
+
+    const body = (await response.json()) as { message: string; passwordResetToken?: string }
+    expect(response.status).toBe(200)
+    expect(body.message).toBe('If this email is registered, a reset link has been sent')
+    expect(body.passwordResetToken).toBeDefined()
+  })
+
+  it('never replaces the link of a pending invitation', async () => {
+    const invitedUser = { ...VALID_USER, passwordHash: null, activatedAt: null }
+    vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(invitedUser)
 
     const response = await apiRequest('/v1/auth/forgot-password', {
       method: 'POST',

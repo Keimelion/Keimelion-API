@@ -19,6 +19,7 @@ type WebAppPath = (typeof WebAppPaths)[keyof typeof WebAppPaths]
 export const WebAppPages = {
   SIGNUP: '/auth/signup',
   FORGOT_PASSWORD: '/auth/forgot-password',
+  PROFILE: '/profile',
   EMAIL_PREFERENCES: '/profile/emails',
 } as const
 

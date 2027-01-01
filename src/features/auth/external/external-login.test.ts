@@ -6,8 +6,14 @@ import { ErrorCode } from '@keimelion/sdk/enums'
 import { externalLoginResponseSchema } from '@keimelion/sdk/schemas'
 import { env } from '../../../config/env.js'
 import { db } from '../../../db/client.js'
+import { accessTokens } from '../../../db/entities/access-tokens/access-tokens.schema.js'
+import { emailChangeRequests } from '../../../db/entities/email-change-requests/email-change-requests.schema.js'
+import { extensionCodes } from '../../../db/entities/extension-codes/extension-codes.schema.js'
 import { externalAccounts } from '../../../db/entities/external-accounts/external-accounts.schema.js'
+import { refreshTokens } from '../../../db/entities/refresh-tokens/refresh-tokens.schema.js'
+import { userTokens } from '../../../db/entities/user-tokens/user-tokens.schema.js'
 import type { User } from '../../../db/entities/users/users.schema.js'
+import { sendMail } from '../../../shared/mail/mail.sender.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { makeAdminUser } from '../../../shared/test/fixtures/users.js'
 import { renderSql } from '../../../shared/test/render-sql.js'
@@ -16,6 +22,7 @@ import { downloadPublicImage } from '../../../shared/utils/public-image.js'
 import { processOptionalImage } from '../../uploads/images.service.js'
 import type * as ImagesService from '../../uploads/images.service.js'
 
+vi.mock('../../../shared/mail/mail.sender.js', () => ({ sendMail: vi.fn() }))
 vi.mock('../../../shared/utils/public-image.js', () => ({ downloadPublicImage: vi.fn() }))
 vi.mock('../../uploads/images.service.js', async (importOriginal) => ({
   ...(await importOriginal<typeof ImagesService>()),
@@ -199,7 +206,7 @@ describe('POST /v1/auth/oauth/:provider', () => {
       expect(db.transaction).toHaveBeenCalledOnce()
     })
 
-    it('refuses an email another account uses, without linking the two', async () => {
+    it('refuses an email another account took since the lookup', async () => {
       await mockGoogleAccount()
       mockAccountRefusedBy('users_email_lower_unique')
 
@@ -310,15 +317,6 @@ describe('POST /v1/auth/oauth/:provider', () => {
       expect(db.insert).not.toHaveBeenCalled()
     })
 
-    it('says that another account uses the email', async () => {
-      await mockGoogleAccount()
-      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce(GOOGLE_USER)
-
-      const response = await postExternalLogin(inputWithoutTerms)
-
-      await expectError(response, 409, ErrorCode.OAUTH_EMAIL_TAKEN)
-    })
-
     it('says nothing about an email Google has not verified', async () => {
       await mockGoogleAccount({ email_verified: false })
 
@@ -326,6 +324,175 @@ describe('POST /v1/auth/oauth/:provider', () => {
 
       await expectError(response, 403, ErrorCode.OAUTH_EMAIL_NOT_VERIFIED)
       expect(db.query.users.findFirst).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('email of an existing account', () => {
+    const OWNER = makeAdminUser({
+      id: '00000000-0000-0000-0000-000000000043',
+      email: 'zoe@gmail.com',
+      username: 'Zoé M',
+      role: 'user',
+    })
+
+    function mockEmailOwner(overrides: Partial<User> = {}): User {
+      const owner = { ...OWNER, ...overrides }
+      vi.mocked(db.query.users.findFirst).mockResolvedValueOnce({
+        ...owner,
+        avatarImage: null,
+      } as never)
+      const chain = { from: vi.fn(), where: vi.fn(), for: vi.fn().mockResolvedValue([owner]) }
+      chain.from.mockReturnValue(chain)
+      chain.where.mockReturnValue(chain)
+      vi.mocked(db.select).mockReturnValueOnce(chain as never)
+      return owner
+    }
+
+    function mockLinkInsert(rows: { userId: string }[]): ReturnType<typeof vi.fn> {
+      const returning = vi.fn().mockResolvedValue(rows)
+      const valuesSpy = vi
+        .fn()
+        .mockReturnValue({ onConflictDoNothing: vi.fn().mockReturnValue({ returning }) })
+      vi.mocked(db.insert).mockReturnValueOnce({ values: valuesSpy } as never)
+      return valuesSpy
+    }
+
+    beforeEach(() => {
+      vi.mocked(sendMail).mockResolvedValue({ isSuccess: true, messageId: 'mail-1' })
+    })
+
+    it.each([true, false])(
+      'links Google to a verified account and keeps its password (acceptsTerms: %j)',
+      async (acceptsTerms) => {
+        await mockGoogleAccount({ picture: PICTURE_URL })
+        mockEmailOwner()
+        const valuesSpy = mockLinkInsert([{ userId: OWNER.id }])
+
+        const response = await postExternalLogin({ ...LOGIN_INPUT, acceptsTerms })
+
+        const body = externalLoginResponseSchema.parse(await response.json())
+        expect(response.status).toBe(200)
+        expect(body).toMatchObject({
+          isNewAccount: false,
+          isNewlyLinked: true,
+          isPasswordRemoved: false,
+          user: { id: OWNER.id, username: 'Zoé M', locale: 'fr', hasPassword: true },
+        })
+        expect(valuesSpy).toHaveBeenCalledExactlyOnceWith({
+          userId: OWNER.id,
+          provider: 'google',
+          providerAccountId: GOOGLE_ID,
+        })
+        expect(db.delete).not.toHaveBeenCalled()
+        expect(downloadPublicImage).not.toHaveBeenCalled()
+        await vi.waitFor(() => {
+          expect(sendMail).toHaveBeenCalledOnce()
+        })
+        expect(vi.mocked(sendMail).mock.calls[0]?.[0]).toMatchObject({
+          to: OWNER.email,
+          subject: 'Google a été ajouté à votre compte',
+        })
+      },
+    )
+
+    it('removes every former way in of an account whose email was never verified', async () => {
+      await mockGoogleAccount()
+      const owner = mockEmailOwner({ emailVerifiedAt: null, createdAt: new Date('2020-01-01') })
+      mockLinkInsert([{ userId: OWNER.id }])
+      const claimedUser = { ...owner, passwordHash: null, emailVerifiedAt: new Date() }
+      const setSpy = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([claimedUser]) }),
+      })
+      vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as never)
+
+      const response = await postExternalLogin()
+
+      const body = externalLoginResponseSchema.parse(await response.json())
+      expect(body).toMatchObject({
+        isNewlyLinked: true,
+        isPasswordRemoved: true,
+        user: { hasPassword: false },
+      })
+      expect(body.user.emailVerifiedAt).not.toBeNull()
+      expect(setSpy.mock.calls[0]?.[0]).toMatchObject({
+        passwordHash: null,
+        emailVerifiedAt: expect.any(Date) as Date,
+      })
+      expect(vi.mocked(db.delete).mock.calls.map(([table]) => table)).toEqual([
+        emailChangeRequests,
+        userTokens,
+        externalAccounts,
+        accessTokens,
+        refreshTokens,
+        extensionCodes,
+      ])
+      await vi.waitFor(() => {
+        expect(vi.mocked(sendMail).mock.calls[0]?.[0].subject).toBe(
+          'Google a été ajouté, et votre ancien mot de passe retiré',
+        )
+      })
+    })
+
+    it('links a Google Workspace address', async () => {
+      await mockGoogleAccount({ email: 'zoe@studio.example', hd: 'studio.example' })
+      mockEmailOwner({ email: 'zoe@studio.example' })
+      mockLinkInsert([{ userId: OWNER.id }])
+
+      const response = await postExternalLogin()
+
+      expect(response.status).toBe(200)
+    })
+
+    it.each(['zoe@outlook.com', 'zoe@notgmail.com', 'zoe@gmail.com.example.org'])(
+      'never links %s, an address Google does not run',
+      async (email) => {
+        await mockGoogleAccount({ email })
+        mockEmailOwner({ email })
+
+        const response = await postExternalLogin()
+
+        await expectError(response, 409, ErrorCode.OAUTH_EMAIL_TAKEN)
+        expect(db.transaction).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([
+      ['a banned account', { bannedAt: new Date() }, 403, ErrorCode.ACCOUNT_BANNED],
+      ['a deleted account', { deletedAt: new Date() }, 401, ErrorCode.UNAUTHORIZED],
+    ])('changes nothing on %s', async (_account, overrides, status, code) => {
+      await mockGoogleAccount()
+      mockEmailOwner(overrides)
+
+      const response = await postExternalLogin()
+
+      await expectError(response, status, code)
+      expect(db.transaction).not.toHaveBeenCalled()
+      expect(sendMail).not.toHaveBeenCalled()
+    })
+
+    it('links nothing when another Google account is already linked', async () => {
+      await mockGoogleAccount()
+      mockEmailOwner()
+      mockLinkInsert([])
+
+      const response = await postExternalLogin()
+
+      await expectError(response, 409, ErrorCode.OAUTH_EMAIL_TAKEN)
+      expect(sendMail).not.toHaveBeenCalled()
+    })
+
+    it('signs in when a simultaneous request has just linked the same Google account', async () => {
+      await mockGoogleAccount()
+      mockEmailOwner()
+      mockLinkInsert([])
+      vi.mocked(db.query.externalAccounts.findFirst)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ user: { ...OWNER, avatarImage: null } } as never)
+
+      const response = await postExternalLogin()
+
+      const body = externalLoginResponseSchema.parse(await response.json())
+      expect(body).toMatchObject({ isNewlyLinked: false, user: { id: OWNER.id } })
     })
   })
 

@@ -34,7 +34,7 @@ import {
   verifyEmailResponseSchema,
 } from '../../src/schemas/auth/verify-email.js'
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../../src/schemas/_shared/password.js'
-import { buildImageDetailWire, buildUserDetailWire, UPDATED_AT_ISO } from '../fixtures.js'
+import { buildImageDetailWire, buildCurrentUserDetailWire, UPDATED_AT_ISO } from '../fixtures.js'
 
 describe('loginRequestSchema', () => {
   it('normalises the email to lowercase', () => {
@@ -62,7 +62,7 @@ describe('loginResponseSchema', () => {
     const parsed = loginResponseSchema.parse({
       accessToken: 'access',
       refreshToken: 'refresh',
-      user: buildUserDetailWire(),
+      user: buildCurrentUserDetailWire(),
     })
 
     expect(parsed.user.createdAt).toBeInstanceOf(Date)
@@ -74,7 +74,7 @@ describe('loginResponseSchema', () => {
     const parsed = loginResponseSchema.parse({
       accessToken: 'access',
       refreshToken: 'refresh',
-      user: { ...buildUserDetailWire(), firstName: 'Jane', lastName: 'Doe' },
+      user: { ...buildCurrentUserDetailWire(), firstName: 'Jane', lastName: 'Doe' },
     })
 
     expect(parsed.user).not.toHaveProperty('firstName')
@@ -85,7 +85,7 @@ describe('loginResponseSchema', () => {
     const parsed = loginResponseSchema.parse({
       accessToken: 'access',
       refreshToken: 'refresh',
-      user: { ...buildUserDetailWire(), avatar: buildImageDetailWire() },
+      user: { ...buildCurrentUserDetailWire(), avatar: buildImageDetailWire() },
     })
 
     expect(parsed.user.avatar?.createdAt).toBeInstanceOf(Date)
@@ -95,7 +95,7 @@ describe('loginResponseSchema', () => {
     const parsed = loginResponseSchema.parse({
       accessToken: 'access',
       refreshToken: 'refresh',
-      user: { ...buildUserDetailWire(), futureField: 'x' },
+      user: { ...buildCurrentUserDetailWire(), futureField: 'x' },
       futureTopLevel: true,
     })
 
@@ -108,7 +108,7 @@ describe('loginResponseSchema', () => {
       accessToken: 'access',
       refreshToken: 'refresh',
       user: {
-        ...buildUserDetailWire(),
+        ...buildCurrentUserDetailWire(),
         emailVerifiedAt: null,
         emailVerificationDeadlineAt: UPDATED_AT_ISO,
       },
@@ -121,7 +121,7 @@ describe('loginResponseSchema', () => {
     const result = loginResponseSchema.safeParse({
       accessToken: 'access',
       refreshToken: 'refresh',
-      user: { ...buildUserDetailWire(), emailVerificationDeadlineAt: undefined },
+      user: { ...buildCurrentUserDetailWire(), emailVerificationDeadlineAt: undefined },
     })
 
     expect(result.success).toBe(false)
@@ -134,7 +134,7 @@ describe('loginResponseSchema', () => {
     const result = loginResponseSchema.safeParse({
       accessToken: 'access',
       refreshToken: 'refresh',
-      user: { ...buildUserDetailWire(), createdAt: 'yesterday' },
+      user: { ...buildCurrentUserDetailWire(), createdAt: 'yesterday' },
     })
 
     expect(result.success).toBe(false)
@@ -174,7 +174,11 @@ describe('registerRequestSchema', () => {
 
 describe('registerResponseSchema', () => {
   it('signs the account in right away with both session tokens', () => {
-    const wire = { accessToken: 'access', refreshToken: 'refresh', user: buildUserDetailWire() }
+    const wire = {
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      user: buildCurrentUserDetailWire(),
+    }
 
     const withoutAccessToken = registerResponseSchema.safeParse({ ...wire, accessToken: undefined })
 
