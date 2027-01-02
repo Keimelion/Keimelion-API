@@ -1427,11 +1427,12 @@ describe('POST /v1/admin/users', () => {
     const response = await apiRequest('/v1/admin/users', {
       method: 'POST',
       token,
-      body: { email: 'new@example.com', role: 'user' },
+      body: { email: 'new@example.com', username: 'camille', role: 'user' },
     })
 
     const body = (await response.json()) as { passwordResetToken: string }
     const mail = await waitForSentMail()
+    expect(mail.text).toContain('Bonjour camille,')
     const setPasswordUrl = `${WEB_APP_URL}/auth/reset-password#token=${body.passwordResetToken}`
     expect(response.status).toBe(201)
     expect(mail.to).toBe('new@example.com')
@@ -1753,6 +1754,7 @@ describe('POST /v1/admin/users/:id/resend-invitation', () => {
     expect(body.user.status).toBe('invited')
     expect(body.user.activatedAt).toBeNull()
     expect(mail.to).toBe('staff@example.com')
+    expect(mail.text).toContain('Bonjour pendingstaff,')
     expect(mail.subject).toBe('Votre accès au Backoffice Keimêlion')
     expect(mail.html).toContain('<strong>modérateur</strong>')
     expect(mail.html).toContain(`href="${setPasswordUrl}"`)

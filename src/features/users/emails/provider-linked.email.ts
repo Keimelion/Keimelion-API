@@ -20,6 +20,7 @@ export type LinkedPasswordState = (typeof LinkedPasswordStates)[keyof typeof Lin
 
 export interface ProviderLinkedEmailInput {
   locale: Locale
+  username: string | null
   providerName: string
   passwordState: LinkedPasswordState
 }
@@ -136,6 +137,7 @@ export function buildProviderLinkedEmail(input: ProviderLinkedEmailInput): Rende
     bannerTheme: EmailBannerThemes.ACCOUNT,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: input.username,
     paragraphs: copy.paragraphs,
     action: { label: copy.cta, url: buildWebAppPageUrl(WebAppPages.PROFILE) },
     infoBox: { highlight: shared.highlight, text: copy.ifNotYou },

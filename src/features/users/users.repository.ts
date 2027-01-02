@@ -15,7 +15,7 @@ import type { ExternalProvider, Locale } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { env } from '../../config/env.js'
 import { hashPassword, hashSha256Hex } from '../../shared/utils/hash.js'
-import { lockUser } from '../../db/entities/users/users.repository.js'
+import { lockMailRecipient } from '../../db/entities/users/users.repository.js'
 import {
   saveUserToken,
   saveUserTokenIfStale,
@@ -111,13 +111,14 @@ export async function insertExternalUser(
 // Only an active, unverified account whose current token was issued before `lastIssuedBefore` gets the
 // new token, which invalidates the previous link. The issue date is derived from the expiry
 // (expiresAt - TTL). Concurrent requests queue on the account row: only the first one is served.
+// Resolves who to send the new link to, or null when no token was issued.
 export async function renewEmailVerifyToken(
   email: string,
   emailVerifyToken: string,
   lastIssuedBefore: Date,
-): Promise<boolean> {
+): Promise<Pick<User, 'email' | 'username'> | null> {
   return db.transaction(async (tx) => {
-    const userId = await lockUser(
+    const recipient = await lockMailRecipient(
       and(
         eq(users.email, email),
         isNull(users.emailVerifiedAt),
@@ -126,12 +127,13 @@ export async function renewEmailVerifyToken(
       ),
       tx,
     )
-    if (userId === null) return false
-    return saveUserTokenIfStale(
-      buildEmailVerifyToken(userId, emailVerifyToken, new Date()),
+    if (recipient === null) return null
+    const isRenewed = await saveUserTokenIfStale(
+      buildEmailVerifyToken(recipient.id, emailVerifyToken, new Date()),
       computeEmailVerifyTokenExpiresAt(lastIssuedBefore),
       tx,
     )
+    return isRenewed ? recipient : null
   })
 }
 

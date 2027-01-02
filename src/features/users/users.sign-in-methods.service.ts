@@ -76,6 +76,7 @@ export async function linkProvider(
 
   sendProviderLinkedEmail({
     email: user.email,
+    username: user.username,
     provider,
     passwordState:
       user.passwordHash === null ? LinkedPasswordStates.NONE : LinkedPasswordStates.KEPT,
@@ -98,7 +99,12 @@ export async function unlinkProvider(
   const errorCode = await removeProvider(userId, user.passwordHash, provider)
   if (errorCode !== null) return serviceError(errorCode)
 
-  sendProviderUnlinkedEmail({ email: user.email, provider, locale: emailLocale })
+  sendProviderUnlinkedEmail({
+    email: user.email,
+    username: user.username,
+    provider,
+    locale: emailLocale,
+  })
   return respondWithUser(userId)
 }
 

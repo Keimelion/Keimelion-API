@@ -12,6 +12,7 @@ import { EmailBannerThemes } from '../../../../shared/mail/shell/email-shell.the
 
 export interface StaffInvitationEmailInput {
   locale: Locale
+  username: string | null
   role: StaffRole
   email: string
   setPasswordToken: string
@@ -98,6 +99,7 @@ export function buildStaffInvitationEmail(input: StaffInvitationEmailInput): Ren
     bannerTheme: EmailBannerThemes.STAFF,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: input.username,
     paragraphs: [copy.body(input.role, input.email)],
     action: { label: copy.cta, url: buildBackofficeSetPasswordUrl(input.setPasswordToken) },
     infoBox: { highlight: copy.validity(input.validityHours), text: copy.singleUse },

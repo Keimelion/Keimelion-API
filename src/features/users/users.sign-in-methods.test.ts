@@ -147,6 +147,7 @@ describe('POST /v1/users/me/linked-providers/:provider', () => {
       expect(vi.mocked(sendMail).mock.calls[0]?.[0]).toMatchObject({
         to: USER.email,
         subject: 'Google was added to your account',
+        text: expect.stringContaining('Hello adminuser,') as string,
       })
     })
   })
@@ -207,6 +208,7 @@ describe('POST /v1/users/me/linked-providers/:provider/unlink', () => {
       expect(vi.mocked(sendMail).mock.calls[0]?.[0]).toMatchObject({
         to: USER.email,
         subject: 'Google was removed from your account',
+        text: expect.stringContaining('Hello adminuser,') as string,
       })
     })
   })

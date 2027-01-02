@@ -66,6 +66,7 @@ interface InvitationToken {
 
 interface InvitationRecipient {
   email: string
+  username: string | null
   role: UserRole
 }
 
@@ -313,6 +314,7 @@ function buildInvitationEmail(
 ): RenderedEmail {
   const content = {
     locale: EMAIL_DEFAULT_LOCALE,
+    username: recipient.username,
     email: recipient.email,
     setPasswordToken,
     validityHours: INVITATION_VALIDITY_HOURS,

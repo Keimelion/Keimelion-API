@@ -11,6 +11,7 @@ import { EmailBannerThemes } from '../../../shared/mail/shell/email-shell.theme.
 
 export interface EmailChangeConfirmationEmailInput {
   locale: Locale
+  username: string | null
   emailChangeToken: string
   validityHours: number
 }
@@ -69,6 +70,7 @@ export function buildEmailChangeConfirmationEmail(
     bannerTheme: EmailBannerThemes.ACCOUNT,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: input.username,
     paragraphs: [copy.body],
     action: {
       label: copy.cta,

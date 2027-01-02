@@ -74,6 +74,7 @@ export async function requestEmailChange(
   if ('errorCode' in storage) return serviceError(storage.errorCode)
 
   sendEmailChangeEmails({
+    username: user.username,
     currentEmail: user.email,
     newEmail: input.newEmail,
     rawToken,
@@ -132,6 +133,7 @@ async function runUserWrite<T>(
 }
 
 interface EmailChangeEmailsInput {
+  username: string | null
   currentEmail: string
   newEmail: string
   rawToken: string
@@ -144,12 +146,13 @@ function sendEmailChangeEmails(input: EmailChangeEmailsInput): void {
     to: input.newEmail,
     ...buildEmailChangeConfirmationEmail({
       locale: input.locale,
+      username: input.username,
       emailChangeToken: input.rawToken,
       validityHours: EMAIL_CHANGE_TOKEN_TTL_HOURS,
     }),
   }))
   sendMailInBackground(WARNING_EMAIL_FAILED_EVENT, () => ({
     to: input.currentEmail,
-    ...buildEmailChangeWarningEmail({ locale: input.locale }),
+    ...buildEmailChangeWarningEmail({ locale: input.locale, username: input.username }),
   }))
 }

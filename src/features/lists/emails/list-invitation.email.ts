@@ -84,6 +84,7 @@ export function buildListInvitationEmail(input: ListInvitationEmailInput): Rende
     bannerTheme: EmailBannerThemes.INVITATION,
     kicker: copy.kicker,
     title: copy.title(inviter),
+    recipientName: null,
     paragraphs: [copy.body(inviterIdentity(input), input.listName)],
     action: {
       label: copy.cta,

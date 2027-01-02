@@ -73,6 +73,7 @@ export function buildReservationCancellationEmail(
     bannerTheme: EmailBannerThemes.RESERVATION,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: null,
     paragraphs: [copy.body(input.giftName, input.listTitle)],
     action: { label: copy.cta, url: buildPublicListUrl(input.listSlug) },
     infoBox: null,

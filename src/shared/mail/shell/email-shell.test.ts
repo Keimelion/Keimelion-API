@@ -12,6 +12,7 @@ const content: EmailShellContent = {
   bannerTheme: EmailBannerThemes.ACCOUNT,
   kicker: 'presque emballé !',
   title: "Il ne reste qu'un clic.",
+  recipientName: null,
   paragraphs: ['Premier paragraphe.'],
   action: { label: 'Confirmer', url: ACTION_URL },
   infoBox: { highlight: 'Valable 7 jours.', text: 'Ensuite, un seul e-mail.' },
@@ -73,6 +74,16 @@ describe('renderEmail', () => {
     expect(html).toContain('&lt;b&gt;&quot;Hi&quot; &amp; bye&lt;/b&gt;')
     expect(html).toContain('href="https://keimelion.test/?a=1&amp;b=&quot;2&quot;"')
     expect(html).not.toContain('<b>"Hi"')
+  })
+
+  it.each([
+    ['fr', 'Bonjour'],
+    ['en', 'Hello'],
+  ] as const)('greets the recipient by name in %s, escaped in the HTML', (locale, greeting) => {
+    const { html, text } = renderEmail({ ...content, locale, recipientName: 'Léa<3' })
+
+    expect(html).toContain(`>${greeting} Léa&lt;3,</p>`)
+    expect(text).toContain(`\n\n${greeting} Léa<3,\n\n`)
   })
 
   it('repeats the button URL as the fallback link', () => {

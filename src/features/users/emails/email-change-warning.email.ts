@@ -10,6 +10,7 @@ import { EmailBannerThemes } from '../../../shared/mail/shell/email-shell.theme.
 
 export interface EmailChangeWarningEmailInput {
   locale: Locale
+  username: string | null
 }
 
 interface EmailChangeWarningCopy {
@@ -64,6 +65,7 @@ export function buildEmailChangeWarningEmail(input: EmailChangeWarningEmailInput
     bannerTheme: EmailBannerThemes.ACCOUNT,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: input.username,
     paragraphs: [copy.body],
     action: { label: copy.cta, url: buildWebAppPageUrl(WebAppPages.FORGOT_PASSWORD) },
     infoBox: { highlight: copy.highlight, text: copy.explanation },

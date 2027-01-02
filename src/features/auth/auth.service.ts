@@ -108,7 +108,7 @@ export async function registerUser(
   )
   if ('errorCode' in registration) return serviceError(registration.errorCode)
 
-  sendVerificationEmail(input.email, emailVerifyToken, emailLocale)
+  sendVerificationEmail(registration.user, emailVerifyToken, emailLocale)
 
   const finalUser = await maybeAttachAvatar(registration.user, avatarBuffer)
   if ('errorCode' in finalUser) return serviceError(finalUser.errorCode)
@@ -410,11 +410,16 @@ async function isPasswordInvalid(password: string, hash: string | null): Promise
   return !hash || !(await verifyPassword(password, hash))
 }
 
-function sendVerificationEmail(email: string, verifyToken: string, locale: Locale): void {
+function sendVerificationEmail(
+  { email, username }: Pick<User, 'email' | 'username'>,
+  verifyToken: string,
+  locale: Locale,
+): void {
   sendMailInBackground(VERIFICATION_EMAIL_FAILED_EVENT, () => ({
     to: email,
     ...buildEmailVerificationEmail({
       locale,
+      username,
       verifyToken,
       validityHours: env.EMAIL_VERIFY_TOKEN_TTL_HOURS,
     }),
@@ -430,9 +435,10 @@ async function issueVerificationResend(
 ): Promise<boolean> {
   try {
     const lastIssuedBefore = new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS)
-    const isRenewed = await renewEmailVerifyToken(email, rawToken, lastIssuedBefore)
-    if (isRenewed) sendVerificationEmail(email, rawToken, locale)
-    return isRenewed
+    const recipient = await renewEmailVerifyToken(email, rawToken, lastIssuedBefore)
+    if (recipient === null) return false
+    sendVerificationEmail(recipient, rawToken, locale)
+    return true
   } catch (error) {
     logger.error({ event: VERIFICATION_RESEND_FAILED_EVENT, errorName: readErrorName(error) })
     return false
@@ -461,6 +467,7 @@ async function issuePasswordReset(user: User, rawToken: string, locale: Locale):
       to: user.email,
       ...buildPasswordResetEmail({
         locale,
+        username: user.username,
         role: user.role,
         resetToken: rawToken,
         validityHours: PASSWORD_RESET_TOKEN_TTL_HOURS,
