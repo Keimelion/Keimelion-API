@@ -12,7 +12,7 @@ export function mountDeleteItemSource(router: FeatureRouter): void {
   router.delete(
     '/:id/sources/:sourceId',
     ...adminOnly,
-    RATE_LIMITS.ADMIN(),
+    RATE_LIMITS.STANDARD(),
     zValidator('param', itemSourceParamSchema, validationErrorHandler),
     async (context) => {
       const admin = getAuthUser(context)

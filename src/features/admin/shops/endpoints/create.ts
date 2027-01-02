@@ -12,7 +12,7 @@ export function mountCreateShop(router: FeatureRouter): void {
   router.post(
     '/',
     ...adminOnly,
-    RATE_LIMITS.ADMIN(),
+    RATE_LIMITS.STANDARD(),
     zValidator('json', adminShopsCreateRequestSchema, validationErrorHandler),
     async (context) => {
       const admin = getAuthUser(context)

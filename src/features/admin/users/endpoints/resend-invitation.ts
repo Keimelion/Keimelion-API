@@ -12,7 +12,7 @@ export function mountResendInvitation(router: FeatureRouter): void {
   router.post(
     '/:id/resend-invitation',
     ...adminOnly,
-    RATE_LIMITS.ADMIN(),
+    RATE_LIMITS.STANDARD(),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     async (context) => {
       const admin = getAuthUser(context)

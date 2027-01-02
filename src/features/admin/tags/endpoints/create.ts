@@ -12,7 +12,7 @@ export function mountCreateTag(router: FeatureRouter): void {
   router.post(
     '/',
     ...adminOnly,
-    RATE_LIMITS.ADMIN(),
+    RATE_LIMITS.STANDARD(),
     zValidator('json', adminTagsCreateRequestSchema, validationErrorHandler),
     async (context) => {
       const admin = getAuthUser(context)

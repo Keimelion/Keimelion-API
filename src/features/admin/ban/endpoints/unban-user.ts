@@ -12,7 +12,7 @@ export function mountUnbanUser(router: FeatureRouter): void {
   router.patch(
     '/:id/unban',
     ...adminOrModerator,
-    RATE_LIMITS.ADMIN(),
+    RATE_LIMITS.STANDARD(),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     async (context) => {
       const actor = getAuthUser(context)

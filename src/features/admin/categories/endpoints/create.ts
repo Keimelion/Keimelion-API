@@ -12,7 +12,7 @@ export function mountCreateCategory(router: FeatureRouter): void {
   router.post(
     '/',
     ...adminOnly,
-    RATE_LIMITS.ADMIN(),
+    RATE_LIMITS.STANDARD(),
     zValidator('json', adminCategoriesCreateRequestSchema, validationErrorHandler),
     async (context) => {
       const admin = getAuthUser(context)

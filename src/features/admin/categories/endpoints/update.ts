@@ -13,7 +13,7 @@ export function mountUpdateCategory(router: FeatureRouter): void {
   router.patch(
     '/:id',
     ...adminOnly,
-    RATE_LIMITS.ADMIN(),
+    RATE_LIMITS.STANDARD(),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     zValidator('json', adminCategoriesUpdateRequestSchema, validationErrorHandler),
     async (context) => {
