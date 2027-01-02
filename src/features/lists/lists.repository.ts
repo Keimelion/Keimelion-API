@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, count, eq, inArray, type SQL } from 'drizzle-orm'
 import { db } from '../../db/client.js'
 import type { DbTransaction } from '../../db/client.js'
 import { lists } from '../../db/entities/lists/lists.schema.js'
@@ -19,6 +19,7 @@ import { getOffset } from '../../shared/utils/pagination.js'
 import { CONTRIBUTOR_ROLE_VALUES } from '@keimelion/sdk/enums'
 import type { PaginationQueryParsed, SortInput } from '@keimelion/sdk/schemas'
 import { defineEntity } from '../../shared/db/entity-descriptor.js'
+import { buildPositionCase } from '../../shared/db/position-case.js'
 import type { ContributorListItemRow, ListRowWithOwner } from '../../shared/types/list.js'
 
 export const userListsEntity = defineEntity({
@@ -81,13 +82,9 @@ export async function updateListItemSortOrders(
   orderedIds: readonly string[],
   tx: DbTransaction,
 ): Promise<void> {
-  const positionCases = sql.join(
-    orderedIds.map((id, position) => sql`WHEN ${id}::uuid THEN ${position}::integer`),
-    sql` `,
-  )
   await tx
     .update(listItems)
-    .set({ sortOrder: sql`CASE ${listItems.id} ${positionCases} END` })
+    .set({ sortOrder: buildPositionCase(listItems.id, orderedIds) })
     .where(and(eq(listItems.listId, listId), inArray(listItems.id, [...orderedIds])))
 }
 

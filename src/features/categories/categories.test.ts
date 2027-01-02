@@ -9,6 +9,7 @@ interface CategoryRow {
   name: string
   slug: string
   depth: number
+  sortOrder: number | null
 }
 
 const ROOT_A: CategoryRow = {
@@ -17,6 +18,7 @@ const ROOT_A: CategoryRow = {
   name: 'Electronics',
   slug: 'electronics',
   depth: 0,
+  sortOrder: null,
 }
 
 const ROOT_A_FR: CategoryRow = { ...ROOT_A, name: 'Électronique' }
@@ -27,6 +29,7 @@ const ROOT_B: CategoryRow = {
   name: 'Fashion & Accessories',
   slug: 'fashion-accessories',
   depth: 0,
+  sortOrder: null,
 }
 
 const CHILD_A1: CategoryRow = {
@@ -35,6 +38,7 @@ const CHILD_A1: CategoryRow = {
   name: 'Smartphones',
   slug: 'smartphones',
   depth: 1,
+  sortOrder: null,
 }
 
 const GRANDCHILD_A1: CategoryRow = {
@@ -43,6 +47,7 @@ const GRANDCHILD_A1: CategoryRow = {
   name: 'Android',
   slug: 'android',
   depth: 2,
+  sortOrder: null,
 }
 
 interface CategoryTreeNodeShape {
@@ -105,6 +110,53 @@ describe('GET /v1/categories', () => {
     expect(root?.children[0]?.id).toBe(CHILD_A1.id)
     expect(root?.children[0]?.children).toHaveLength(1)
     expect(root?.children[0]?.children[0]?.id).toBe(GRANDCHILD_A1.id)
+  })
+
+  it.each([
+    ['en', ['Books', 'Travel']],
+    ['fr', ['Livres', 'Voyage']],
+  ])('returns siblings in their saved order in %s', async (locale, [first = '', second = '']) => {
+    mockFindAllCategoriesOrdered([
+      { ...ROOT_A, name: first, sortOrder: 1 },
+      { ...ROOT_B, name: second, sortOrder: 0 },
+    ])
+
+    const response = await apiRequest('/v1/categories', { headers: { 'Accept-Language': locale } })
+
+    const body = categoriesListResponseSchema.parse(await response.json())
+    expect(body.categories.map((category) => category.name)).toEqual([second, first])
+  })
+
+  it('returns siblings without a saved order after the ordered ones, by name', async () => {
+    mockFindAllCategoriesOrdered([
+      { ...ROOT_A, id: '00000000-0000-0000-0000-000000000005', name: 'Beauty' },
+      { ...ROOT_A, id: '00000000-0000-0000-0000-000000000006', name: 'Art' },
+      { ...ROOT_A, name: 'Zoo', sortOrder: 0 },
+    ])
+
+    const response = await apiRequest('/v1/categories')
+
+    const body = categoriesListResponseSchema.parse(await response.json())
+    expect(body.categories.map((category) => category.name)).toEqual(['Zoo', 'Art', 'Beauty'])
+  })
+
+  it('orders the children of a parent by their own saved order', async () => {
+    const secondChild = { ...CHILD_A1, id: '00000000-0000-0000-0000-000000000007', name: 'Audio' }
+    mockFindAllCategoriesOrdered([
+      { ...ROOT_A, sortOrder: 1 },
+      { ...ROOT_B, sortOrder: 0 },
+      { ...secondChild, sortOrder: 1 },
+      { ...CHILD_A1, sortOrder: 0 },
+    ])
+
+    const response = await apiRequest('/v1/categories')
+
+    const body = categoriesListResponseSchema.parse(await response.json())
+    expect(body.categories.map((category) => category.id)).toEqual([ROOT_B.id, ROOT_A.id])
+    expect(body.categories[1]?.children.map((child) => child.name)).toEqual([
+      'Smartphones',
+      'Audio',
+    ])
   })
 
   it('issues a single DB query to fetch the full tree', async () => {

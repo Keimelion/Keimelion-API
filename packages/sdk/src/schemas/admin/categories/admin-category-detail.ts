@@ -7,6 +7,9 @@ export const adminCategoryDetailSchema = z.object({
   parentId: z.guid().nullable(),
   slug: z.string(),
   depth: z.number().int(),
+  // Position among the categories of the same parent. Null: not ordered yet, shown after the
+  // ordered ones, by name.
+  sortOrder: z.number().int().nullable(),
   translations: z.partialRecord(z.enum(LOCALES), z.string()),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,

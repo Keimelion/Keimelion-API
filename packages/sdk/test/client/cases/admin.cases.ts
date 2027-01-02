@@ -143,6 +143,7 @@ function buildAdminCategoryWire(): object {
     parentId: null,
     slug: 'books',
     depth: 0,
+    sortOrder: null,
     translations: { fr: 'Livres', en: 'Books' },
     ...TIMESTAMPS,
   }
@@ -364,6 +365,14 @@ export const ADMIN_CASES: EndpointCase[] = [
     schema: adminCategoriesCreateResponseSchema,
     status: 201,
     body: { name: { fr: 'Livres', en: 'Books' }, slug: 'books' },
+  },
+  {
+    id: 'PUT /v1/admin/categories/order',
+    call: (client) => client.admin.categories.reorder({ parentId: null, categoryIds: [ID] }),
+    wire: undefined,
+    schema: noContentResponseSchema,
+    status: 204,
+    body: { parentId: null, categoryIds: [ID] },
   },
   {
     id: 'GET /v1/admin/categories/:id',

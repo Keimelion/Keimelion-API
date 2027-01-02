@@ -606,6 +606,66 @@ describe('list editor contract', () => {
   })
 })
 
+describe('admin categories reorder request', () => {
+  const PARENT_ID = 'abcdef12-3456-4789-8abc-def123456789'
+  const CATEGORY_ID = 'fedcba98-7654-4321-8fed-cba987654321'
+
+  it('accepts the ordered children of a parent, lowercased', () => {
+    expect(
+      schemas.adminCategoriesReorderRequestSchema.parse({
+        parentId: PARENT_ID.toUpperCase(),
+        categoryIds: [CATEGORY_ID.toUpperCase(), ID],
+      }),
+    ).toEqual({ parentId: PARENT_ID, categoryIds: [CATEGORY_ID, ID] })
+  })
+
+  it('accepts a null parentId for the root categories', () => {
+    expect(
+      schemas.adminCategoriesReorderRequestSchema.parse({ parentId: null, categoryIds: [ID] }),
+    ).toEqual({ parentId: null, categoryIds: [ID] })
+  })
+
+  it('rejects duplicate ids with a dedicated message, whatever their case', () => {
+    const result = schemas.adminCategoriesReorderRequestSchema.safeParse({
+      parentId: null,
+      categoryIds: [CATEGORY_ID, CATEGORY_ID.toUpperCase()],
+    })
+
+    expect(result.error?.issues[0]?.message).toBe(schemas.CATEGORY_IDS_DUPLICATE_MESSAGE)
+  })
+
+  it.each([
+    { parentId: null, categoryIds: [] },
+    { parentId: null, categoryIds: ['not-a-uuid'] },
+    { parentId: 'not-a-uuid', categoryIds: [ID] },
+    { parentId: null, categoryIds: [ID], extra: true },
+    { categoryIds: [ID] },
+    { parentId: null },
+  ])('rejects the reorder body %j', (body) => {
+    expect(schemas.adminCategoriesReorderRequestSchema.safeParse(body).success).toBe(false)
+  })
+
+  it('bounds the number of reordered ids', () => {
+    const categoryIds = Array.from(
+      { length: schemas.MAX_REORDER_CATEGORIES + 1 },
+      (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    )
+
+    const result = schemas.adminCategoriesReorderRequestSchema.safeParse({
+      parentId: null,
+      categoryIds,
+    })
+
+    expect(result.error?.issues[0]?.message).toContain(String(schemas.MAX_REORDER_CATEGORIES))
+  })
+
+  it('lowercases the parentId of an update so it compares with the stored one', () => {
+    expect(
+      schemas.adminCategoriesUpdateRequestSchema.parse({ parentId: PARENT_ID.toUpperCase() }),
+    ).toEqual({ parentId: PARENT_ID })
+  })
+})
+
 describe('items preview from url request', () => {
   const SOURCE_URL = 'https://shop.example.com/p/1'
 

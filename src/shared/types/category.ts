@@ -22,6 +22,10 @@ export interface CategoryRowWithResolvedName {
   name: string
 }
 
+export interface SortableCategoryRow extends CategoryRowWithResolvedName {
+  sortOrder: number | null
+}
+
 export interface CategoryRowWithTranslations extends Category {
   translations: CategoryTranslation[]
 }
@@ -66,6 +70,7 @@ export function toAdminCategoryDetail(row: CategoryRowWithTranslations): AdminCa
     parentId: row.parentId ?? null,
     slug: row.slug,
     depth: row.depth,
+    sortOrder: row.sortOrder,
     translations: toTranslationsDict(row.translations),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

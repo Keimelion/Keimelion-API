@@ -5,6 +5,7 @@ import type {
   ListsGetItemsResponseParsed,
   ListsReorderItemsRequestParsed,
 } from '@keimelion/sdk/schemas'
+import { isSameIdSet } from '../../shared/utils/id-set.js'
 import { serviceError } from '../../shared/utils/response.js'
 import { toContributorListItemDetail } from '../../shared/types/list.js'
 import type { ServiceResult } from '../../shared/types/service.js'
@@ -37,10 +38,4 @@ export async function reorderListItems(
   })
   if (!isReordered) return serviceError(ErrorCode.LIST_ITEMS_ORDER_MISMATCH)
   return { data: null, httpStatus: HttpStatus.NO_CONTENT }
-}
-
-function isSameIdSet(currentIds: readonly string[], requestedIds: readonly string[]): boolean {
-  if (currentIds.length !== requestedIds.length) return false
-  const current = new Set(currentIds)
-  return requestedIds.every((id) => current.has(id))
 }
