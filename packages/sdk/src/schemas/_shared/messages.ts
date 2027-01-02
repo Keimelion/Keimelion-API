@@ -28,6 +28,11 @@ export const CATEGORY_MAX_DEPTH_EXCEEDED_MESSAGE = `Category depth cannot exceed
 export const CATEGORY_CYCLE_DETECTED_MESSAGE =
   'Category parent cannot create a cycle in the hierarchy'
 
+export const CATEGORIES_ORDER_MISMATCH_MESSAGE =
+  'categoryIds must contain every category of this parent exactly once. Reload the categories and retry.'
+
+export const CATEGORY_IDS_DUPLICATE_MESSAGE = 'categoryIds must not contain the same id twice'
+
 export const TAG_NOT_FOUND_MESSAGE = 'Tag not found'
 
 export const TAG_INVALID_NAME_MESSAGE =

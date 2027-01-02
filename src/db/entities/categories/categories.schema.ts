@@ -22,12 +22,14 @@ export const categories = pgTable(
     }),
     slug: slugVarchar('slug', MAX_CATEGORY_SLUG_LENGTH).notNull().unique(),
     depth: nonNegativeSmallInt('depth').notNull().default(0),
+    sortOrder: nonNegativeSmallInt('sort_order'),
     ...timestamps(),
   },
   (table) => [
     index('categories_parent_id_idx').on(table.parentId),
     slugCheck(table.slug),
     nonNegativeCheck(table.depth),
+    nonNegativeCheck(table.sortOrder, { nullable: true }),
   ],
 )
 

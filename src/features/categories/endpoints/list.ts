@@ -7,9 +7,12 @@ import { toCategoryPublic } from '../../../shared/types/category.js'
 import type {
   CategoryRowWithResolvedName,
   CategoryTreeNode,
+  SortableCategoryRow,
 } from '../../../shared/types/category.js'
 import type { FeatureRouter } from '../../../shared/types/app.js'
 import type { ServiceResult } from '../../../shared/types/service.js'
+
+const UNORDERED_POSITION = Number.MAX_SAFE_INTEGER
 
 export function mountListCategories(router: FeatureRouter): void {
   router.get('/', async (context) => {
@@ -22,7 +25,7 @@ async function listCategoryTree(
   locale: Locale,
 ): Promise<ServiceResult<{ categories: CategoryTreeNode[] }>> {
   const rows = await findAllCategoriesOrdered(locale)
-  return { data: { categories: buildCategoryTree(rows) }, httpStatus: HttpStatus.OK }
+  return { data: { categories: buildCategoryTree(sortSiblings(rows)) }, httpStatus: HttpStatus.OK }
 }
 
 function buildCategoryTree(rows: CategoryRowWithResolvedName[]): CategoryTreeNode[] {
@@ -47,13 +50,16 @@ function buildCategoryTree(rows: CategoryRowWithResolvedName[]): CategoryTreeNod
     roots.push(node)
   }
 
-  return sortTree(roots)
+  return roots
 }
 
-function sortTree(nodes: CategoryTreeNode[]): CategoryTreeNode[] {
-  const sorted = [...nodes].sort((left, right) => left.name.localeCompare(right.name))
-  for (const node of sorted) {
-    node.children = sortTree(node.children)
-  }
-  return sorted
+function sortSiblings(rows: SortableCategoryRow[]): SortableCategoryRow[] {
+  return [...rows].sort(comparePositionThenName)
+}
+
+function comparePositionThenName(left: SortableCategoryRow, right: SortableCategoryRow): number {
+  const positionDifference =
+    (left.sortOrder ?? UNORDERED_POSITION) - (right.sortOrder ?? UNORDERED_POSITION)
+  if (positionDifference !== 0) return positionDifference
+  return left.name.localeCompare(right.name)
 }

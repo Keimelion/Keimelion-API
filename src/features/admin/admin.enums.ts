@@ -22,6 +22,7 @@ export const AdminAction = {
   DELETE_LIST: 'admin_delete_list',
   CREATE_CATEGORY: 'admin_create_category',
   UPDATE_CATEGORY: 'admin_update_category',
+  REORDER_CATEGORIES: 'admin_reorder_categories',
   DELETE_CATEGORY: 'admin_delete_category',
   CREATE_TAG: 'admin_create_tag',
   UPDATE_TAG: 'admin_update_tag',

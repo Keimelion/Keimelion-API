@@ -15,7 +15,7 @@ export const adminCategoriesUpdateRequestSchema = z.strictObject({
     )
     .optional(),
   slug: catalogSlugSchema.optional(),
-  parentId: z.guid().nullable().optional(),
+  parentId: z.guid().toLowerCase().nullable().optional(),
 })
 
 export type AdminCategoriesUpdateRequestInput = z.input<typeof adminCategoriesUpdateRequestSchema>

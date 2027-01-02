@@ -1,0 +1,2 @@
+ALTER TABLE "categories" ADD COLUMN "sort_order" smallint;--> statement-breakpoint
+ALTER TABLE "categories" ADD CONSTRAINT "sort_order_non_negative_check" CHECK ("categories"."sort_order" IS NULL OR "categories"."sort_order" >= 0);

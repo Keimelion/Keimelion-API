@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import type { SQL } from 'drizzle-orm'
 import { db } from '../../../db/client.js'
 import { apiRequest } from '../../../shared/test/api-request.js'
 import { generateTestToken, makeAccessTokenEntry } from '../../../shared/test/auth.js'
@@ -33,6 +35,7 @@ const ROOT_CATEGORY = {
   parentId: null,
   slug: 'electronics',
   depth: 0,
+  sortOrder: null,
   createdAt: new Date('2024-01-01'),
   updatedAt: new Date('2024-01-01'),
 }
@@ -735,6 +738,241 @@ describe('PATCH /v1/admin/categories/:id', () => {
     })
 
     expect(response.status).toBe(403)
+  })
+})
+
+describe('PATCH /v1/admin/categories/:id sortOrder', () => {
+  const ORDERED_CHILD = { ...CHILD_CATEGORY, sortOrder: 2 }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  function mockParentChangeTransaction(): ReturnType<typeof vi.fn> {
+    const set = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([ORDERED_CHILD]) }),
+    })
+    vi.mocked(db.transaction).mockImplementationOnce(async (callback) =>
+      callback({ update: vi.fn().mockReturnValue({ set }) } as never),
+    )
+    return set
+  }
+
+  it('resets the sortOrder when the category moves to another parent', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindCategoryById(ORDERED_CHILD)
+    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([])
+    const set = mockParentChangeTransaction()
+    mockFindCategoryByIdWithTranslations({
+      ...CHILD_CATEGORY_WITH_TRANSLATIONS,
+      parentId: null,
+      depth: 0,
+    })
+
+    const response = await apiRequest(`/v1/admin/categories/${CHILD_CATEGORY.id}`, {
+      method: 'PATCH',
+      token,
+      body: { parentId: null },
+    })
+
+    const body = adminCategoriesUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.category.sortOrder).toBeNull()
+    expect(set).toHaveBeenCalledWith({ parentId: null, depth: 0, sortOrder: null })
+  })
+
+  it('keeps the sortOrder when the request repeats the current parent', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockFindCategoryById(ORDERED_CHILD)
+    mockFindCategoryById(ROOT_CATEGORY)
+    vi.mocked(db.query.categories.findMany).mockResolvedValueOnce([])
+    const set = mockParentChangeTransaction()
+    mockFindCategoryByIdWithTranslations({ ...CHILD_CATEGORY_WITH_TRANSLATIONS, sortOrder: 2 })
+
+    const response = await apiRequest(`/v1/admin/categories/${CHILD_CATEGORY.id}`, {
+      method: 'PATCH',
+      token,
+      body: { parentId: ROOT_CATEGORY.id },
+    })
+
+    const body = adminCategoriesUpdateResponseSchema.parse(await response.json())
+    expect(response.status).toBe(200)
+    expect(body.category.sortOrder).toBe(2)
+    expect(set).toHaveBeenCalledWith({ parentId: ROOT_CATEGORY.id, depth: 1 })
+  })
+})
+
+describe('PUT /v1/admin/categories/order', () => {
+  const FIRST_ID = CHILD_CATEGORY.id
+  const SECOND_ID = '00000000-0000-0000-0000-000000000013'
+  const PATH = '/v1/admin/categories/order'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.query.accessTokens.findFirst).mockResolvedValue(ACCESS_TOKEN_ENTRY)
+  })
+
+  interface ReorderTransactionMocks {
+    siblingsWhere: ReturnType<typeof vi.fn>
+    lock: ReturnType<typeof vi.fn>
+    update: ReturnType<typeof vi.fn>
+    set: ReturnType<typeof vi.fn>
+  }
+
+  function mockReorderTransaction(siblingIds: string[]): ReorderTransactionMocks {
+    const lock = vi.fn().mockResolvedValue(siblingIds.map((id) => ({ id })))
+    const siblingsWhere = vi.fn().mockReturnValue({ for: lock })
+    const set = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) })
+    const update = vi.fn().mockReturnValue({ set })
+    const select = vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: siblingsWhere }),
+    })
+    vi.mocked(db.transaction).mockImplementationOnce(async (callback) =>
+      callback({ select, update } as never),
+    )
+    return { siblingsWhere, lock, update, set }
+  }
+
+  function toQuery(mock: ReturnType<typeof vi.fn>): { sql: string; params: unknown[] } {
+    return new PgDialect().sqlToQuery(mock.mock.calls[0]?.[0] as SQL)
+  }
+
+  it('returns 204, locks the siblings and stores each position in one statement', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    const { siblingsWhere, lock, update, set } = mockReorderTransaction([FIRST_ID, SECOND_ID])
+
+    const response = await apiRequest(PATH, {
+      method: 'PUT',
+      token,
+      body: { parentId: ROOT_CATEGORY.id, categoryIds: [SECOND_ID, FIRST_ID] },
+    })
+
+    expect(response.status).toBe(204)
+    expect(toQuery(siblingsWhere)).toMatchObject({
+      sql: '"categories"."parent_id" = $1',
+      params: [ROOT_CATEGORY.id],
+    })
+    expect(lock).toHaveBeenCalledWith('no key update')
+    expect(update).toHaveBeenCalledTimes(1)
+    const { sortOrder } = set.mock.calls[0]?.[0] as { sortOrder: SQL }
+    expect(new PgDialect().sqlToQuery(sortOrder).params).toEqual([SECOND_ID, 0, FIRST_ID, 1])
+  })
+
+  it('reorders the root categories when parentId is null', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    const { siblingsWhere } = mockReorderTransaction([ROOT_CATEGORY.id])
+
+    const response = await apiRequest(PATH, {
+      method: 'PUT',
+      token,
+      body: { parentId: null, categoryIds: [ROOT_CATEGORY.id] },
+    })
+
+    expect(response.status).toBe(204)
+    expect(toQuery(siblingsWhere).sql).toBe('"categories"."parent_id" is null')
+  })
+
+  it('logs the admin action', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    mockReorderTransaction([FIRST_ID])
+
+    await apiRequest(PATH, {
+      method: 'PUT',
+      token,
+      body: { parentId: ROOT_CATEGORY.id, categoryIds: [FIRST_ID] },
+    })
+
+    expect(vi.mocked(logger.info)).toHaveBeenCalledWith({
+      adminId: ADMIN_USER.id,
+      action: 'admin_reorder_categories',
+      parentId: ROOT_CATEGORY.id,
+      categoryIds: [FIRST_ID],
+    })
+  })
+
+  it.each([
+    ['a sibling is missing from the body', [FIRST_ID, SECOND_ID], [FIRST_ID]],
+    ['the body has a category of another parent', [FIRST_ID], [FIRST_ID, SECOND_ID]],
+    ['the body swaps a sibling for another category', [FIRST_ID], [SECOND_ID]],
+    ['the parent has no child or does not exist', [], [FIRST_ID]],
+  ])('returns 409 CATEGORIES_ORDER_MISMATCH when %s', async (_label, siblingIds, categoryIds) => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    const { update } = mockReorderTransaction(siblingIds)
+
+    const response = await apiRequest(PATH, {
+      method: 'PUT',
+      token,
+      body: { parentId: ROOT_CATEGORY.id, categoryIds },
+    })
+
+    const body = (await response.json()) as { code: string }
+    expect(response.status).toBe(409)
+    expect(body.code).toBe('CATEGORIES_ORDER_MISMATCH')
+    expect(update).not.toHaveBeenCalled()
+    expect(vi.mocked(logger.info)).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin_reorder_categories' }),
+    )
+  })
+
+  it.each([
+    ['duplicate ids', { parentId: null, categoryIds: [FIRST_ID, FIRST_ID] }],
+    ['an empty array', { parentId: null, categoryIds: [] }],
+    ['a non-uuid id', { parentId: null, categoryIds: ['not-a-uuid'] }],
+    ['a non-uuid parentId', { parentId: 'not-a-uuid', categoryIds: [FIRST_ID] }],
+    ['a missing parentId', { categoryIds: [FIRST_ID] }],
+    ['an unknown key', { parentId: null, categoryIds: [FIRST_ID], sortOrder: 1 }],
+  ])('returns 422 for %s', async (_label, body) => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+
+    const response = await apiRequest(PATH, { method: 'PUT', token, body })
+
+    expect(response.status).toBe(422)
+    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+  })
+
+  it('returns 403 when user is not admin', async () => {
+    const token = await generateTestToken(NON_ADMIN_USER.id)
+    mockNonAdminAuth()
+
+    const response = await apiRequest(PATH, {
+      method: 'PUT',
+      token,
+      body: { parentId: null, categoryIds: [FIRST_ID] },
+    })
+
+    expect(response.status).toBe(403)
+    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled()
+  })
+
+  it('returns 401 when not authenticated', async () => {
+    const response = await apiRequest(PATH, {
+      method: 'PUT',
+      body: { parentId: null, categoryIds: [FIRST_ID] },
+    })
+
+    expect(response.status).toBe(401)
+  })
+
+  it('returns 500 when the transaction fails', async () => {
+    const token = await generateTestToken(ADMIN_USER.id, { role: 'admin' })
+    mockAdminAuth()
+    vi.mocked(db.transaction).mockRejectedValueOnce(new Error('db down'))
+
+    const response = await apiRequest(PATH, {
+      method: 'PUT',
+      token,
+      body: { parentId: null, categoryIds: [FIRST_ID] },
+    })
+
+    expect(response.status).toBe(500)
   })
 })
 

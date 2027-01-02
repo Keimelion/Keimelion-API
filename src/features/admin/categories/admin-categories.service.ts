@@ -6,7 +6,12 @@ import { serviceError } from '../../../shared/utils/response.js'
 import { logger } from '../../../shared/utils/logger.js'
 import { pickDefined } from '../../../shared/utils/partial-update.js'
 import { runWrite } from '../../../shared/utils/admin-write.js'
-import { findAllCategoriesForAdmin } from './admin-categories.repository.js'
+import { isSameIdSet } from '../../../shared/utils/id-set.js'
+import {
+  findAllCategoriesForAdmin,
+  lockSiblingCategoryIds,
+  updateCategorySortOrders,
+} from './admin-categories.repository.js'
 import {
   deleteCategory,
   findCategoriesByParentIds,
@@ -24,6 +29,7 @@ import type { Category } from '../../../db/entities/categories/categories.schema
 import type { ServiceResult } from '../../../shared/types/service.js'
 import type {
   AdminCategoriesCreateRequestParsed,
+  AdminCategoriesReorderRequestParsed,
   AdminCategoriesUpdateRequestParsed,
 } from '@keimelion/sdk/schemas'
 
@@ -108,6 +114,27 @@ export async function updateCategoryById(
   }
 
   return applyParentChange(adminId, existing, input.parentId, slugPatch, nameTranslations)
+}
+
+export async function reorderCategories(
+  adminId: string,
+  input: AdminCategoriesReorderRequestParsed,
+): Promise<ServiceResult<null>> {
+  const isReordered = await db.transaction(async (tx) => {
+    const siblingIds = await lockSiblingCategoryIds(input.parentId, tx)
+    if (!isSameIdSet(siblingIds, input.categoryIds)) return false
+    await updateCategorySortOrders(input.parentId, input.categoryIds, tx)
+    return true
+  })
+  if (!isReordered) return serviceError(ErrorCode.CATEGORIES_ORDER_MISMATCH)
+
+  logger.info({
+    adminId,
+    action: AdminAction.REORDER_CATEGORIES,
+    parentId: input.parentId,
+    categoryIds: input.categoryIds,
+  })
+  return { data: null, httpStatus: HttpStatus.NO_CONTENT }
 }
 
 export async function deleteCategoryById(
@@ -247,9 +274,10 @@ async function applyParentChangeInTransaction(
   slugPatch: { slug?: string },
   nameTranslations: NameTranslationsPatch | null,
 ): Promise<Category | undefined> {
+  const sortOrderReset = newParentId === existing.parentId ? {} : { sortOrder: null }
   const row = await updateCategoryRow(
     existing.id,
-    { ...slugPatch, parentId: newParentId, depth: resolution.newDepth },
+    { ...slugPatch, ...sortOrderReset, parentId: newParentId, depth: resolution.newDepth },
     tx,
   )
   if (!row) return undefined

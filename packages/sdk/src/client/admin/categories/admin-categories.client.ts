@@ -14,6 +14,7 @@ import type {
   AdminCategoriesCreateRequestInput,
   AdminCategoriesCreateResponseParsed,
 } from '../../../schemas/admin/categories/create-category.js'
+import type { AdminCategoriesReorderRequestInput } from '../../../schemas/admin/categories/reorder-categories.js'
 import { adminCategoriesUpdateResponseSchema } from '../../../schemas/admin/categories/update-category.js'
 import type {
   AdminCategoriesUpdateRequestInput,
@@ -25,6 +26,7 @@ import { AdminCategoriesPaths } from './admin-categories.paths.js'
 export interface AdminCategoriesClient {
   list(): Promise<AdminCategoriesListResponseParsed>
   create(input: AdminCategoriesCreateRequestInput): Promise<AdminCategoriesCreateResponseParsed>
+  reorder(input: AdminCategoriesReorderRequestInput): Promise<NoContentResponseParsed>
   get(id: string): Promise<AdminCategoriesGetResponseParsed>
   update(
     id: string,
@@ -47,6 +49,13 @@ export function createAdminCategoriesClient(http: HttpClient): AdminCategoriesCl
         path: AdminCategoriesPaths.CREATE,
         body: input,
         responseSchema: adminCategoriesCreateResponseSchema,
+      }),
+    reorder: (input) =>
+      http.request({
+        method: HttpMethod.PUT,
+        path: AdminCategoriesPaths.REORDER,
+        body: input,
+        responseSchema: noContentResponseSchema,
       }),
     get: (id) =>
       http.request({

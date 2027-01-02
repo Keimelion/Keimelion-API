@@ -253,6 +253,13 @@
       "when": 1798639175651,
       "tag": "0035_external-accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798896312068,
+      "tag": "0036_categories-sort-order",
+      "breakpoints": true
     }
   ]
 }

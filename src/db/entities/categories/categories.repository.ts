@@ -6,8 +6,8 @@ import type { Locale } from '@keimelion/sdk/enums'
 import { categories, categoryTranslations } from './categories.schema.js'
 import type { Category, CategoryTranslation } from './categories.schema.js'
 import type {
-  CategoryRowWithResolvedName,
   CategoryRowWithTranslations,
+  SortableCategoryRow,
 } from '../../../shared/types/category.js'
 
 type DbClient = typeof db | DbTransaction
@@ -19,7 +19,7 @@ interface CategoryWriteFields {
 }
 
 type InsertCategoryFields = CategoryWriteFields
-type UpdateCategoryFields = Partial<CategoryWriteFields>
+type UpdateCategoryFields = Partial<CategoryWriteFields & Pick<Category, 'sortOrder'>>
 
 const CATEGORY_WITH_TRANSLATIONS = { translations: true } as const
 
@@ -39,13 +39,14 @@ export function findCategoryByIdWithTranslations(
   })
 }
 
-export function findAllCategoriesOrdered(locale: Locale): Promise<CategoryRowWithResolvedName[]> {
+export function findAllCategoriesOrdered(locale: Locale): Promise<SortableCategoryRow[]> {
   return db
     .select({
       id: categories.id,
       parentId: categories.parentId,
       slug: categories.slug,
       depth: categories.depth,
+      sortOrder: categories.sortOrder,
       name: sql<string>`COALESCE(t.name, t_fallback.name)`,
     })
     .from(categories)
