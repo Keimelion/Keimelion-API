@@ -13,6 +13,7 @@ import { isStaffRole } from '../../../shared/utils/staff-role.js'
 
 export interface PasswordResetEmailInput {
   locale: Locale
+  username: string | null
   role: UserRole
   resetToken: string
   validityHours: number
@@ -75,6 +76,7 @@ export function buildPasswordResetEmail(input: PasswordResetEmailInput): Rendere
     bannerTheme: EmailBannerThemes.ACCOUNT,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: input.username,
     paragraphs: [copy.body],
     action: { label: copy.cta, url: buildResetPasswordUrl(input.role, input.resetToken) },
     infoBox: { highlight: copy.validityHighlight(validity), text: copy.singleUse },

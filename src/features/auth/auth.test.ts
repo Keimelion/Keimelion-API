@@ -38,6 +38,7 @@ import type { User } from '../../db/entities/users/users.schema.js'
 import { userTokens } from '../../db/entities/user-tokens/user-tokens.schema.js'
 import { renderSql } from '../../shared/test/render-sql.js'
 import {
+  mockMailRecipientLock,
   mockUserLock,
   mockUserTokenLookup,
   mockUserTokenSave,
@@ -267,6 +268,7 @@ describe('POST /v1/auth/register', () => {
     expect(emailedToken).toMatch(UUID_REGEX)
     expect(tokenValuesSpy.mock.calls[0]?.[0].tokenHash).toBe(hashSha256Hex(emailedToken))
     expect(mail.to).toBe('user@example.com')
+    expect(mail.text).toContain('Bonjour testuser,')
     expect(mail.subject).toBe('Confirmez votre adresse e-mail')
     expect(mail.html).toContain('<html lang="fr">')
     expect(mail.html).toContain(`href="${verifyUrl}"`)
@@ -701,7 +703,7 @@ describe('POST /v1/auth/resend-verification', () => {
   })
 
   function mockVerifyTokenRenewal(isRenewed = true) {
-    return { lockSpy: mockUserLock(VALID_USER.id), ...mockUserTokenSave(isRenewed) }
+    return { lockSpy: mockMailRecipientLock(VALID_USER), ...mockUserTokenSave(isRenewed) }
   }
 
   function postResendVerification(
@@ -734,6 +736,7 @@ describe('POST /v1/auth/resend-verification', () => {
       expiresAt: stored?.expiresAt,
     })
     expect(mail.to).toBe('user@example.com')
+    expect(mail.text).toContain('Bonjour testuser,')
     expect(mail.subject).toBe('Confirmez votre adresse e-mail')
     expect(mail.html).toContain(
       `href="${WEB_APP_URL}/auth/verify-email#token=${body.emailVerifyToken}"`,
@@ -1265,6 +1268,7 @@ describe('POST /v1/auth/forgot-password', () => {
     const resetUrl = `${WEB_APP_URL}/auth/reset-password#token=${body.passwordResetToken}`
     const stored = valuesSpy.mock.calls[0]?.[0]
     expect(mail.to).toBe('user@example.com')
+    expect(mail.text).toContain('Bonjour testuser,')
     expect(mail.subject).toBe('Réinitialisez votre mot de passe Keimêlion')
     expect(mail.html).toContain(`href="${resetUrl}"`)
     expect(mail.text).toContain(`Choisir un nouveau mot de passe :\n${resetUrl}`)

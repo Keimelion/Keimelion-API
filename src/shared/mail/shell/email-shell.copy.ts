@@ -5,7 +5,7 @@ import { EMAIL_CONTACT_ADDRESS } from '../mail.constants.js'
 export const EMAIL_BRAND_NAME = 'keimêlion'
 
 export interface EmailShellCopy {
-  greeting: string
+  greeting: (recipientName: string | null) => string
   labelSeparator: string
   fallbackLabel: string
   signoff: string
@@ -18,7 +18,8 @@ export interface EmailShellCopy {
 // Compliance: the publisher identity must match the legal notice of the web app.
 export const EMAIL_SHELL_COPY: Record<Locale, EmailShellCopy> = {
   fr: {
-    greeting: 'Bonjour,',
+    greeting: (recipientName) =>
+      recipientName === null ? 'Bonjour,' : `Bonjour ${recipientName},`,
     labelSeparator: ' :',
     fallbackLabel: 'Le bouton ne fonctionne pas ? Copiez ce lien dans votre navigateur :',
     signoff: 'À très vite,',
@@ -28,7 +29,7 @@ export const EMAIL_SHELL_COPY: Record<Locale, EmailShellCopy> = {
     contact: `Une question ? ${EMAIL_CONTACT_ADDRESS}`,
   },
   en: {
-    greeting: 'Hello,',
+    greeting: (recipientName) => (recipientName === null ? 'Hello,' : `Hello ${recipientName},`),
     labelSeparator: ':',
     fallbackLabel: 'Button not working? Copy this link into your browser:',
     signoff: 'See you soon,',

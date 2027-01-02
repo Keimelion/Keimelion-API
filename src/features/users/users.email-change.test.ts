@@ -133,10 +133,12 @@ describe('POST /v1/users/me/request-email-change', () => {
     const confirmation = mails.find((mail) => mail.to === NEW_EMAIL)
     const warning = mails.find((mail) => mail.to === CURRENT_EMAIL)
     expect(confirmation?.subject).toBe('Confirmez votre nouvelle adresse e-mail')
+    expect(confirmation?.text).toContain('Bonjour adminuser,')
     expect(confirmation?.text).toContain(
       `${env.WEB_APP_URL}/auth/confirm-email-change#token=${emailChangeToken}`,
     )
     expect(warning?.subject).toBe("Un changement d'adresse e-mail a été demandé")
+    expect(warning?.text).toContain('Bonjour adminuser,')
     expect(warning?.text).toContain(`${env.WEB_APP_URL}/auth/forgot-password`)
     expect(`${warning?.html ?? ''}${warning?.text ?? ''}`).not.toContain(NEW_EMAIL)
     expect(`${warning?.html ?? ''}${warning?.text ?? ''}`).not.toContain(emailChangeToken)

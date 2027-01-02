@@ -83,6 +83,7 @@ export function buildReservationDigestEmail(input: ReservationDigestEmailInput):
     bannerTheme: EmailBannerThemes.RESERVATION,
     kicker: copy.kicker,
     title: copy.title(reservations),
+    recipientName: null,
     paragraphs: [copy.body(input.listTitle)],
     action: { label: copy.cta, url: buildOwnerListUrl(input.listId) },
     infoBox: { highlight: copy.groupedHighlight, text: copy.groupedText },

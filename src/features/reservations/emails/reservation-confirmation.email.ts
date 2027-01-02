@@ -109,6 +109,7 @@ export function buildReservationConfirmationEmail(
     bannerTheme: EmailBannerThemes.RESERVATION,
     kicker: copy.kicker,
     title: copy.title(input.reserverName),
+    recipientName: null,
     paragraphs: buildParagraphs(input, copy),
     action: {
       label: copy.cta,

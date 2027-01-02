@@ -12,6 +12,7 @@ import { EmailBannerThemes } from '../../../../shared/mail/shell/email-shell.the
 
 export interface UserInvitationEmailInput {
   locale: Locale
+  username: string | null
   email: string
   setPasswordToken: string
   validityHours: number
@@ -77,6 +78,7 @@ export function buildUserInvitationEmail(input: UserInvitationEmailInput): Rende
     bannerTheme: EmailBannerThemes.ACCOUNT,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: input.username,
     paragraphs: [copy.body(input.email)],
     action: {
       label: copy.cta,

@@ -17,6 +17,7 @@ import {
 import { buildProviderUnlinkedEmail } from '../../features/users/emails/provider-unlinked.email.js'
 import type { RenderedEmail } from '../../shared/mail/shell/email-shell.js'
 
+const SAMPLE_USERNAME = 'camille'
 const SAMPLE_VERIFY_TOKEN = '00000000-0000-4000-8000-000000000176'
 const SAMPLE_RESET_TOKEN = 'a1b2c3d4'.repeat(8)
 const SAMPLE_STAFF_EMAIL = 'camille@example.com'
@@ -50,6 +51,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildEmailVerificationEmail({
         locale,
+        username: SAMPLE_USERNAME,
         verifyToken: SAMPLE_VERIFY_TOKEN,
         validityHours: SAMPLE_VALIDITY_HOURS,
       }),
@@ -60,6 +62,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildPasswordResetEmail({
         locale,
+        username: SAMPLE_USERNAME,
         role: UserRoles.USER,
         resetToken: SAMPLE_RESET_TOKEN,
         validityHours: SAMPLE_RESET_VALIDITY_HOURS,
@@ -71,6 +74,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildPasswordResetEmail({
         locale,
+        username: SAMPLE_USERNAME,
         role: UserRoles.MODERATOR,
         resetToken: SAMPLE_RESET_TOKEN,
         validityHours: SAMPLE_RESET_VALIDITY_HOURS,
@@ -82,6 +86,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildEmailChangeConfirmationEmail({
         locale,
+        username: SAMPLE_USERNAME,
         emailChangeToken: SAMPLE_RESET_TOKEN,
         validityHours: SAMPLE_RESET_VALIDITY_HOURS,
       }),
@@ -89,7 +94,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
   {
     name: 'email-change-warning',
     description: 'Email change: warning sent to the current address',
-    render: (locale) => buildEmailChangeWarningEmail({ locale }),
+    render: (locale) => buildEmailChangeWarningEmail({ locale, username: SAMPLE_USERNAME }),
   },
   {
     name: 'provider-linked',
@@ -97,6 +102,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildProviderLinkedEmail({
         locale,
+        username: SAMPLE_USERNAME,
         providerName: SAMPLE_PROVIDER_NAME,
         passwordState: LinkedPasswordStates.KEPT,
       }),
@@ -107,6 +113,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildProviderLinkedEmail({
         locale,
+        username: SAMPLE_USERNAME,
         providerName: SAMPLE_PROVIDER_NAME,
         passwordState: LinkedPasswordStates.REMOVED,
       }),
@@ -114,7 +121,12 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
   {
     name: 'provider-unlinked',
     description: 'External provider unlinked from the profile',
-    render: (locale) => buildProviderUnlinkedEmail({ locale, providerName: SAMPLE_PROVIDER_NAME }),
+    render: (locale) =>
+      buildProviderUnlinkedEmail({
+        locale,
+        username: SAMPLE_USERNAME,
+        providerName: SAMPLE_PROVIDER_NAME,
+      }),
   },
   {
     name: 'staff-invitation',
@@ -122,6 +134,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildStaffInvitationEmail({
         locale,
+        username: SAMPLE_USERNAME,
         role: UserRoles.MODERATOR,
         email: SAMPLE_STAFF_EMAIL,
         setPasswordToken: SAMPLE_RESET_TOKEN,
@@ -134,6 +147,7 @@ export const EMAIL_CATALOG: CatalogEmail[] = [
     render: (locale) =>
       buildUserInvitationEmail({
         locale,
+        username: SAMPLE_USERNAME,
         email: SAMPLE_STAFF_EMAIL,
         setPasswordToken: SAMPLE_RESET_TOKEN,
         validityHours: SAMPLE_VALIDITY_HOURS,

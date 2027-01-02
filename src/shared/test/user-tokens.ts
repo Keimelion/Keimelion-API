@@ -1,3 +1,4 @@
+import type { User } from '../../db/entities/users/users.schema.js'
 import { vi } from 'vitest'
 import type { Mock } from 'vitest'
 import type { SQL } from 'drizzle-orm'
@@ -38,7 +39,17 @@ export function mockUserTokenSave(isSaved = true): UserTokenSaveSpies {
 
 // The next db.select is the lock of an account. Null: no account matches the condition.
 export function mockUserLock(userId: string | null): Mock<(condition: SQL) => unknown> {
-  const lock = (): Promise<{ id: string }[]> => Promise.resolve(userId ? [{ id: userId }] : [])
+  return mockRowLock(userId === null ? null : { id: userId })
+}
+
+export function mockMailRecipientLock(
+  recipient: Pick<User, 'id' | 'email' | 'username'>,
+): Mock<(condition: SQL) => unknown> {
+  return mockRowLock(recipient)
+}
+
+function mockRowLock(row: Partial<User> | null): Mock<(condition: SQL) => unknown> {
+  const lock = (): Promise<Partial<User>[]> => Promise.resolve(row ? [row] : [])
   const whereSpy = vi.fn((_condition: SQL) => ({ for: lock }))
   dbMock.select.mockReturnValueOnce({ from: () => ({ where: whereSpy }) })
   return whereSpy

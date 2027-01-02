@@ -464,6 +464,7 @@ describe('POST /v1/auth/oauth/:provider', () => {
         expect(vi.mocked(sendMail).mock.calls[0]?.[0]).toMatchObject({
           to: OWNER.email,
           subject: 'Google a été ajouté à votre compte',
+          text: expect.stringContaining('Bonjour Zoé M,') as string,
         })
       },
     )

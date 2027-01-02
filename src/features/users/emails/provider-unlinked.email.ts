@@ -10,6 +10,7 @@ import { EmailBannerThemes } from '../../../shared/mail/shell/email-shell.theme.
 
 export interface ProviderUnlinkedEmailInput {
   locale: Locale
+  username: string | null
   providerName: string
 }
 
@@ -61,6 +62,7 @@ export function buildProviderUnlinkedEmail(input: ProviderUnlinkedEmailInput): R
     bannerTheme: EmailBannerThemes.ACCOUNT,
     kicker: copy.kicker,
     title: `${subject}.`,
+    recipientName: input.username,
     paragraphs: [copy.body],
     action: { label: copy.cta, url: buildWebAppPageUrl(WebAppPages.PROFILE) },
     infoBox: { highlight: copy.highlight, text: copy.ifNotYou },

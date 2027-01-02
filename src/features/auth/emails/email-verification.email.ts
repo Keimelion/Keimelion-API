@@ -11,6 +11,7 @@ import { EmailBannerThemes } from '../../../shared/mail/shell/email-shell.theme.
 
 export interface EmailVerificationEmailInput {
   locale: Locale
+  username: string | null
   verifyToken: string
   validityHours: number
 }
@@ -67,6 +68,7 @@ export function buildEmailVerificationEmail(input: EmailVerificationEmailInput):
     bannerTheme: EmailBannerThemes.ACCOUNT,
     kicker: copy.kicker,
     title: copy.title,
+    recipientName: input.username,
     paragraphs: [copy.body],
     action: {
       label: copy.cta,

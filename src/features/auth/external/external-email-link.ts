@@ -53,6 +53,7 @@ export async function linkAccountByEmail(
   if (link.isNewlyLinked) {
     sendProviderLinkedEmail({
       email: user.email,
+      username: user.username,
       provider: identity.provider,
       passwordState: link.passwordState,
       locale: user.locale ?? EMAIL_DEFAULT_LOCALE,

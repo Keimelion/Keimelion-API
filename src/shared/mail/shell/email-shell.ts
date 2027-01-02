@@ -36,6 +36,8 @@ export interface EmailShellContent {
   bannerTheme: EmailBannerTheme
   kicker: string
   title: string
+  // Greets the recipient by name; null for a plain greeting
+  recipientName: string | null
   paragraphs: EmailParagraph[]
   action: EmailLink
   infoBox: EmailInfoBox | null

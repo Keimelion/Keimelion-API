@@ -64,6 +64,19 @@ export async function lockUser(
   return user?.id ?? null
 }
 
+// Same lock, for a write followed by an email to the account.
+export async function lockMailRecipient(
+  condition: SQL | undefined,
+  tx: DbTransaction,
+): Promise<Pick<User, 'id' | 'email' | 'username'> | null> {
+  const [user] = await tx
+    .select({ id: users.id, email: users.email, username: users.username })
+    .from(users)
+    .where(condition)
+    .for('no key update')
+  return user ?? null
+}
+
 // Same lock, for a write that depends on how the user signs in: the values hold until the transaction ends.
 export async function lockSignInState(
   condition: SQL | undefined,

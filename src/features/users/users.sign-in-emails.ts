@@ -10,6 +10,7 @@ const UNLINKED_EMAIL_FAILED_EVENT = 'users_provider_unlinked_email_failed'
 
 interface SignInEmailInput {
   email: string
+  username: string | null
   provider: ExternalProvider
   locale: Locale
 }
@@ -20,6 +21,7 @@ interface ProviderLinkedEmailInput extends SignInEmailInput {
 
 export function sendProviderLinkedEmail({
   email,
+  username,
   provider,
   passwordState,
   locale,
@@ -28,15 +30,25 @@ export function sendProviderLinkedEmail({
     to: email,
     ...buildProviderLinkedEmail({
       locale,
+      username,
       providerName: EXTERNAL_PROVIDER_NAMES[provider],
       passwordState,
     }),
   }))
 }
 
-export function sendProviderUnlinkedEmail({ email, provider, locale }: SignInEmailInput): void {
+export function sendProviderUnlinkedEmail({
+  email,
+  username,
+  provider,
+  locale,
+}: SignInEmailInput): void {
   sendMailInBackground(UNLINKED_EMAIL_FAILED_EVENT, () => ({
     to: email,
-    ...buildProviderUnlinkedEmail({ locale, providerName: EXTERNAL_PROVIDER_NAMES[provider] }),
+    ...buildProviderUnlinkedEmail({
+      locale,
+      username,
+      providerName: EXTERNAL_PROVIDER_NAMES[provider],
+    }),
   }))
 }
