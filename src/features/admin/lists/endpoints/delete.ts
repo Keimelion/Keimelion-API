@@ -13,7 +13,7 @@ export function mountDeleteList(router: FeatureRouter): void {
   router.delete(
     '/:id',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     async (context) => {
       const admin = getAuthUser(context)

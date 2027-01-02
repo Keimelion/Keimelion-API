@@ -11,7 +11,7 @@ export function mountListAdminInvites(router: FeatureRouter): void {
   router.get(
     '/',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     zValidator('query', adminCollaboratorInvitesListQuerySchema, validationErrorHandler),
     async (context) => {
       const query = context.req.valid('query')

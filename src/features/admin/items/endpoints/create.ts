@@ -32,7 +32,7 @@ export function mountCreateItem(router: FeatureRouter): void {
   router.post(
     '/',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     multipartOnly(RATE_LIMITS.UPLOAD()),
     async (context) => {
       const parsed = await parseJsonOrMultipart(context, {

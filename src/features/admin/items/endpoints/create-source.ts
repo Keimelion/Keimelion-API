@@ -13,7 +13,7 @@ export function mountCreateItemSource(router: FeatureRouter): void {
   router.post(
     '/:id/sources',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     zValidator('json', adminItemsCreateSourceRequestSchema, validationErrorHandler),
     async (context) => {

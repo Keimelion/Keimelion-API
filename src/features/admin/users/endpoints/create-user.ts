@@ -12,7 +12,7 @@ export function mountCreateUser(router: FeatureRouter): void {
   router.post(
     '/',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     zValidator('json', adminUsersCreateRequestSchema, validationErrorHandler),
     async (context) => {
       const admin = getAuthUser(context)

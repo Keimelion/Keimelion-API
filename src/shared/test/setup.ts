@@ -9,6 +9,7 @@ vi.mock('../../config/env.js', () => ({
     NODE_ENV: NodeEnvs.TEST,
     CORS_ORIGINS: 'http://localhost:3001',
     RATE_LIMIT_MAX: 1000,
+    RATE_LIMIT_STAFF_MAX: 5000,
     RATE_LIMIT_WINDOW_MS: 900000,
     JWT_SECRET: 'test-secret-key-that-is-at-least-32-chars-long',
     JWT_EXPIRES_IN: '7d',

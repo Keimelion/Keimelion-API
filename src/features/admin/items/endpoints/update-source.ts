@@ -13,7 +13,7 @@ export function mountUpdateItemSource(router: FeatureRouter): void {
   router.patch(
     '/:id/sources/:sourceId',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     zValidator('param', itemSourceParamSchema, validationErrorHandler),
     zValidator('json', adminItemsUpdateSourceRequestSchema, validationErrorHandler),
     async (context) => {

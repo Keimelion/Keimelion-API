@@ -30,8 +30,20 @@ export function createRateLimiter(limit: number, windowMs: number = ONE_MINUTE_M
   })
 }
 
+// Must be mounted AFTER authMiddleware: counts per account, so staff behind one IP do not share a quota.
+function createAccountRateLimiter(limit: number, windowMs: number) {
+  return rateLimiter<{ Variables: AppVariables }>({
+    windowMs,
+    limit,
+    standardHeaders: 'draft-6',
+    keyGenerator: (context) => context.get(HonoContextKey.USER).id,
+    handler: () => sendError(ErrorCode.RATE_LIMIT_EXCEEDED),
+  })
+}
+
 // STRICT — hot credential paths: brute-force surface (login, logout, change-password).
-// STANDARD — normal writes: signup and admin-triggered mutations.
+// STANDARD — normal writes, signup included.
+// ADMIN — back-office routes, per account: moderation and catalog work chain many quick requests.
 // SENSITIVE — side-effect-heavy or brute-force-resistant paths: password reset and email verification
 // flows, token refresh.
 // UPLOAD — image uploads: expensive (sharp decode + webp encode × 3) and disk-bound; tighter than STANDARD.
@@ -43,6 +55,7 @@ export function createRateLimiter(limit: number, windowMs: number = ONE_MINUTE_M
 export const RATE_LIMITS = {
   STRICT: () => createRateLimiter(5, ONE_MINUTE_MS),
   STANDARD: () => createRateLimiter(20, ONE_MINUTE_MS),
+  ADMIN: () => createAccountRateLimiter(120, ONE_MINUTE_MS),
   SENSITIVE: () => createRateLimiter(10, TEN_MINUTES_MS),
   UPLOAD: () => createRateLimiter(10, ONE_MINUTE_MS),
   PUBLIC: () => createRateLimiter(60, ONE_MINUTE_MS),

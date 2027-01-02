@@ -13,7 +13,7 @@ export function mountBanUser(router: FeatureRouter): void {
   router.patch(
     '/:id/ban',
     ...adminOrModerator,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     zValidator('json', adminUsersBanRequestSchema, validationErrorHandler),
     async (context) => {

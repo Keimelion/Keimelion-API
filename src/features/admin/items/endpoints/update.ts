@@ -26,7 +26,7 @@ export function mountUpdateItem(router: FeatureRouter): void {
   router.patch(
     '/:id',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     multipartOnly(RATE_LIMITS.UPLOAD()),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     async (context) => {

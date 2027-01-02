@@ -13,7 +13,7 @@ export function mountUpdateTag(router: FeatureRouter): void {
   router.patch(
     '/:id',
     ...adminOnly,
-    RATE_LIMITS.STANDARD(),
+    RATE_LIMITS.ADMIN(),
     zValidator('param', uuidParamSchema, validationErrorHandler),
     zValidator('json', adminTagsUpdateRequestSchema, validationErrorHandler),
     async (context) => {
